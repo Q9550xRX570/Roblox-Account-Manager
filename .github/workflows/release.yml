@@ -156,7 +156,10 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 
           $msiPath = "dist\roblox-account-manager-${env:RELEASE_TAG}-x86_64.msi"
-          cargo wix --package ram-app --no-build --nocapture -I wix/main.wxs --version $env:PKG_VERSION --output $msiPath
+          cargo wix --package ram-app --no-build --nocapture -I wix/main.wxs --install-version $env:PKG_VERSION --output $msiPath
+          if ($LASTEXITCODE -ne 0) {
+            throw "cargo wix failed with exit code $LASTEXITCODE"
+          }
           if (-not (Test-Path $msiPath)) {
             throw "Expected MSI was not created at $msiPath"
           }
