@@ -7,6 +7,18 @@ repository.workspace = true
 
 [dependencies]
 ram-core.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security_Cryptography",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 # Only ram-win32 is permitted to use allowlisted unsafe Win32 FFI calls (with SAFETY comments).
 [lints.rust]

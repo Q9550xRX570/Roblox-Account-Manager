@@ -59,6 +59,8 @@ jobs:
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
@@ -66,5 +68,11 @@ jobs:
       - name: Check workspace
         run: cargo check --workspace --all-targets
 
-      - name: Test workspace (Windows native)
-        run: cargo test --workspace
+      - name: Test ram-win32 (Windows native DPAPI, mutex, URI scheme)
+        run: cargo test -p ram-win32
+
+      - name: Test remaining workspace crates (Windows native)
+        run: cargo test --workspace --exclude ram-win32
+
+      - name: Clippy ram-win32 (Windows native)
+        run: cargo clippy -p ram-win32 --all-targets -- -D warnings
