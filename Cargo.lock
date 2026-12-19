@@ -2500,6 +2500,7 @@ dependencies = [
  "ram-crypto",
  "ram-roblox",
  "ram-win32",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",

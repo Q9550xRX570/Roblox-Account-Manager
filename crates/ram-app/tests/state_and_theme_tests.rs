@@ -657,3 +657,137 @@ fn tiling_state_and_apply_launch_results_behave_cleanly() {
     assert!(state.avatar_cache.is_empty());
     assert!(state.launch_form.targets.is_empty());
 }
+
+#[test]
+fn nineteen_token_presets_derived_math_and_translucent_mode() {
+    use ram_app::theme::{
+        BUILTIN_PRESETS, ColorRole, ThemeLibrary, ThemePalette, color_to_hex, compute_accent_text,
+        compute_on_accent, contrast_ratio, ease_out_cubic, mix, parse_hex_color,
+    };
+
+    assert_eq!(BUILTIN_PRESETS.len(), 8);
+
+    // Verify Default preset explicit derived overrides
+    let default_def = BUILTIN_PRESETS[0].to_definition();
+    let p = ThemePalette::from_definition(&default_def, ThemeId::DarkSlate);
+    assert_eq!(color_to_hex(p.bg), "#0E0E0E");
+    assert_eq!(color_to_hex(p.panel), "#151515");
+    assert_eq!(color_to_hex(p.input), "#1A1A1A");
+    assert_eq!(color_to_hex(p.text), "#EDEDED");
+    assert_eq!(color_to_hex(p.muted), "#AAAAAA");
+    assert_eq!(color_to_hex(p.line), "#242424");
+    assert_eq!(color_to_hex(p.select), "#2A2A2A");
+    assert_eq!(color_to_hex(p.note), "#D6BB7D");
+    assert_eq!(color_to_hex(p.accent), "#0078D7");
+    assert_eq!(color_to_hex(p.hover), "#3A3A3A");
+    assert_eq!(color_to_hex(p.pressed), "#1E1E1E");
+    assert_eq!(color_to_hex(p.raised), "#2E2E2E");
+    assert_eq!(color_to_hex(p.accent_hover), "#1A8FE0");
+    assert_eq!(color_to_hex(p.accent_pressed), "#006DC4");
+    assert_eq!(color_to_hex(p.accent_bright), "#3A7BD5");
+    assert_eq!(color_to_hex(p.accent_soft), "#3A5A9A");
+    assert_eq!(color_to_hex(p.accent_text), "#5DBBFF");
+    assert_eq!(color_to_hex(p.accent_deep), "#0A1A2A");
+    assert_eq!(color_to_hex(p.on_accent_token), "#FFFFFF");
+
+    // Verify every non-Default preset guarantees ACCENT_TEXT >= 4.5:1 on BG (or max mix)
+    for preset in &BUILTIN_PRESETS[1..] {
+        let def = preset.to_definition();
+        let pal = ThemePalette::from_definition(&def, ThemeId::DarkSlate);
+        let c = contrast_ratio(pal.accent_text, pal.bg);
+        assert!(c >= 4.5, "preset {} contrast {c:.2} < 4.5", preset.name);
+        let _ = compute_accent_text(pal.accent, pal.bg);
+        let on = compute_on_accent(pal.accent);
+        assert!(on == Color32::WHITE || on == Color32::from_rgb(0x10, 0x10, 0x10));
+    }
+
+    // Translucent mode alphas + opaque menu invariants
+    let mut trans_def = default_def.clone();
+    trans_def.translucent_surfaces = true;
+    let tp = ThemePalette::from_definition(&trans_def, ThemeId::DarkSlate);
+    assert_eq!(tp.bg.a(), 60);
+    assert_eq!(tp.panel.a(), 160);
+    assert_eq!(tp.input.a(), 180);
+    assert_eq!(tp.raised.a(), 185);
+    assert_eq!(tp.select.a(), 215);
+    assert_eq!(tp.hover.a(), 225);
+    assert_eq!(tp.pressed.a(), 225);
+    assert_eq!(tp.opaque_panel.a(), 255);
+    assert_eq!(tp.opaque_select.a(), 255);
+
+    // Basic helpers
+    assert_eq!(
+        mix(Color32::BLACK, Color32::WHITE, 0.5),
+        Color32::from_rgb(128, 128, 128)
+    );
+    assert_eq!(
+        parse_hex_color("#0078d7"),
+        Some(Color32::from_rgb(0x00, 0x78, 0xD7))
+    );
+    assert!(parse_hex_color("bad").is_none());
+    assert!((contrast_ratio(Color32::WHITE, Color32::BLACK) - 21.0).abs() < 0.01);
+    assert!((ease_out_cubic(0.0) - 0.0).abs() < 1e-5);
+    assert!((ease_out_cubic(1.0) - 1.0).abs() < 1e-5);
+
+    // ThemeLibrary CRUD & built-in guards
+    let mut lib = ThemeLibrary::default();
+    assert!(lib.upsert_custom(default_def.clone()).is_err());
+    assert!(lib.delete_custom("Default").is_err());
+    assert!(lib.rename_custom("Default", "Nope").is_err());
+
+    let mut custom = default_def;
+    custom.name = "My Custom".to_owned();
+    custom.base.accent = "#FF5500".to_owned();
+    lib.upsert_custom(custom).unwrap();
+    lib.active_theme_name = "My Custom".to_owned();
+    assert_eq!(lib.active_definition().base.accent, "#FF5500");
+
+    lib.rename_custom("My Custom", "Renamed").unwrap();
+    assert_eq!(lib.active_theme_name, "Renamed");
+    lib.delete_custom("Renamed").unwrap();
+    assert_eq!(lib.active_theme_name, "Default");
+
+    // ThemeEditorState dirty / reset tracking
+    let mut ed =
+        ram_app::state::ThemeEditorState::from_definition(BUILTIN_PRESETS[3].to_definition());
+    assert!(!ed.dirty);
+    ed.set_role_hex(ColorRole::Accent, "#123456".to_owned());
+    assert!(ed.dirty);
+    assert_eq!(ed.draft.base.accent, "#123456");
+    ed.reset_role(ColorRole::Accent);
+    assert_eq!(ed.draft.base.accent, BUILTIN_PRESETS[3].accent);
+}
+
+#[test]
+fn ui_prefs_nav_hide_show_and_reorder_math() {
+    use ram_app::ui_prefs::{NavTabId, UiPreferences, move_item_to_slot, move_selected_indices};
+
+    let mut prefs = UiPreferences::default();
+    prefs.hide_tab(NavTabId::Console);
+    assert!(prefs.is_tab_hidden(NavTabId::Console));
+    // Accounts & Settings can never be hidden
+    prefs.hide_tab(NavTabId::Accounts);
+    prefs.hide_tab(NavTabId::Settings);
+    assert!(!prefs.is_tab_hidden(NavTabId::Accounts));
+    assert!(!prefs.is_tab_hidden(NavTabId::Settings));
+    prefs.show_tab(NavTabId::Console);
+    assert!(!prefs.is_tab_hidden(NavTabId::Console));
+
+    let mut items = vec!['a', 'b', 'c', 'd'];
+    assert!(move_item_to_slot(&mut items, 0, 3));
+    assert_eq!(items, vec!['b', 'c', 'a', 'd']);
+
+    let mut block = vec!['a', 'b', 'c', 'd', 'e'];
+    assert!(move_selected_indices(&mut block, &[0, 2], 5));
+    assert_eq!(block, vec!['b', 'd', 'e', 'a', 'c']);
+
+    let (mut state, _) = unlocked_state();
+    let moved = state.reorder_accounts_to_slot(&[AccountId::new("u-300")], 0);
+    assert!(moved);
+    assert!(state.manual_order);
+    let visible = state.visible_account_indices();
+    assert_eq!(
+        state.payload.as_ref().unwrap().accounts[visible[0]].user_id,
+        300
+    );
+}

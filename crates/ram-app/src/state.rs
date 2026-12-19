@@ -1149,6 +1149,13 @@ pub enum ActiveModal {
         error: Option<String>,
     },
     RestoreBackup(RestoreBackupForm),
+    ConfirmWipe,
+    ConfirmLaunch {
+        target: LaunchTarget,
+        place_id: Option<u64>,
+        account_count: usize,
+        label: String,
+    },
 }
 
 /// Tracks user inactivity for automatic vault locking.
@@ -1187,6 +1194,102 @@ impl IdleTracker {
     }
 }
 
+/// Inline dialog action inside the Settings -> Themes editor.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ThemeDialogMode {
+    #[default]
+    None,
+    New {
+        name: String,
+    },
+    Rename {
+        name: String,
+    },
+    ImportJson {
+        json: String,
+    },
+    ExportJson {
+        json: String,
+    },
+}
+
+/// Editable draft state for the 19-token Theme Editor.
+#[derive(Debug, Clone)]
+pub struct ThemeEditorState {
+    pub draft: crate::theme::ThemeDefinition,
+    pub dirty: bool,
+    pub show_advanced: bool,
+    pub hex_inputs: [String; 19],
+    pub dialog: ThemeDialogMode,
+    pub notice: Option<StatusNotice>,
+}
+
+impl ThemeEditorState {
+    pub fn from_definition(def: crate::theme::ThemeDefinition) -> Self {
+        let mut s = Self {
+            draft: def,
+            dirty: false,
+            show_advanced: false,
+            hex_inputs: std::array::from_fn(|_| String::new()),
+            dialog: ThemeDialogMode::None,
+            notice: None,
+        };
+        s.sync_hex_inputs();
+        s
+    }
+
+    pub fn load(&mut self, def: crate::theme::ThemeDefinition) {
+        self.draft = def;
+        self.dirty = false;
+        self.notice = None;
+        self.sync_hex_inputs();
+    }
+
+    /// Populate all 19 hex input buffers from the resolved palette of `self.draft`.
+    pub fn sync_hex_inputs(&mut self) {
+        let resolved =
+            crate::theme::ThemePalette::from_definition(&self.draft, ram_core::ThemeId::DarkSlate);
+        for (idx, role) in crate::theme::ColorRole::ALL.into_iter().enumerate() {
+            self.hex_inputs[idx] = crate::theme::color_to_hex(resolved.role_color(role));
+        }
+    }
+
+    pub fn set_role_hex(&mut self, role: crate::theme::ColorRole, hex: String) {
+        if let Some(idx) = crate::theme::ColorRole::ALL.iter().position(|r| *r == role) {
+            self.hex_inputs[idx] = hex.clone();
+        }
+        if crate::theme::parse_hex_color(&hex).is_some() {
+            let normalized = crate::theme::color_to_hex(
+                crate::theme::parse_hex_color(&hex).unwrap_or(egui::Color32::BLACK),
+            );
+            if role.is_derived() {
+                self.draft.overrides.set(role, Some(normalized));
+            } else {
+                self.draft.base.set(role, normalized);
+            }
+            self.dirty = true;
+            // Re-sync un-overridden derived roles when a base token changes.
+            if !role.is_derived() {
+                self.sync_hex_inputs();
+            }
+        }
+    }
+
+    pub fn reset_role(&mut self, role: crate::theme::ColorRole) {
+        if role.is_derived() {
+            self.draft.overrides.set(role, None);
+        } else {
+            let base_preset = crate::theme::builtin_preset(&self.draft.name)
+                .unwrap_or_else(|| crate::theme::BUILTIN_PRESETS[0].to_definition());
+            if let Some(hex) = base_preset.base.get(role) {
+                self.draft.base.set(role, hex.to_owned());
+            }
+        }
+        self.dirty = true;
+        self.sync_hex_inputs();
+    }
+}
+
 /// Complete headless state for `ram-app`.
 pub struct AppState {
     pub data_dir: PathBuf,
@@ -1216,6 +1319,16 @@ pub struct AppState {
     pub activity_log: VecDeque<ActivityLogEntry>,
     pub focus_search_requested: bool,
     pub show_crypto_details: bool,
+    pub ui_prefs: crate::ui_prefs::UiPreferences,
+    pub settings_sub_tab: crate::ui_prefs::SettingsSubTab,
+    pub theme_editor: ThemeEditorState,
+    pub manual_order: bool,
+    pub search_debounce_deadline: Option<Instant>,
+    pub last_tab_switch_at: Instant,
+    pub last_settings_tab_switch_at: Instant,
+    pub splash_started_at: Instant,
+    pub splash_fade_started_at: Option<Instant>,
+    pub splash_done: bool,
 }
 
 impl AppState {
@@ -1227,6 +1340,9 @@ impl AppState {
         default_backup_export_path: String,
         now: Instant,
     ) -> Self {
+        let ui_prefs = crate::ui_prefs::load_ui_prefs(&data_dir);
+        let initial_def = ui_prefs.active_theme_def();
+        let theme_editor = ThemeEditorState::from_definition(initial_def);
         Self {
             data_dir,
             vault_path,
@@ -1255,6 +1371,16 @@ impl AppState {
             activity_log: VecDeque::new(),
             focus_search_requested: false,
             show_crypto_details: false,
+            ui_prefs,
+            settings_sub_tab: crate::ui_prefs::SettingsSubTab::default(),
+            theme_editor,
+            manual_order: false,
+            search_debounce_deadline: None,
+            last_tab_switch_at: now,
+            last_settings_tab_switch_at: now,
+            splash_started_at: now,
+            splash_fade_started_at: None,
+            splash_done: false,
         }
     }
 
@@ -1354,11 +1480,34 @@ impl AppState {
         });
     }
 
+    /// Return the resolved 19-token [`ThemePalette`] from the active theme definition.
+    pub fn active_palette(&self) -> crate::theme::ThemePalette {
+        let def = if self.theme_editor.dirty {
+            &self.theme_editor.draft
+        } else {
+            &self.ui_prefs.active_theme_def()
+        };
+        let legacy = if def.name.eq_ignore_ascii_case("Midnight") {
+            ThemeId::Midnight
+        } else if def.name.eq_ignore_ascii_case("Light") {
+            ThemeId::Light
+        } else {
+            ThemeId::DarkSlate
+        };
+        crate::theme::ThemePalette::from_definition(def, legacy)
+    }
+
+    /// Persist non-secret UI preferences (`ui-settings.json`) to `data_dir`.
+    pub fn persist_ui_prefs(&self) -> Result<(), String> {
+        crate::ui_prefs::save_ui_prefs(&self.data_dir, &self.ui_prefs)
+    }
+
     /// Remember a recently launched place at the front of `settings.recent_places` (deduped).
     pub fn record_recent_place(&mut self, place_id: u64, label: Option<String>) {
         if place_id == 0 {
             return;
         }
+        let max_recent = self.ui_prefs.max_recent_games.clamp(5, 50);
         let Some(payload) = &mut self.payload else {
             return;
         };
@@ -1380,7 +1529,7 @@ impl AppState {
                 label: chosen_label,
             },
         );
-        payload.settings.recent_places.truncate(MAX_RECENT_PLACES);
+        payload.settings.recent_places.truncate(max_recent);
         self.dirty = true;
     }
 
@@ -1690,12 +1839,62 @@ impl AppState {
 
     /// Compute the filtered and sorted indices of currently visible accounts.
     pub fn visible_account_indices(&self) -> Vec<usize> {
-        match &self.payload {
-            Some(payload) => self
-                .filter
-                .filter_and_sort(&payload.accounts, &payload.groups),
-            None => Vec::new(),
+        let Some(payload) = &self.payload else {
+            return Vec::new();
+        };
+        if self.manual_order {
+            let group_lookup = |id: Option<&str>| -> Option<&str> {
+                let id = id?;
+                payload
+                    .groups
+                    .iter()
+                    .find(|g| g.id == id)
+                    .map(|g| g.name.as_str())
+            };
+            payload
+                .accounts
+                .iter()
+                .enumerate()
+                .filter(|(_, acc)| {
+                    self.filter
+                        .matches(acc, group_lookup(acc.group_id.as_deref()))
+                })
+                .map(|(i, _)| i)
+                .collect()
+        } else {
+            self.filter
+                .filter_and_sort(&payload.accounts, &payload.groups)
         }
+    }
+
+    /// Reorder the accounts matching `drag_ids` so they appear before `insert_at` inside
+    /// `payload.accounts` (when reordering from the full visible list), enabling `manual_order`.
+    pub fn reorder_accounts_to_slot(
+        &mut self,
+        drag_ids: &[AccountId],
+        insert_before_account_idx: usize,
+    ) -> bool {
+        let Some(payload) = &mut self.payload else {
+            return false;
+        };
+        let selected_indices: Vec<usize> = payload
+            .accounts
+            .iter()
+            .enumerate()
+            .filter(|(_, acc)| drag_ids.contains(&acc.id))
+            .map(|(i, _)| i)
+            .collect();
+        let insert_at = insert_before_account_idx.min(payload.accounts.len());
+        let moved = crate::ui_prefs::move_selected_indices(
+            &mut payload.accounts,
+            &selected_indices,
+            insert_at,
+        );
+        if moved {
+            self.manual_order = true;
+            self.dirty = true;
+        }
+        moved
     }
 
     /// Toggle selection of all currently visible accounts.
