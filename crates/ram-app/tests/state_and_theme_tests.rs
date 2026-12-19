@@ -1,0 +1,487 @@
+//! Headless unit tests for `ram-app` theme tokens, state/view-model logic,
+//! idle auto-lock, secret redaction, and tracing setup.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use egui::Color32;
+use ram_app::logging::{DEFAULT_LOG_FILTER, init_tracing, redact_cookie_like};
+use ram_app::state::{
+    AccountFilter, AppState, EditAccountForm, GroupFilter, IdleTracker, ImportForm, ImportMode,
+    RestoreBackupForm, RowDensity, SettingsForm, SortColumn, SortDirection, UnlockForm, VaultStage,
+    normalize_cookie, parse_bulk_cookies, parse_tags, validate_new_password,
+};
+use ram_app::theme::{
+    ITEM_SPACING_X, ITEM_SPACING_Y, ROUNDING_CARD, ROUNDING_CONTROL, ThemePalette, build_style,
+    build_visuals,
+};
+use ram_core::{
+    AccountGroup, AccountId, AccountRecord, PresenceState, ProtectorMode, SecretString, Tag,
+    ThemeId, VaultPayload,
+};
+use ram_roblox::AuthenticatedUser;
+
+fn sample_account(
+    user_id: u64,
+    username: &str,
+    alias: Option<&str>,
+    notes: &str,
+    group_id: Option<&str>,
+    tags: &[&str],
+    presence: PresenceState,
+) -> AccountRecord {
+    AccountRecord {
+        id: AccountId::new(format!("u-{user_id}")),
+        user_id,
+        username: username.to_owned(),
+        display_name: Some(format!("Display{username}")),
+        alias: alias.map(str::to_owned),
+        notes: notes.to_owned(),
+        group_id: group_id.map(str::to_owned),
+        tags: tags.iter().filter_map(|t| Tag::new(t)).collect(),
+        cookie: SecretString::new(format!("FAKE_COOKIE_{user_id}")),
+        presence,
+        created_at_unix: 100,
+        updated_at_unix: 100,
+        last_launched_unix: None,
+    }
+}
+
+fn unlocked_state() -> (AppState, Instant) {
+    let now = Instant::now();
+    let mut state = AppState::new(
+        PathBuf::from("/tmp/ram-test"),
+        PathBuf::from("/tmp/ram-test/vault.ramv1"),
+        false,
+        "/tmp/ram-test/backups/backup.ramv1".to_owned(),
+        now,
+    );
+    let payload = VaultPayload {
+        groups: vec![
+            AccountGroup {
+                id: "mains".to_owned(),
+                name: "Mains".to_owned(),
+                color_hex: None,
+            },
+            AccountGroup {
+                id: "alts".to_owned(),
+                name: "Alts".to_owned(),
+                color_hex: None,
+            },
+        ],
+        accounts: vec![
+            sample_account(
+                200,
+                "Charlie",
+                Some("Trader"),
+                "holds limiteds",
+                Some("mains"),
+                &["trade", "verified"],
+                PresenceState::Online,
+            ),
+            sample_account(
+                100,
+                "Alpha",
+                None,
+                "primary builder",
+                Some("mains"),
+                &["dev"],
+                PresenceState::InGame {
+                    place_id: Some(1818),
+                    root_place_id: None,
+                    job_id: None,
+                    last_location: Some("Classic Crossroads".to_owned()),
+                },
+            ),
+            sample_account(
+                300,
+                "Bravo",
+                Some("Farm"),
+                "idle testing",
+                None,
+                &["trade"],
+                PresenceState::Offline,
+            ),
+        ],
+        ..VaultPayload::default()
+    };
+    state.apply_unlock_success(ProtectorMode::Password, payload, now);
+    (state, now)
+}
+
+#[test]
+fn theme_palettes_match_ui_palette_spec() {
+    let slate = ThemePalette::for_theme(ThemeId::DarkSlate);
+    assert!(slate.dark_mode);
+    assert_eq!(slate.bg_canvas, Color32::from_rgb(0x11, 0x16, 0x1D));
+    assert_eq!(slate.bg_surface, Color32::from_rgb(0x18, 0x1F, 0x29));
+    assert_eq!(slate.bg_elevated, Color32::from_rgb(0x20, 0x29, 0x37));
+    assert_eq!(slate.accent, Color32::from_rgb(0x38, 0xBD, 0xF8));
+    assert_eq!(slate.selection_border_width, 1.0);
+
+    let light = ThemePalette::for_theme(ThemeId::Light);
+    assert!(!light.dark_mode);
+    assert_eq!(light.bg_canvas, Color32::from_rgb(0xF4, 0xF6, 0xF9));
+    assert_eq!(light.bg_surface, Color32::from_rgb(0xFF, 0xFF, 0xFF));
+    assert_eq!(light.text_primary, Color32::from_rgb(0x0F, 0x17, 0x2A));
+    assert_eq!(light.accent, Color32::from_rgb(0x02, 0x84, 0xC7));
+
+    let midnight = ThemePalette::for_theme(ThemeId::Midnight);
+    assert!(midnight.dark_mode);
+    assert_eq!(midnight.bg_canvas, Color32::from_rgb(0x05, 0x07, 0x0A));
+    assert_eq!(midnight.text_primary, Color32::from_rgb(0xFF, 0xFF, 0xFF));
+    assert_eq!(midnight.accent, Color32::from_rgb(0x60, 0xA5, 0xFA));
+    assert_eq!(midnight.selection_border_width, 2.0);
+}
+
+#[test]
+fn build_visuals_and_style_apply_tokens() {
+    for theme in [ThemeId::DarkSlate, ThemeId::Light, ThemeId::Midnight] {
+        let p = ThemePalette::for_theme(theme);
+        let visuals = build_visuals(theme);
+        assert_eq!(visuals.dark_mode, p.dark_mode);
+        assert_eq!(visuals.panel_fill, p.bg_canvas);
+        assert_eq!(visuals.window_fill, p.bg_surface);
+        assert!(visuals.table.striped);
+        assert_eq!(visuals.table.stripe_fill, Some(p.bg_elevated));
+        assert_eq!(
+            visuals.window_corner_radius,
+            egui::CornerRadius::same(ROUNDING_CARD)
+        );
+        assert_eq!(
+            visuals.widgets.inactive.corner_radius,
+            egui::CornerRadius::same(ROUNDING_CONTROL)
+        );
+        assert_eq!(visuals.selection.stroke.width, p.selection_border_width);
+
+        let style = build_style(theme);
+        assert_eq!(style.spacing.item_spacing.x, ITEM_SPACING_X);
+        assert_eq!(style.spacing.item_spacing.y, ITEM_SPACING_Y);
+    }
+}
+
+#[test]
+fn filter_search_groups_tags_and_sorting() {
+    let (mut state, _) = unlocked_state();
+
+    // Default sort: Username ascending (Alpha, Bravo, Charlie)
+    let visible = state.visible_account_indices();
+    let names: Vec<&str> = visible
+        .iter()
+        .map(|&i| {
+            state.payload.as_ref().unwrap().accounts[i]
+                .username
+                .as_str()
+        })
+        .collect();
+    assert_eq!(names, vec!["Alpha", "Bravo", "Charlie"]);
+
+    // Search by notes
+    state.filter.search = "limiteds".to_owned();
+    assert_eq!(state.visible_account_indices(), vec![0]);
+
+    // Search by user_id
+    state.filter.search = "300".to_owned();
+    assert_eq!(state.visible_account_indices(), vec![2]);
+
+    // Search by group name
+    state.filter.search = "mains".to_owned();
+    assert_eq!(state.visible_account_indices().len(), 2);
+
+    // Group chip filter
+    state.filter.clear_filters();
+    state.filter.group = GroupFilter::Ungrouped;
+    assert_eq!(state.visible_account_indices(), vec![2]);
+
+    state.filter.group = GroupFilter::Group("mains".to_owned());
+    assert_eq!(state.visible_account_indices().len(), 2);
+
+    // Tag filter (AND semantics)
+    state.filter.clear_filters();
+    state.filter.toggle_tag(Tag::new("trade").unwrap());
+    assert_eq!(state.visible_account_indices().len(), 2);
+    state.filter.toggle_tag(Tag::new("verified").unwrap());
+    assert_eq!(state.visible_account_indices(), vec![0]);
+
+    // Sort by UserId desc
+    state.filter.clear_filters();
+    state.filter.click_column(SortColumn::UserId);
+    assert_eq!(state.filter.sort_dir, SortDirection::Asc);
+    state.filter.click_column(SortColumn::UserId);
+    assert_eq!(state.filter.sort_dir, SortDirection::Desc);
+    let ids: Vec<u64> = state
+        .visible_account_indices()
+        .iter()
+        .map(|&i| state.payload.as_ref().unwrap().accounts[i].user_id)
+        .collect();
+    assert_eq!(ids, vec![300, 200, 100]);
+
+    // Sort by Status (InGame < Online < Offline)
+    let mut status_filter = AccountFilter::default();
+    status_filter.click_column(SortColumn::Status);
+    let payload = state.payload.as_ref().unwrap();
+    let ordered: Vec<&str> = status_filter
+        .filter_and_sort(&payload.accounts, &payload.groups)
+        .iter()
+        .map(|&i| payload.accounts[i].username.as_str())
+        .collect();
+    assert_eq!(ordered, vec!["Alpha", "Charlie", "Bravo"]);
+}
+
+#[test]
+fn select_all_visible_respects_active_filter() {
+    let (mut state, _) = unlocked_state();
+    state.filter.group = GroupFilter::Ungrouped;
+
+    state.toggle_select_all_visible();
+    assert_eq!(state.selected.len(), 1);
+    assert!(state.selected.contains(&AccountId::new("u-300")));
+
+    // Second toggle clears visible selection
+    state.toggle_select_all_visible();
+    assert!(state.selected.is_empty());
+}
+
+#[test]
+fn idle_tracker_and_auto_lock_clear_state() {
+    let (mut state, start) = unlocked_state();
+    state.payload.as_mut().unwrap().settings.auto_lock_minutes = 5;
+    state.import_form.single_cookie = "DO_NOT_KEEP_COOKIE".to_owned();
+    state.unlock_form.password = "DO_NOT_KEEP_PW".to_owned();
+
+    let tracker = IdleTracker::new(start);
+    assert!(!tracker.is_timed_out(start + Duration::from_secs(299), 5));
+    assert!(tracker.is_timed_out(start + Duration::from_secs(300), 5));
+    assert!(!tracker.is_timed_out(start + Duration::from_secs(99999), 0));
+    assert_eq!(tracker.remaining(start + Duration::from_secs(60), 0), None);
+
+    assert!(!state.check_auto_lock(start + Duration::from_secs(299)));
+    assert!(matches!(state.stage, VaultStage::Unlocked { .. }));
+
+    assert!(state.check_auto_lock(start + Duration::from_secs(301)));
+    assert_eq!(
+        state.stage,
+        VaultStage::Locked {
+            mode: ProtectorMode::Password
+        }
+    );
+    assert!(state.payload.is_none());
+    assert!(state.import_form.single_cookie.is_empty());
+    assert!(state.unlock_form.password.is_empty());
+    assert!(state.selected.is_empty());
+}
+
+#[test]
+fn parse_helpers_and_cookie_normalization() {
+    assert_eq!(
+        parse_tags(" main, trade , main, , alt "),
+        vec![
+            Tag::new("main").unwrap(),
+            Tag::new("trade").unwrap(),
+            Tag::new("alt").unwrap()
+        ]
+    );
+
+    let normalized = normalize_cookie("  .ROBLOSECURITY=SYNTHETIC_TOKEN_VALUE  ").unwrap();
+    assert_eq!(normalized.expose_secret(), "SYNTHETIC_TOKEN_VALUE");
+    assert!(normalize_cookie("   ").is_none());
+    assert!(normalize_cookie("# comment").is_none());
+
+    let bulk = parse_bulk_cookies("# header\n\nTOKEN_ONE\n.ROBLOSECURITY=TOKEN_TWO\n");
+    assert_eq!(bulk.len(), 2);
+    assert_eq!(bulk[0].0, 3);
+    assert_eq!(bulk[0].1.expose_secret(), "TOKEN_ONE");
+    assert_eq!(bulk[1].0, 4);
+    assert_eq!(bulk[1].1.expose_secret(), "TOKEN_TWO");
+
+    let mut form = ImportForm::default();
+    form.mode = ImportMode::Bulk;
+    form.bulk_cookies = "# ignore\nA\nB\n".to_owned();
+    assert_eq!(form.bulk_candidate_count(), 2);
+    form.clear_secrets();
+    assert!(form.bulk_cookies.is_empty());
+}
+
+#[test]
+fn import_edit_group_delete_and_backup_merge() {
+    let (mut state, _) = unlocked_state();
+
+    // Import: 1 update existing (200), 1 new (400), 1 rejected (line 3)
+    let outcomes = state.apply_import_results(
+        vec![
+            (
+                2,
+                AuthenticatedUser {
+                    id: 400,
+                    name: "Delta".to_owned(),
+                    display_name: "DeltaD".to_owned(),
+                },
+                SecretString::new("NEW_TOKEN_400".to_owned()),
+            ),
+            (
+                1,
+                AuthenticatedUser {
+                    id: 200,
+                    name: "CharlieRenamed".to_owned(),
+                    display_name: "CharlieD".to_owned(),
+                },
+                SecretString::new("UPDATED_TOKEN_200".to_owned()),
+            ),
+        ],
+        vec![(3, "authentication failed (HTTP 401)".to_owned())],
+        Some("alts".to_owned()),
+        vec![Tag::new("imported").unwrap()],
+        None,
+        500,
+    );
+    assert_eq!(outcomes.len(), 3);
+    assert_eq!(outcomes[0].index, 1);
+    assert!(outcomes[0].result.as_ref().unwrap().updated_existing);
+    assert_eq!(outcomes[1].index, 2);
+    assert!(!outcomes[1].result.as_ref().unwrap().updated_existing);
+    assert_eq!(outcomes[2].index, 3);
+    assert!(outcomes[2].result.is_err());
+    assert_eq!(state.payload.as_ref().unwrap().accounts.len(), 4);
+
+    // Edit account
+    let edit = EditAccountForm {
+        id: AccountId::new("u-400"),
+        username: "Delta".to_owned(),
+        user_id: 400,
+        alias: "  Runner ".to_owned(),
+        notes: "Updated note".to_owned(),
+        group_id: Some("mains".to_owned()),
+        tags_input: "fast, test".to_owned(),
+    };
+    assert!(state.apply_account_edit(&edit, 600));
+    let delta = state
+        .payload
+        .as_ref()
+        .unwrap()
+        .accounts
+        .iter()
+        .find(|a| a.user_id == 400)
+        .unwrap();
+    assert_eq!(delta.alias.as_deref(), Some("Runner"));
+    assert_eq!(delta.notes, "Updated note");
+    assert_eq!(delta.group_id.as_deref(), Some("mains"));
+
+    // Create group validation
+    assert!(state.create_group("   ").is_err());
+    assert!(state.create_group("mains").is_err());
+    let g = state.create_group("VIP Squad").unwrap();
+    assert_eq!(g.id, "vip-squad");
+
+    // Delete account
+    state.selected.insert(AccountId::new("u-400"));
+    assert_eq!(state.delete_accounts(&[AccountId::new("u-400")]), 1);
+    assert!(!state.selected.contains(&AccountId::new("u-400")));
+    assert_eq!(state.payload.as_ref().unwrap().accounts.len(), 3);
+
+    // Merge backup
+    let incoming = VaultPayload {
+        groups: vec![AccountGroup {
+            id: "backup-grp".to_owned(),
+            name: "Backup".to_owned(),
+            color_hex: None,
+        }],
+        accounts: vec![
+            sample_account(
+                200,
+                "CharlieBackup",
+                None,
+                "",
+                None,
+                &["from-backup"],
+                PresenceState::Offline,
+            ),
+            sample_account(
+                500,
+                "Echo",
+                None,
+                "restored",
+                Some("backup-grp"),
+                &[],
+                PresenceState::Offline,
+            ),
+        ],
+        ..VaultPayload::default()
+    };
+    let (added, updated) = state.merge_backup_payload(incoming);
+    assert_eq!((added, updated), (1, 1));
+    assert_eq!(state.payload.as_ref().unwrap().accounts.len(), 4);
+
+    // Replace backup
+    let replace_payload = VaultPayload {
+        accounts: vec![sample_account(
+            999,
+            "OnlyOne",
+            None,
+            "",
+            None,
+            &[],
+            PresenceState::Online,
+        )],
+        ..VaultPayload::default()
+    };
+    state.replace_backup_payload(replace_payload);
+    assert_eq!(state.payload.as_ref().unwrap().accounts.len(), 1);
+}
+
+#[test]
+fn password_validation_and_secret_debug_redaction() {
+    assert!(validate_new_password("", "").is_err());
+    assert!(validate_new_password("short", "short").is_err());
+    assert!(validate_new_password("longpassword", "mismatch").is_err());
+    assert!(validate_new_password("longpassword", "longpassword").is_ok());
+
+    let mut unlock = UnlockForm::new(false);
+    unlock.password = "SUPER_SECRET_PW".to_owned();
+    unlock.confirm_password = "SUPER_SECRET_PW".to_owned();
+    let dbg_unlock = format!("{unlock:?}");
+    assert!(!dbg_unlock.contains("SUPER_SECRET_PW"));
+    assert!(dbg_unlock.contains("[REDACTED]"));
+
+    let mut import = ImportForm::default();
+    import.single_cookie = "SECRET_COOKIE_1".to_owned();
+    import.bulk_cookies = "SECRET_COOKIE_2".to_owned();
+    let dbg_import = format!("{import:?}");
+    assert!(!dbg_import.contains("SECRET_COOKIE_1"));
+    assert!(!dbg_import.contains("SECRET_COOKIE_2"));
+    assert!(dbg_import.contains("[REDACTED]"));
+
+    let mut settings = SettingsForm::new("/tmp/out.ramv1".to_owned());
+    settings.new_password = "SECRET_NEW_PW".to_owned();
+    settings.backup_export_password = "SECRET_BACKUP_PW".to_owned();
+    settings.backup_import_password = "SECRET_IMPORT_PW".to_owned();
+    let dbg_settings = format!("{settings:?}");
+    assert!(!dbg_settings.contains("SECRET_NEW_PW"));
+    assert!(!dbg_settings.contains("SECRET_BACKUP_PW"));
+    assert!(!dbg_settings.contains("SECRET_IMPORT_PW"));
+
+    let mut restore = RestoreBackupForm::new(false);
+    restore.backup_password = "SECRET_RESTORE_BPW".to_owned();
+    restore.vault_password = "SECRET_RESTORE_VPW".to_owned();
+    let dbg_restore = format!("{restore:?}");
+    assert!(!dbg_restore.contains("SECRET_RESTORE_BPW"));
+    assert!(!dbg_restore.contains("SECRET_RESTORE_VPW"));
+}
+
+#[test]
+fn density_and_logging_redaction() {
+    assert_eq!(RowDensity::Compact.row_height(), 28.0);
+    assert_eq!(RowDensity::Comfortable.row_height(), 34.0);
+    assert_eq!(RowDensity::Compact.toggle(), RowDensity::Comfortable);
+
+    init_tracing();
+    init_tracing(); // idempotent
+    assert!(DEFAULT_LOG_FILTER.contains("reqwest=warn"));
+    assert!(DEFAULT_LOG_FILTER.contains("hyper=warn"));
+
+    assert_eq!(
+        redact_cookie_like("_|WARNING:-DO-NOT-SHARE-THIS.--abc"),
+        "[REDACTED]"
+    );
+    assert_eq!(redact_cookie_like(".ROBLOSECURITY=abcdef"), "[REDACTED]");
+    assert_eq!(redact_cookie_like("normal error"), "normal error");
+}

@@ -10,6 +10,18 @@ ram-core.workspace = true
 ram-crypto.workspace = true
 ram-roblox.workspace = true
 ram-win32.workspace = true
+eframe.workspace = true
+egui.workspace = true
+egui_extras.workspace = true
+tokio = { version = "1", default-features = false, features = ["net", "rt", "time"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "time"] }
+wiremock.workspace = true
 
 [lints]
 workspace = true

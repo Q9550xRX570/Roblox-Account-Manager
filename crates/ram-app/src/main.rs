@@ -1,11 +1,35 @@
-//! Desktop entry point for Roblox Account Manager (`egui`/`eframe` + `glow`, Milestone 4+).
+//! Desktop entry point for Roblox Account Manager (`egui`/`eframe` + `glow`).
 
-fn main() {
-    println!(
-        "Roblox Account Manager skeleton ready ({}, {}, {}, {}).",
-        ram_core::CRATE_NAME,
-        ram_crypto::CRATE_NAME,
-        ram_roblox::CRATE_NAME,
-        ram_win32::CRATE_NAME,
-    );
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
+use ram_app::RamApp;
+use ram_app::logging::init_tracing;
+use ram_app::platform::{default_data_dir, default_dpapi_protector, default_vault_path};
+
+fn main() -> eframe::Result {
+    init_tracing();
+
+    let data_dir = default_data_dir();
+    let vault_path = default_vault_path(&data_dir);
+    let dpapi = default_dpapi_protector();
+
+    tracing::info!("Starting Roblox Account Manager UI");
+
+    let native_options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Glow,
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Roblox Account Manager")
+            .with_inner_size([1120.0, 680.0])
+            .with_min_inner_size([760.0, 480.0]),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "Roblox Account Manager",
+        native_options,
+        Box::new(move |cc| Ok(Box::new(RamApp::new(cc, data_dir, vault_path, dpapi, None)))),
+    )
 }
