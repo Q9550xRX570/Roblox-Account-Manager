@@ -72,7 +72,7 @@
 
     <!-- Installed components (all use HKCU KeyPath for ICE38/ICE43/ICE57 per-user compliance) -->
     <DirectoryRef Id="INSTALLFOLDER">
-      <Component Id="MainExecutable" Guid="*">
+      <Component Id="MainExecutable" Guid="41112F1F-DCAD-4E6F-802C-2A0B9A087BF4">
         <File
             Id="RamAppExe"
             Name="ram-app.exe"
@@ -89,7 +89,7 @@
             KeyPath="yes" />
       </Component>
 
-      <Component Id="LicenseDocument" Guid="*">
+      <Component Id="LicenseDocument" Guid="2A927A6B-2EFD-47AF-B61B-FD2CD626F2E4">
         <File
             Id="LicenseTxt"
             Name="LICENSE.txt"
