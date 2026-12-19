@@ -1,0 +1,15 @@
+[package]
+name = "ram-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ram-core.workspace = true
+ram-crypto.workspace = true
+ram-roblox.workspace = true
+ram-win32.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,12 @@
+[alias]
+ck = "check -q"
+tst = "test -q"
+clp = "clippy -q -- -D warnings"
+xck = "xwin check -q --target x86_64-pc-windows-msvc"
+
+[net]
+git-fetch-with-cli = true
+
+[build]
+# Keep incremental quiet and responsive in remote Linux sandboxes
+incremental = true

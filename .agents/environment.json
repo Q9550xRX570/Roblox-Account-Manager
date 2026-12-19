@@ -1,0 +1,3 @@
+{
+  "install": "bash -euo pipefail -c 'if ! command -v lld-link >/dev/null 2>&1; then sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends lld llvm pkg-config; fi; export PATH=\"/opt/cargo/bin:$PATH\"; rustup target add x86_64-pc-windows-msvc; if ! command -v cargo-xwin >/dev/null 2>&1; then cargo install --locked cargo-xwin; fi; sed -i \"/case \\$- in/,/esac/d\" \"$HOME/.bashrc\" 2>/dev/null || true; grep -qxF \"export PATH=\\\"/opt/cargo/bin:\\$PATH\\\"\" \"$HOME/.bashrc\" || echo \"export PATH=\\\"/opt/cargo/bin:\\$PATH\\\"\" >> \"$HOME/.bashrc\"'"
+}

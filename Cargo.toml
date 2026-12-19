@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/ram-core",
+    "crates/ram-crypto",
+    "crates/ram-roblox",
+    "crates/ram-win32",
+    "crates/ram-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/Q9550xRX570/Roblox-Account-Manager"
+
+[workspace.dependencies]
+ram-core = { path = "crates/ram-core" }
+ram-crypto = { path = "crates/ram-crypto" }
+ram-roblox = { path = "crates/ram-roblox" }
+ram-win32 = { path = "crates/ram-win32" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = false
