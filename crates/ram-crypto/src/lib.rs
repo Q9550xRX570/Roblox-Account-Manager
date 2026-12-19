@@ -1,17 +1,22 @@
 //! Pure-Rust envelope encryption (`XChaCha20-Poly1305` + optional `Argon2id` KEK + `zeroize`).
 
-/// Placeholder crate marker until Milestone 1 vault implementation lands.
+pub mod envelope;
+pub mod error;
+pub mod kdf;
+pub mod store;
+
+/// Crate identifier retained for workspace smoke checks.
 pub const CRATE_NAME: &str = "ram-crypto";
 /// Linked core crate identifier (keeps workspace dependency graph active).
 pub const CORE_CRATE: &str = ram_core::CRATE_NAME;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub use envelope::{
+    DEK_HEADER_LEN, DEK_LEN, EnvelopeHeader, FORMAT_VERSION, MAGIC, NONCE_LEN, TAG_LEN,
+    VaultEnvelope,
+};
+pub use error::CryptoError;
+pub use kdf::{Argon2Params, SALT_LEN, derive_kek};
+pub use store::{UnlockedVault, VaultStore, atomic_write};
 
-    #[test]
-    fn smoke() {
-        assert_eq!(CRATE_NAME, "ram-crypto");
-        assert_eq!(ram_core::CRATE_NAME, "ram-core");
-    }
-}
+#[cfg(test)]
+mod tests;

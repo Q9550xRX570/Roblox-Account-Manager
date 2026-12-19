@@ -1,14 +1,17 @@
 //! Pure-Rust domain models, redacted secret types, tiling geometry, and core traits.
 
-/// Placeholder crate version marker until Milestone 1 domain types land.
+pub mod crypto;
+pub mod layout;
+pub mod models;
+pub mod secret;
+
+/// Crate identifier retained for workspace smoke checks.
 pub const CRATE_NAME: &str = "ram-core";
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn smoke() {
-        assert_eq!(CRATE_NAME, "ram-core");
-    }
-}
+pub use crypto::{KeyProtector, KeyProtectorError, ProtectorMode};
+pub use layout::{Rect, compute_tile_rects};
+pub use models::{
+    AccountGroup, AccountId, AccountRecord, AppSettings, LaunchTarget, PresenceState, Tag,
+    ThemeId, TileLayout, VAULT_SCHEMA_VERSION, VaultPayload,
+};
+pub use secret::SecretString;
