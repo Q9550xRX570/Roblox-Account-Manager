@@ -96,15 +96,73 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Settin
                             actions.save_requested = true;
                         }
                     });
-                    if ui
-                        .checkbox(
-                            &mut payload.settings.multi_instance_enabled,
-                            "Enable opt-in Multi-Instance mode (benign ROBLOX_singletonMutex hold)",
-                        )
-                        .changed()
+                    ui.horizontal(|ui| {
+                        ui.label("Presence auto-refresh (seconds, 0 = manual only):");
+                        if ui
+                            .add(
+                                DragValue::new(&mut payload.settings.presence_poll_seconds)
+                                    .range(0..=3600),
+                            )
+                            .changed()
+                        {
+                            state.dirty = true;
+                            actions.save_requested = true;
+                            state.presence.schedule_next_poll(
+                                std::time::Instant::now(),
+                                payload.settings.presence_poll_seconds,
+                            );
+                        }
+                    });
+                    let mut multi_changed_to: Option<bool> = None;
+                    ui.horizontal(|ui| {
+                        if ui
+                            .checkbox(
+                                &mut payload.settings.multi_instance_enabled,
+                                "Enable opt-in Multi-Instance mode (benign ROBLOX_singletonMutex hold)",
+                            )
+                            .changed()
+                        {
+                            state.dirty = true;
+                            actions.save_requested = true;
+                            multi_changed_to = Some(payload.settings.multi_instance_enabled);
+                        }
+                        let badge_color = match state.multi_instance_status {
+                            crate::state::MultiInstanceStatus::Active => palette.status_online,
+                            crate::state::MultiInstanceStatus::AlreadyRunning => {
+                                palette.status_warning
+                            }
+                            crate::state::MultiInstanceStatus::Unavailable(_) => {
+                                palette.status_error
+                            }
+                            crate::state::MultiInstanceStatus::Acquiring => palette.accent,
+                            crate::state::MultiInstanceStatus::Disabled => palette.text_muted,
+                        };
+                        palette.pill_frame(badge_color).show(ui, |ui| {
+                            ui.label(
+                                RichText::new(state.multi_instance_status.label())
+                                    .color(badge_color)
+                                    .small(),
+                            );
+                        });
+                    });
+                    if let Some(enabled) = multi_changed_to {
+                        state.multi_instance_status = if enabled {
+                            crate::state::MultiInstanceStatus::Acquiring
+                        } else {
+                            crate::state::MultiInstanceStatus::Disabled
+                        };
+                        actions
+                            .commands
+                            .push(WorkerCommand::SetMultiInstance { enabled });
+                    }
+                    if let crate::state::MultiInstanceStatus::Unavailable(ref reason) =
+                        state.multi_instance_status
                     {
-                        state.dirty = true;
-                        actions.save_requested = true;
+                        ui.label(
+                            RichText::new(format!("Multi-instance unavailable: {reason}"))
+                                .color(palette.status_error)
+                                .small(),
+                        );
                     }
                     ui.label(
                         RichText::new(

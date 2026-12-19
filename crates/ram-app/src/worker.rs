@@ -6,15 +6,82 @@
 //! - Disk I/O, `Argon2id` key derivation, and `reqwest` HTTPS calls never block the `eframe` UI thread.
 //! - Neither commands nor events format or log raw cookies, passwords, or keys.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
-use ram_core::{KeyProtector, ProtectorMode, SecretString, Tag, VaultPayload};
+use ram_core::{
+    KeyProtector, LaunchTarget, ProtectorMode, SecretString, Tag, TileLayout, VaultPayload,
+};
 use ram_crypto::{UnlockedVault, VaultStore};
-use ram_roblox::{AuthenticatedUser, RobloxClient};
+use ram_roblox::{AuthenticatedUser, HeadshotSize, RobloxClient, RobloxError, UserPresence};
+use ram_win32::{MultiInstanceGuard, MutexAcquireResult, PlatformError, TileReport, WindowInfo};
+
+use crate::platform::now_unix_secs;
+use crate::state::{
+    AvatarHeadshotCache, CachedAvatarHeadshot, LaunchAccountRef, LaunchOutcome,
+    MultiInstanceStatus,
+};
+
+/// Outcome of attempting to acquire the opt-in Roblox multi-instance mutex.
+#[derive(Debug)]
+pub enum AcquireOutcome<G> {
+    Acquired(G),
+    AlreadyHeld,
+}
+
+/// Platform operations owned by the worker thread (strictly delegated to `ram-win32` in production).
+///
+/// The associated `Guard` type intentionally does not require `Send` so thread-affine Win32
+/// mutex handles (`MultiInstanceGuard`) remain strictly pinned to the worker thread.
+pub trait PlatformBackend: Send + 'static {
+    type Guard;
+
+    fn launch_uri(&self, uri: &SecretString) -> Result<(), PlatformError>;
+    fn acquire_mutex(&self) -> Result<AcquireOutcome<Self::Guard>, PlatformError>;
+    fn enumerate_roblox_windows(&self) -> Result<Vec<WindowInfo>, PlatformError>;
+    fn tile_windows(
+        &self,
+        monitor_point: (i32, i32),
+        layout: TileLayout,
+        gap_px: i32,
+    ) -> Result<TileReport, PlatformError>;
+}
+
+/// Default production backend delegating strictly to `ram-win32`.
+#[derive(Debug, Default)]
+pub struct Win32Platform;
+
+impl PlatformBackend for Win32Platform {
+    type Guard = MultiInstanceGuard;
+
+    fn launch_uri(&self, uri: &SecretString) -> Result<(), PlatformError> {
+        ram_win32::launch_roblox_uri(uri)
+    }
+
+    fn acquire_mutex(&self) -> Result<AcquireOutcome<Self::Guard>, PlatformError> {
+        match MultiInstanceGuard::acquire_roblox_singleton()? {
+            MutexAcquireResult::Acquired(guard) => Ok(AcquireOutcome::Acquired(guard)),
+            MutexAcquireResult::AlreadyHeld => Ok(AcquireOutcome::AlreadyHeld),
+        }
+    }
+
+    fn enumerate_roblox_windows(&self) -> Result<Vec<WindowInfo>, PlatformError> {
+        ram_win32::enumerate_roblox_windows()
+    }
+
+    fn tile_windows(
+        &self,
+        monitor_point: (i32, i32),
+        layout: TileLayout,
+        gap_px: i32,
+    ) -> Result<TileReport, PlatformError> {
+        ram_win32::tile_roblox_windows_on_monitor(monitor_point, layout, gap_px)
+    }
+}
 
 /// Commands sent from the UI thread to the background worker.
 pub enum WorkerCommand {
@@ -37,6 +104,23 @@ pub enum WorkerCommand {
         group_id: Option<String>,
         tags: Vec<Tag>,
         single_alias: Option<String>,
+    },
+    LaunchAccounts {
+        accounts: Vec<LaunchAccountRef>,
+        target: LaunchTarget,
+    },
+    RefreshPresence {
+        user_ids: Vec<u64>,
+        include_headshots: bool,
+    },
+    SetMultiInstance {
+        enabled: bool,
+    },
+    RefreshRobloxWindows,
+    TileRobloxWindows {
+        monitor_point: (i32, i32),
+        layout: TileLayout,
+        gap_px: i32,
     },
     MigrateToPassword {
         new_password: SecretString,
@@ -61,6 +145,34 @@ pub enum WorkerCommand {
     Shutdown,
 }
 
+fn format_redacted_launch_target(target: &LaunchTarget, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match target {
+        LaunchTarget::PlaceId { place_id } => f
+            .debug_struct("PlaceId")
+            .field("place_id", place_id)
+            .finish(),
+        LaunchTarget::PlaceJob { place_id, .. } => f
+            .debug_struct("PlaceJob")
+            .field("place_id", place_id)
+            .field("job_id", &"[REDACTED]")
+            .finish(),
+        LaunchTarget::PrivateServerLink { place_id, .. } => f
+            .debug_struct("PrivateServerLink")
+            .field("place_id", place_id)
+            .field("link_code", &"[REDACTED]")
+            .field("access_code", &"[REDACTED]")
+            .finish(),
+    }
+}
+
+struct RedactedLaunchTarget<'a>(&'a LaunchTarget);
+
+impl fmt::Debug for RedactedLaunchTarget<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        format_redacted_launch_target(self.0, f)
+    }
+}
+
 impl fmt::Debug for WorkerCommand {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -80,6 +192,34 @@ impl fmt::Debug for WorkerCommand {
             Self::ValidateAndImportCookies { cookies, .. } => f
                 .debug_struct("ValidateAndImportCookies")
                 .field("count", &cookies.len())
+                .finish(),
+            Self::LaunchAccounts { accounts, target } => f
+                .debug_struct("LaunchAccounts")
+                .field("count", &accounts.len())
+                .field("target", &RedactedLaunchTarget(target))
+                .finish(),
+            Self::RefreshPresence {
+                user_ids,
+                include_headshots,
+            } => f
+                .debug_struct("RefreshPresence")
+                .field("count", &user_ids.len())
+                .field("include_headshots", include_headshots)
+                .finish(),
+            Self::SetMultiInstance { enabled } => f
+                .debug_struct("SetMultiInstance")
+                .field("enabled", enabled)
+                .finish(),
+            Self::RefreshRobloxWindows => f.write_str("RefreshRobloxWindows"),
+            Self::TileRobloxWindows {
+                monitor_point,
+                layout,
+                gap_px,
+            } => f
+                .debug_struct("TileRobloxWindows")
+                .field("monitor_point", monitor_point)
+                .field("layout", layout)
+                .field("gap_px", gap_px)
                 .finish(),
             Self::MigrateToPassword { .. } => f.write_str("MigrateToPassword([REDACTED])"),
             Self::MigrateToDpapi => f.write_str("MigrateToDpapi"),
@@ -131,6 +271,29 @@ pub enum WorkerEvent {
         tags: Vec<Tag>,
         single_alias: Option<String>,
     },
+    LaunchFinished {
+        outcomes: Vec<LaunchOutcome>,
+    },
+    PresenceRefreshed {
+        presences: Vec<UserPresence>,
+        headshots: Vec<CachedAvatarHeadshot>,
+        avatar_cache_len: usize,
+        rate_limited_retry_ms: Option<u64>,
+        error: Option<String>,
+        updated_at_unix: i64,
+    },
+    MultiInstanceStatusChanged {
+        status: MultiInstanceStatus,
+    },
+    RobloxWindowsCounted {
+        count: Option<usize>,
+        error: Option<String>,
+    },
+    WindowsTiled {
+        tiled_count: usize,
+        layout: TileLayout,
+        error: Option<String>,
+    },
     ModeMigrated {
         new_mode: ProtectorMode,
     },
@@ -150,6 +313,7 @@ pub enum WorkerEvent {
     BackupImportFailed {
         error: String,
     },
+    ShutdownComplete,
 }
 
 impl fmt::Debug for WorkerEvent {
@@ -179,6 +343,46 @@ impl fmt::Debug for WorkerEvent {
                 .field("validated", &validated.len())
                 .field("failures", &failures.len())
                 .finish(),
+            Self::LaunchFinished { outcomes } => f
+                .debug_struct("LaunchFinished")
+                .field("count", &outcomes.len())
+                .field("ok", &outcomes.iter().filter(|o| o.result.is_ok()).count())
+                .finish(),
+            Self::PresenceRefreshed {
+                presences,
+                headshots,
+                avatar_cache_len,
+                rate_limited_retry_ms,
+                error,
+                updated_at_unix,
+            } => f
+                .debug_struct("PresenceRefreshed")
+                .field("presences", &presences.len())
+                .field("headshots", &headshots.len())
+                .field("avatar_cache_len", avatar_cache_len)
+                .field("rate_limited_retry_ms", rate_limited_retry_ms)
+                .field("error", error)
+                .field("updated_at_unix", updated_at_unix)
+                .finish(),
+            Self::MultiInstanceStatusChanged { status } => f
+                .debug_struct("MultiInstanceStatusChanged")
+                .field("status", status)
+                .finish(),
+            Self::RobloxWindowsCounted { count, error } => f
+                .debug_struct("RobloxWindowsCounted")
+                .field("count", count)
+                .field("error", error)
+                .finish(),
+            Self::WindowsTiled {
+                tiled_count,
+                layout,
+                error,
+            } => f
+                .debug_struct("WindowsTiled")
+                .field("tiled_count", tiled_count)
+                .field("layout", layout)
+                .field("error", error)
+                .finish(),
             Self::ModeMigrated { new_mode } => f
                 .debug_struct("ModeMigrated")
                 .field("new_mode", new_mode)
@@ -203,7 +407,110 @@ impl fmt::Debug for WorkerEvent {
                 .debug_struct("BackupImportFailed")
                 .field("error", error)
                 .finish(),
+            Self::ShutdownComplete => f.write_str("ShutdownComplete"),
         }
+    }
+}
+
+/// Sensitive and thread-affine state owned exclusively by the worker thread.
+struct WorkerState<G> {
+    unlocked: Option<UnlockedVault>,
+    cookie_cache: HashMap<u64, SecretString>,
+    avatar_cache: AvatarHeadshotCache,
+    multi_instance_guard: Option<G>,
+    tracker_seq: u64,
+}
+
+impl<G> Default for WorkerState<G> {
+    fn default() -> Self {
+        Self {
+            unlocked: None,
+            cookie_cache: HashMap::new(),
+            avatar_cache: AvatarHeadshotCache::default(),
+            multi_instance_guard: None,
+            tracker_seq: 0,
+        }
+    }
+}
+
+impl<G> WorkerState<G> {
+    fn sync_cookie_cache(&mut self, payload: &VaultPayload) {
+        let valid_ids: HashSet<u64> = payload.accounts.iter().map(|a| a.user_id).collect();
+        let stale_ids: Vec<u64> = self
+            .cookie_cache
+            .keys()
+            .copied()
+            .filter(|id| !valid_ids.contains(id))
+            .collect();
+        for id in stale_ids {
+            if let Some(mut cookie) = self.cookie_cache.remove(&id) {
+                cookie.clear();
+            }
+        }
+        for acc in &payload.accounts {
+            if !acc.cookie.is_empty() {
+                if let Some(mut prev) = self.cookie_cache.insert(acc.user_id, acc.cookie.clone()) {
+                    prev.clear();
+                }
+            } else if let Some(mut prev) = self.cookie_cache.remove(&acc.user_id) {
+                prev.clear();
+            }
+        }
+    }
+
+    fn clear_secrets(&mut self) {
+        for (_, mut cookie) in self.cookie_cache.drain() {
+            cookie.clear();
+        }
+        self.avatar_cache.clear();
+        if let Some(vault) = self.unlocked.take() {
+            vault.lock();
+        }
+    }
+
+    fn shutdown(&mut self) {
+        let had_guard = self.multi_instance_guard.take().is_some();
+        let cached_cookies = self.cookie_cache.len();
+        let had_vault = self.unlocked.is_some();
+        self.clear_secrets();
+        tracing::info!(
+            had_guard,
+            cached_cookies,
+            had_vault,
+            "Worker shut down; mutex released and secrets zeroized"
+        );
+    }
+
+    fn next_browser_tracker_id(&mut self, user_id: u64) -> u64 {
+        self.tracker_seq = self.tracker_seq.wrapping_add(1);
+        let ts = u64::try_from(now_unix_secs()).unwrap_or(0);
+        // Deterministic-free positive identifier suitable for Roblox PlaceLauncher URLs.
+        let mixed = ts
+            .wrapping_mul(1_000_003)
+            .wrapping_add(user_id.wrapping_mul(97))
+            .wrapping_add(self.tracker_seq);
+        mixed.max(1)
+    }
+
+    fn pick_presence_cookie(&self, user_ids: &[u64]) -> Option<SecretString> {
+        for &id in user_ids {
+            if let Some(cookie) = self.cookie_cache.get(&id)
+                && !cookie.is_empty()
+            {
+                return Some(cookie.clone());
+            }
+        }
+        self.cookie_cache
+            .values()
+            .find(|c| !c.is_empty())
+            .cloned()
+    }
+}
+
+impl<G> Drop for WorkerState<G> {
+    fn drop(&mut self) {
+        let _ = self.multi_instance_guard.take();
+        self.clear_secrets();
     }
 }
 
@@ -215,11 +522,28 @@ pub struct WorkerHandle {
 }
 
 impl WorkerHandle {
-    /// Spawn the background worker thread using a single-threaded Tokio runtime.
+    /// Spawn the background worker thread using the production [`Win32Platform`] backend.
     pub fn spawn(
         vault_path: PathBuf,
         dpapi_protector: Option<Arc<dyn KeyProtector>>,
         roblox_client: Option<RobloxClient>,
+        on_event: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        Self::spawn_with_backend(
+            vault_path,
+            dpapi_protector,
+            roblox_client,
+            Win32Platform,
+            on_event,
+        )
+    }
+
+    /// Spawn the background worker thread with a custom [`PlatformBackend`] (for Linux unit tests).
+    pub fn spawn_with_backend<P: PlatformBackend>(
+        vault_path: PathBuf,
+        dpapi_protector: Option<Arc<dyn KeyProtector>>,
+        roblox_client: Option<RobloxClient>,
+        platform: P,
         on_event: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::channel::<WorkerCommand>();
@@ -250,7 +574,7 @@ impl WorkerHandle {
                     }
                 });
 
-                let mut unlocked: Option<UnlockedVault> = None;
+                let mut state: WorkerState<P::Guard> = WorkerState::default();
 
                 while let Ok(cmd) = cmd_rx.recv() {
                     let is_shutdown = matches!(cmd, WorkerCommand::Shutdown);
@@ -259,14 +583,13 @@ impl WorkerHandle {
                         &store,
                         dpapi_protector.as_deref(),
                         client.as_ref(),
-                        &mut unlocked,
+                        &platform,
+                        &mut state,
                         &runtime,
                     );
                     for event in events {
                         if evt_tx.send(event).is_err() {
-                            if let Some(vault) = unlocked.take() {
-                                vault.lock();
-                            }
+                            state.shutdown();
                             return;
                         }
                         on_event();
@@ -276,9 +599,7 @@ impl WorkerHandle {
                     }
                 }
 
-                if let Some(vault) = unlocked.take() {
-                    vault.lock();
-                }
+                state.shutdown();
             })
             .expect("failed to spawn ram-worker thread");
 
@@ -315,12 +636,13 @@ impl Drop for WorkerHandle {
     }
 }
 
-fn handle_command(
+fn handle_command<P: PlatformBackend>(
     cmd: WorkerCommand,
     store: &VaultStore,
     dpapi: Option<&dyn KeyProtector>,
     client: Option<&RobloxClient>,
-    unlocked: &mut Option<UnlockedVault>,
+    platform: &P,
+    state: &mut WorkerState<P::Guard>,
     runtime: &tokio::runtime::Runtime,
 ) -> Vec<WorkerEvent> {
     match cmd {
@@ -372,7 +694,8 @@ fn handle_command(
             match res {
                 Ok(vault) => {
                     tracing::info!(mode = ?vault.mode(), "Created new vault");
-                    *unlocked = Some(vault);
+                    state.sync_cookie_cache(&initial_payload);
+                    state.unlocked = Some(vault);
                     vec![WorkerEvent::VaultUnlocked {
                         mode,
                         payload: initial_payload,
@@ -407,7 +730,8 @@ fn handle_command(
                         "Vault unlocked"
                     );
                     let active_mode = vault.mode();
-                    *unlocked = Some(vault);
+                    state.sync_cookie_cache(&payload);
+                    state.unlocked = Some(vault);
                     vec![WorkerEvent::VaultUnlocked {
                         mode: active_mode,
                         payload,
@@ -422,14 +746,21 @@ fn handle_command(
             }
         }
         WorkerCommand::LockVault => {
-            if let Some(vault) = unlocked.take() {
-                vault.lock();
-                tracing::info!("Vault locked and DEK zeroized");
+            let had_vault = state.unlocked.is_some();
+            state.clear_secrets();
+            if had_vault {
+                tracing::info!("Vault locked; DEK and cached cookies zeroized");
             }
             Vec::new()
         }
         WorkerCommand::SavePayload { payload } => {
-            let Some(vault) = unlocked.as_mut() else {
+            if state.unlocked.is_none() {
+                return vec![WorkerEvent::VaultSaved {
+                    error: Some("Vault is locked.".to_owned()),
+                }];
+            }
+            state.sync_cookie_cache(&payload);
+            let Some(vault) = state.unlocked.as_mut() else {
                 return vec![WorkerEvent::VaultSaved {
                     error: Some("Vault is locked.".to_owned()),
                 }];
@@ -478,6 +809,12 @@ fn handle_command(
                                 user_id = user.id,
                                 "Validated imported account"
                             );
+                            if state.unlocked.is_some()
+                                && let Some(mut prev) =
+                                    state.cookie_cache.insert(user.id, cookie.clone())
+                            {
+                                prev.clear();
+                            }
                             validated.push((index, user, cookie));
                         }
                         Err(err) => {
@@ -500,8 +837,300 @@ fn handle_command(
                 single_alias,
             }]
         }
+        WorkerCommand::LaunchAccounts { accounts, target } => {
+            let Some(roblox) = client else {
+                let outcomes = accounts
+                    .into_iter()
+                    .map(|acct| LaunchOutcome {
+                        account_id: acct.account_id,
+                        user_id: acct.user_id,
+                        username: acct.username,
+                        result: Err("Roblox HTTP client is unavailable.".to_owned()),
+                    })
+                    .collect();
+                return vec![WorkerEvent::LaunchFinished { outcomes }];
+            };
+
+            let mut outcomes = Vec::with_capacity(accounts.len());
+            runtime.block_on(async {
+                for acct in accounts {
+                    let Some(mut cookie) = state.cookie_cache.get(&acct.user_id).cloned() else {
+                        outcomes.push(LaunchOutcome {
+                            account_id: acct.account_id,
+                            user_id: acct.user_id,
+                            username: acct.username,
+                            result: Err(
+                                "Account cookie is unavailable; unlock the vault and try again."
+                                    .to_owned(),
+                            ),
+                        });
+                        continue;
+                    };
+
+                    let ticket_res = roblox.fetch_auth_ticket(&cookie).await;
+                    cookie.clear();
+                    drop(cookie);
+
+                    let mut ticket = match ticket_res {
+                        Ok(t) => t,
+                        Err(err) => {
+                            tracing::warn!(
+                                user_id = acct.user_id,
+                                error = %err,
+                                "Auth ticket exchange failed"
+                            );
+                            outcomes.push(LaunchOutcome {
+                                account_id: acct.account_id,
+                                user_id: acct.user_id,
+                                username: acct.username,
+                                result: Err(err.to_string()),
+                            });
+                            continue;
+                        }
+                    };
+
+                    let tracker_id = state.next_browser_tracker_id(acct.user_id);
+                    let mut launch_uri =
+                        ram_roblox::build_launch_uri(&target, &ticket, tracker_id);
+                    // Zeroize the short-lived authentication ticket immediately after URI build.
+                    ticket.clear();
+                    drop(ticket);
+
+                    let launch_res = platform.launch_uri(&launch_uri);
+                    // Zeroize the launch URI immediately after handing it off to the OS launcher.
+                    launch_uri.clear();
+                    drop(launch_uri);
+
+                    match launch_res {
+                        Ok(()) => {
+                            tracing::info!(
+                                user_id = acct.user_id,
+                                target = ?RedactedLaunchTarget(&target),
+                                "Launched Roblox client"
+                            );
+                            outcomes.push(LaunchOutcome {
+                                account_id: acct.account_id,
+                                user_id: acct.user_id,
+                                username: acct.username,
+                                result: Ok(()),
+                            });
+                        }
+                        Err(err) => {
+                            tracing::warn!(
+                                user_id = acct.user_id,
+                                error = %err,
+                                "Failed to launch Roblox URI"
+                            );
+                            outcomes.push(LaunchOutcome {
+                                account_id: acct.account_id,
+                                user_id: acct.user_id,
+                                username: acct.username,
+                                result: Err(err.to_string()),
+                            });
+                        }
+                    }
+                }
+            });
+
+            vec![WorkerEvent::LaunchFinished { outcomes }]
+        }
+        WorkerCommand::RefreshPresence {
+            user_ids,
+            include_headshots,
+        } => {
+            let now_unix = now_unix_secs();
+            if user_ids.is_empty() {
+                return vec![WorkerEvent::PresenceRefreshed {
+                    presences: Vec::new(),
+                    headshots: Vec::new(),
+                    avatar_cache_len: state.avatar_cache.len(),
+                    rate_limited_retry_ms: None,
+                    error: None,
+                    updated_at_unix: now_unix,
+                }];
+            }
+
+            let Some(roblox) = client else {
+                return vec![WorkerEvent::PresenceRefreshed {
+                    presences: Vec::new(),
+                    headshots: Vec::new(),
+                    avatar_cache_len: state.avatar_cache.len(),
+                    rate_limited_retry_ms: None,
+                    error: Some("Roblox HTTP client is unavailable.".to_owned()),
+                    updated_at_unix: now_unix,
+                }];
+            };
+
+            let Some(mut cookie) = state.pick_presence_cookie(&user_ids) else {
+                return vec![WorkerEvent::PresenceRefreshed {
+                    presences: Vec::new(),
+                    headshots: Vec::new(),
+                    avatar_cache_len: state.avatar_cache.len(),
+                    rate_limited_retry_ms: None,
+                    error: Some("No unlocked account cookie available for presence lookup.".to_owned()),
+                    updated_at_unix: now_unix,
+                }];
+            };
+
+            let presence_res = runtime.block_on(roblox.get_presences(&cookie, &user_ids));
+            cookie.clear();
+            drop(cookie);
+
+            match presence_res {
+                Ok(presences) => {
+                    let mut fetched_headshots = Vec::new();
+                    if include_headshots {
+                        let missing = state.avatar_cache.missing_user_ids(&user_ids);
+                        if !missing.is_empty() {
+                            match runtime
+                                .block_on(roblox.get_headshot_thumbnails(&missing, HeadshotSize::Px48))
+                            {
+                                Ok(items) => {
+                                    for item in items {
+                                        let entry = CachedAvatarHeadshot {
+                                            user_id: item.target_id,
+                                            state: item.state,
+                                            image_url: item.image_url,
+                                            fetched_at_unix: now_unix,
+                                        };
+                                        state.avatar_cache.insert(entry.clone());
+                                        fetched_headshots.push(entry);
+                                    }
+                                }
+                                Err(err) => {
+                                    tracing::warn!(
+                                        error = %err,
+                                        "Avatar headshot refresh failed; keeping presence update"
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    tracing::debug!(
+                        presences = presences.len(),
+                        headshots = fetched_headshots.len(),
+                        cache_len = state.avatar_cache.len(),
+                        "Refreshed account presence"
+                    );
+                    vec![WorkerEvent::PresenceRefreshed {
+                        presences,
+                        headshots: fetched_headshots,
+                        avatar_cache_len: state.avatar_cache.len(),
+                        rate_limited_retry_ms: None,
+                        error: None,
+                        updated_at_unix: now_unix,
+                    }]
+                }
+                Err(RobloxError::RateLimited { retry_after_ms }) => {
+                    tracing::warn!(retry_after_ms, "Presence refresh rate-limited");
+                    vec![WorkerEvent::PresenceRefreshed {
+                        presences: Vec::new(),
+                        headshots: Vec::new(),
+                        avatar_cache_len: state.avatar_cache.len(),
+                        rate_limited_retry_ms: Some(retry_after_ms),
+                        error: Some(
+                            RobloxError::RateLimited { retry_after_ms }.to_string(),
+                        ),
+                        updated_at_unix: now_unix,
+                    }]
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "Presence refresh failed");
+                    vec![WorkerEvent::PresenceRefreshed {
+                        presences: Vec::new(),
+                        headshots: Vec::new(),
+                        avatar_cache_len: state.avatar_cache.len(),
+                        rate_limited_retry_ms: None,
+                        error: Some(err.to_string()),
+                        updated_at_unix: now_unix,
+                    }]
+                }
+            }
+        }
+        WorkerCommand::SetMultiInstance { enabled } => {
+            if !enabled {
+                let had_guard = state.multi_instance_guard.take().is_some();
+                if had_guard {
+                    tracing::info!("Released ROBLOX_singletonMutex guard");
+                }
+                return vec![WorkerEvent::MultiInstanceStatusChanged {
+                    status: MultiInstanceStatus::Disabled,
+                }];
+            }
+
+            if state.multi_instance_guard.is_some() {
+                return vec![WorkerEvent::MultiInstanceStatusChanged {
+                    status: MultiInstanceStatus::Active,
+                }];
+            }
+
+            match platform.acquire_mutex() {
+                Ok(AcquireOutcome::Acquired(guard)) => {
+                    state.multi_instance_guard = Some(guard);
+                    tracing::info!("Acquired opt-in ROBLOX_singletonMutex guard");
+                    vec![WorkerEvent::MultiInstanceStatusChanged {
+                        status: MultiInstanceStatus::Active,
+                    }]
+                }
+                Ok(AcquireOutcome::AlreadyHeld) => {
+                    tracing::info!(
+                        "Opt-in ROBLOX_singletonMutex already held (Roblox appears to be running)"
+                    );
+                    vec![WorkerEvent::MultiInstanceStatusChanged {
+                        status: MultiInstanceStatus::AlreadyRunning,
+                    }]
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "Could not acquire ROBLOX_singletonMutex");
+                    vec![WorkerEvent::MultiInstanceStatusChanged {
+                        status: MultiInstanceStatus::Unavailable(err.to_string()),
+                    }]
+                }
+            }
+        }
+        WorkerCommand::RefreshRobloxWindows => match platform.enumerate_roblox_windows() {
+            Ok(windows) => vec![WorkerEvent::RobloxWindowsCounted {
+                count: Some(windows.len()),
+                error: None,
+            }],
+            Err(err) => vec![WorkerEvent::RobloxWindowsCounted {
+                count: None,
+                error: Some(err.to_string()),
+            }],
+        },
+        WorkerCommand::TileRobloxWindows {
+            monitor_point,
+            layout,
+            gap_px,
+        } => {
+            let clamped_gap = gap_px.clamp(0, 64);
+            match platform.tile_windows(monitor_point, layout, clamped_gap) {
+                Ok(report) => {
+                    tracing::info!(
+                        tiled_count = report.tiled_count,
+                        ?layout,
+                        gap_px = clamped_gap,
+                        "Tiled visible Roblox windows"
+                    );
+                    vec![WorkerEvent::WindowsTiled {
+                        tiled_count: report.tiled_count,
+                        layout,
+                        error: None,
+                    }]
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, ?layout, "Window tiling failed");
+                    vec![WorkerEvent::WindowsTiled {
+                        tiled_count: 0,
+                        layout,
+                        error: Some(err.to_string()),
+                    }]
+                }
+            }
+        }
         WorkerCommand::MigrateToPassword { new_password } => {
-            let Some(vault) = unlocked.as_mut() else {
+            let Some(vault) = state.unlocked.as_mut() else {
                 return vec![WorkerEvent::ModeMigrationFailed {
                     error: "Vault is locked.".to_owned(),
                 }];
@@ -522,7 +1151,7 @@ fn handle_command(
             }
         }
         WorkerCommand::MigrateToDpapi => {
-            let Some(vault) = unlocked.as_mut() else {
+            let Some(vault) = state.unlocked.as_mut() else {
                 return vec![WorkerEvent::ModeMigrationFailed {
                     error: "Vault is locked.".to_owned(),
                 }];
@@ -621,7 +1250,8 @@ fn handle_command(
                         "Restored vault from encrypted backup"
                     );
                     let active_mode = vault.mode();
-                    *unlocked = Some(vault);
+                    state.sync_cookie_cache(&payload);
+                    state.unlocked = Some(vault);
                     vec![WorkerEvent::VaultUnlocked {
                         mode: active_mode,
                         payload,
@@ -636,11 +1266,8 @@ fn handle_command(
             }
         }
         WorkerCommand::Shutdown => {
-            if let Some(vault) = unlocked.take() {
-                vault.lock();
-                tracing::info!("Worker shutting down; vault DEK zeroized");
-            }
-            Vec::new()
+            state.shutdown();
+            vec![WorkerEvent::ShutdownComplete]
         }
     }
 }

@@ -485,3 +485,176 @@ fn density_and_logging_redaction() {
     assert_eq!(redact_cookie_like(".ROBLOSECURITY=abcdef"), "[REDACTED]");
     assert_eq!(redact_cookie_like("normal error"), "normal error");
 }
+
+#[test]
+fn launch_form_validates_targets_and_redacts_private_links() {
+    use ram_app::state::{LaunchForm, LaunchMode};
+    use ram_core::LaunchTarget;
+
+    let mut form = LaunchForm::default();
+    assert!(form.build_target().is_err());
+
+    form.place_id_input = "2753915549".to_owned();
+    assert_eq!(
+        form.build_target().unwrap(),
+        LaunchTarget::PlaceId {
+            place_id: 2753915549
+        }
+    );
+
+    form.job_id_input = "abc-123-def".to_owned();
+    assert_eq!(
+        form.build_target().unwrap(),
+        LaunchTarget::PlaceJob {
+            place_id: 2753915549,
+            job_id: "abc-123-def".to_owned()
+        }
+    );
+
+    form.job_id_input = "bad job id".to_owned();
+    assert!(form.build_target().is_err());
+
+    form.mode = LaunchMode::PrivateServerLink;
+    form.private_link_input =
+        "https://www.roblox.com/games/1818/Crossroads?privateServerLinkCode=SECRET_LINK_999"
+            .to_owned();
+    let dbg = format!("{form:?}");
+    assert!(!dbg.contains("SECRET_LINK_999"));
+    assert!(matches!(
+        form.build_target().unwrap(),
+        LaunchTarget::PrivateServerLink {
+            place_id: 1818,
+            ..
+        }
+    ));
+
+    form.clear_sensitive();
+    assert!(form.private_link_input.is_empty());
+
+    form.private_link_input =
+        "https://evil.example/games/1818?privateServerLinkCode=nope".to_owned();
+    assert!(form.build_target().is_err());
+}
+
+#[test]
+fn avatar_headshot_cache_is_bounded_and_evicts_oldest() {
+    use ram_app::state::{AvatarHeadshotCache, CachedAvatarHeadshot};
+
+    let mut cache = AvatarHeadshotCache::with_capacity(2);
+    let make = |id: u64| CachedAvatarHeadshot {
+        user_id: id,
+        state: "Completed".to_owned(),
+        image_url: Some(format!("https://tr.rbxcdn.com/{id}.png")),
+        fetched_at_unix: 100,
+    };
+
+    assert!(!cache.insert(make(1)));
+    assert!(!cache.insert(make(2)));
+    assert_eq!(cache.len(), 2);
+    assert_eq!(cache.missing_user_ids(&[1, 2, 3, 3]), vec![3]);
+
+    // Refreshing key 1 moves it to the back so key 2 is evicted next.
+    assert!(!cache.insert(make(1)));
+    assert!(cache.insert(make(3)));
+    assert_eq!(cache.len(), 2);
+    assert!(cache.peek(1).is_some());
+    assert!(cache.peek(2).is_none());
+    assert!(cache.peek(3).is_some());
+
+    cache.clear();
+    assert!(cache.is_empty());
+}
+
+#[test]
+fn presence_status_tracks_rate_limit_and_auto_poll() {
+    use ram_app::state::PresenceStatus;
+
+    let start = Instant::now();
+    let mut status = PresenceStatus::default();
+    status.schedule_next_poll(start, 60);
+    assert!(!status.is_auto_poll_due(start + Duration::from_secs(30), 60));
+    assert!(status.is_auto_poll_due(start + Duration::from_secs(60), 60));
+
+    status.apply_rate_limit(start, 5_000);
+    assert!(status.is_rate_limited(start));
+    assert_eq!(status.remaining_rate_limit_secs(start), 5);
+    assert!(!status.is_auto_poll_due(start + Duration::from_secs(3), 60));
+    assert!(status.is_auto_poll_due(start + Duration::from_secs(6), 60));
+
+    status.clear_rate_limit();
+    assert!(!status.is_rate_limited(start));
+}
+
+#[test]
+fn tiling_state_and_apply_launch_results_behave_cleanly() {
+    use ram_app::state::{LaunchOutcome, MonitorTarget, TilingState};
+
+    let mut tiling = TilingState::default();
+    assert_eq!(tiling.resolve_monitor_point().unwrap(), (0, 0));
+    tiling.monitor_target = MonitorTarget::CustomPoint;
+    tiling.custom_x_input = "-1280".to_owned();
+    tiling.custom_y_input = "200".to_owned();
+    assert_eq!(tiling.resolve_monitor_point().unwrap(), (-1280, 200));
+    tiling.custom_x_input = "not-a-number".to_owned();
+    assert!(tiling.resolve_monitor_point().is_err());
+
+    let (mut state, now) = unlocked_state();
+    state.selected.insert(AccountId::new("u-100"));
+    state.selected.insert(AccountId::new("u-200"));
+    assert_eq!(state.selected_launch_refs().len(), 2);
+
+    let (ok, err) = state.apply_launch_results(
+        vec![
+            LaunchOutcome {
+                account_id: AccountId::new("u-100"),
+                user_id: 100,
+                username: "Alpha".to_owned(),
+                result: Ok(()),
+            },
+            LaunchOutcome {
+                account_id: AccountId::new("u-200"),
+                user_id: 200,
+                username: "Charlie".to_owned(),
+                result: Err("ticket failed".to_owned()),
+            },
+        ],
+        9999,
+    );
+    assert_eq!((ok, err), (1, 1));
+    assert!(state.dirty);
+    assert_eq!(
+        state
+            .payload
+            .as_ref()
+            .unwrap()
+            .accounts
+            .iter()
+            .find(|a| a.user_id == 100)
+            .unwrap()
+            .last_launched_unix,
+        Some(9999)
+    );
+
+    // Presence update clears stale cookies cleanly on lock.
+    let updated = state.apply_presence_results(
+        vec![ram_roblox::UserPresence {
+            user_id: 300,
+            presence: PresenceState::Online,
+            universe_id: None,
+            place_id: None,
+            root_place_id: None,
+            game_id: None,
+            last_location: None,
+        }],
+        Vec::new(),
+        None,
+        None,
+        10_000,
+        now,
+    );
+    assert_eq!(updated, 1);
+
+    state.lock();
+    assert!(state.avatar_cache.is_empty());
+    assert!(state.launch_form.targets.is_empty());
+}

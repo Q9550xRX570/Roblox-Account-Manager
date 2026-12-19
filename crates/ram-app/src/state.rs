@@ -3,16 +3,16 @@
 //! All filtering, sorting, selection, form validation, idle auto-lock tracking, and secret
 //! clearing live here with zero `egui` dependency so they are fast to unit-test on Linux.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::fmt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use ram_core::{
-    AccountGroup, AccountId, AccountRecord, PresenceState, ProtectorMode, SecretString, Tag,
-    ThemeId, VaultPayload,
+    AccountGroup, AccountId, AccountRecord, LaunchTarget, PresenceState, ProtectorMode,
+    SecretString, Tag, ThemeId, TileLayout, VaultPayload,
 };
-use ram_roblox::AuthenticatedUser;
+use ram_roblox::{AuthenticatedUser, UserPresence, parse_private_server_link};
 use zeroize::Zeroize;
 
 /// Recommended minimum length for user-chosen master passwords and backup passphrases.
@@ -633,12 +633,403 @@ impl fmt::Debug for RestoreBackupForm {
     }
 }
 
+/// Default capacity cap for the in-memory avatar headshot cache.
+pub const MAX_AVATAR_CACHE_ENTRIES: usize = 256;
+
+/// Human-readable label for a [`TileLayout`].
+pub const fn tile_layout_label(layout: TileLayout) -> &'static str {
+    match layout {
+        TileLayout::Grid => "Grid",
+        TileLayout::Horizontal => "Horizontal",
+        TileLayout::Vertical => "Vertical",
+        TileLayout::Cascade => "Cascade",
+    }
+}
+
+/// All supported window tiling layouts in UI order.
+pub const ALL_TILE_LAYOUTS: [TileLayout; 4] = [
+    TileLayout::Grid,
+    TileLayout::Horizontal,
+    TileLayout::Vertical,
+    TileLayout::Cascade,
+];
+
+/// Cached avatar headshot metadata (URL and status only; no image bytes or secrets).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedAvatarHeadshot {
+    pub user_id: u64,
+    pub state: String,
+    pub image_url: Option<String>,
+    pub fetched_at_unix: i64,
+}
+
+/// Bounded in-memory FIFO/LRU cache for avatar headshot metadata.
+#[derive(Debug, Clone)]
+pub struct AvatarHeadshotCache {
+    max_entries: usize,
+    entries: HashMap<u64, CachedAvatarHeadshot>,
+    order: VecDeque<u64>,
+}
+
+impl Default for AvatarHeadshotCache {
+    fn default() -> Self {
+        Self::with_capacity(MAX_AVATAR_CACHE_ENTRIES)
+    }
+}
+
+impl AvatarHeadshotCache {
+    /// Create a cache capped at `max_entries` (minimum 1 to keep eviction logic simple).
+    pub fn with_capacity(max_entries: usize) -> Self {
+        let cap = max_entries.max(1);
+        Self {
+            max_entries: cap,
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    /// Maximum number of entries retained before evicting oldest entries.
+    pub fn capacity(&self) -> usize {
+        self.max_entries
+    }
+
+    /// Number of currently cached entries.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Returns `true` if no entries are cached.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Look up a cached headshot without altering eviction order.
+    pub fn peek(&self, user_id: u64) -> Option<&CachedAvatarHeadshot> {
+        self.entries.get(&user_id)
+    }
+
+    /// Insert or refresh a headshot entry, returning `true` if an older entry was evicted.
+    pub fn insert(&mut self, entry: CachedAvatarHeadshot) -> bool {
+        let user_id = entry.user_id;
+        let existed = self.entries.insert(user_id, entry).is_some();
+        if existed {
+            self.order.retain(|&id| id != user_id);
+        }
+        self.order.push_back(user_id);
+
+        let mut evicted = false;
+        while self.entries.len() > self.max_entries {
+            if let Some(oldest) = self.order.pop_front() {
+                self.entries.remove(&oldest);
+                evicted = true;
+            } else {
+                break;
+            }
+        }
+        evicted
+    }
+
+    /// Return user IDs that are not yet cached (deduplicated, preserving order).
+    pub fn missing_user_ids(&self, user_ids: &[u64]) -> Vec<u64> {
+        let mut seen = BTreeSet::new();
+        let mut missing = Vec::new();
+        for &id in user_ids {
+            if !self.entries.contains_key(&id) && seen.insert(id) {
+                missing.push(id);
+            }
+        }
+        missing
+    }
+
+    /// Clear all cached avatar headshot metadata.
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+    }
+}
+
+/// Live status of the opt-in `ROBLOX_singletonMutex` multi-instance guard.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum MultiInstanceStatus {
+    #[default]
+    Disabled,
+    Acquiring,
+    Active,
+    AlreadyRunning,
+    Unavailable(String),
+}
+
+impl MultiInstanceStatus {
+    /// Short badge label suitable for toolbar status pills.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Disabled => "Multi: Off",
+            Self::Acquiring => "Multi: Starting...",
+            Self::Active => "Multi: Active",
+            Self::AlreadyRunning => "Multi: Busy (Roblox running)",
+            Self::Unavailable(_) => "Multi: Unavailable",
+        }
+    }
+}
+
+/// Non-secret account reference passed to launch commands and outcomes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchAccountRef {
+    pub account_id: AccountId,
+    pub user_id: u64,
+    pub username: String,
+}
+
+/// Per-account result from a single or batch launch attempt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchOutcome {
+    pub account_id: AccountId,
+    pub user_id: u64,
+    pub username: String,
+    pub result: Result<(), String>,
+}
+
+/// Input tab for the Launch modal.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LaunchMode {
+    #[default]
+    Place,
+    PrivateServerLink,
+}
+
+/// Form backing the one-click / batch Launch modal.
+///
+/// Redacts `private_link_input` in [`fmt::Debug`] and zeroizes it on clear/drop because
+/// private server URLs contain link/access codes.
+#[derive(Default)]
+pub struct LaunchForm {
+    pub targets: Vec<LaunchAccountRef>,
+    pub mode: LaunchMode,
+    pub place_id_input: String,
+    pub job_id_input: String,
+    pub private_link_input: String,
+    pub error: Option<String>,
+    pub submitting: bool,
+    pub outcomes: Vec<LaunchOutcome>,
+}
+
+impl LaunchForm {
+    /// Open the form for one or more selected accounts while keeping the last PlaceId handy.
+    pub fn open_for(&mut self, targets: Vec<LaunchAccountRef>) {
+        self.targets = targets;
+        self.error = None;
+        self.submitting = false;
+        self.outcomes.clear();
+    }
+
+    /// Zeroize the private server link buffer immediately.
+    pub fn clear_sensitive(&mut self) {
+        self.private_link_input.zeroize();
+    }
+
+    /// Reset transient state when closing the modal.
+    pub fn close_and_clear(&mut self) {
+        self.clear_sensitive();
+        self.targets.clear();
+        self.error = None;
+        self.submitting = false;
+        self.outcomes.clear();
+    }
+
+    /// Validate form fields and construct a [`LaunchTarget`].
+    pub fn build_target(&self) -> Result<LaunchTarget, String> {
+        match self.mode {
+            LaunchMode::Place => {
+                let raw_place = self.place_id_input.trim();
+                if raw_place.is_empty() {
+                    return Err("Place ID is required.".to_owned());
+                }
+                let place_id = raw_place
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|&id| id > 0)
+                    .ok_or_else(|| "Place ID must be a positive integer.".to_owned())?;
+                let job_id = self.job_id_input.trim();
+                if job_id.is_empty() {
+                    Ok(LaunchTarget::PlaceId { place_id })
+                } else {
+                    if job_id.bytes().any(|b| b <= 0x20 || b == 0x7f) {
+                        return Err("Job ID must not contain whitespace or control characters.".to_owned());
+                    }
+                    Ok(LaunchTarget::PlaceJob {
+                        place_id,
+                        job_id: job_id.to_owned(),
+                    })
+                }
+            }
+            LaunchMode::PrivateServerLink => {
+                parse_private_server_link(&self.private_link_input).map_err(|err| err.to_string())
+            }
+        }
+    }
+}
+
+impl Drop for LaunchForm {
+    fn drop(&mut self) {
+        self.clear_sensitive();
+    }
+}
+
+impl fmt::Debug for LaunchForm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LaunchForm")
+            .field("targets_len", &self.targets.len())
+            .field("mode", &self.mode)
+            .field("place_id_input", &self.place_id_input)
+            .field("job_id_input", &self.job_id_input)
+            .field("private_link_input", &"[REDACTED]")
+            .field("error", &self.error)
+            .field("submitting", &self.submitting)
+            .field("outcomes_len", &self.outcomes.len())
+            .finish()
+    }
+}
+
+/// Target monitor selection for window tiling (resolved via `MonitorFromPoint`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MonitorTarget {
+    #[default]
+    Primary,
+    CustomPoint,
+}
+
+impl MonitorTarget {
+    /// Display label for the monitor selector.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Primary => "Primary (0, 0)",
+            Self::CustomPoint => "Custom point",
+        }
+    }
+}
+
+/// State backing the Window Tiling toolbar/panel.
+#[derive(Debug, Clone)]
+pub struct TilingState {
+    pub expanded: bool,
+    pub window_count: Option<usize>,
+    pub window_error: Option<String>,
+    pub monitor_target: MonitorTarget,
+    pub custom_x_input: String,
+    pub custom_y_input: String,
+    pub layout: TileLayout,
+    pub gap_px: i32,
+    pub busy: bool,
+    pub last_status: Option<StatusNotice>,
+}
+
+impl Default for TilingState {
+    fn default() -> Self {
+        Self {
+            expanded: false,
+            window_count: None,
+            window_error: None,
+            monitor_target: MonitorTarget::Primary,
+            custom_x_input: "0".to_owned(),
+            custom_y_input: "0".to_owned(),
+            layout: TileLayout::default(),
+            gap_px: 4,
+            busy: false,
+            last_status: None,
+        }
+    }
+}
+
+impl TilingState {
+    /// Resolve the `(x, y)` monitor point used with `MonitorFromPoint`.
+    pub fn resolve_monitor_point(&self) -> Result<(i32, i32), &'static str> {
+        match self.monitor_target {
+            MonitorTarget::Primary => Ok((0, 0)),
+            MonitorTarget::CustomPoint => {
+                let x = self
+                    .custom_x_input
+                    .trim()
+                    .parse::<i32>()
+                    .map_err(|_| "Monitor X coordinate must be an integer.")?;
+                let y = self
+                    .custom_y_input
+                    .trim()
+                    .parse::<i32>()
+                    .map_err(|_| "Monitor Y coordinate must be an integer.")?;
+                Ok((x, y))
+            }
+        }
+    }
+}
+
+/// Tracks manual/periodic presence polling state and HTTP 429 rate-limit backoff.
+#[derive(Debug, Clone, Default)]
+pub struct PresenceStatus {
+    pub refreshing: bool,
+    pub last_refreshed_unix: Option<i64>,
+    pub rate_limited_until: Option<Instant>,
+    pub rate_limit_retry_ms: Option<u64>,
+    pub last_error: Option<String>,
+    pub next_auto_poll_at: Option<Instant>,
+}
+
+impl PresenceStatus {
+    /// Returns `true` if a rate-limit cooldown is still active at `now`.
+    pub fn is_rate_limited(&self, now: Instant) -> bool {
+        self.rate_limited_until.is_some_and(|until| now < until)
+    }
+
+    /// Remaining cooldown seconds rounded up, or `0` if not rate-limited.
+    pub fn remaining_rate_limit_secs(&self, now: Instant) -> u64 {
+        let Some(until) = self.rate_limited_until else {
+            return 0;
+        };
+        if now >= until {
+            return 0;
+        }
+        let rem = until.duration_since(now);
+        rem.as_secs() + u64::from(rem.subsec_nanos() > 0)
+    }
+
+    /// Record a rate-limit response and postpone automatic polling accordingly.
+    pub fn apply_rate_limit(&mut self, now: Instant, retry_after_ms: u64) {
+        let cooldown = Duration::from_millis(retry_after_ms.max(1_000));
+        self.rate_limited_until = Some(now + cooldown);
+        self.rate_limit_retry_ms = Some(retry_after_ms);
+        self.next_auto_poll_at = Some(now + cooldown);
+    }
+
+    /// Clear any active rate-limit indicator after a successful presence refresh.
+    pub fn clear_rate_limit(&mut self) {
+        self.rate_limited_until = None;
+        self.rate_limit_retry_ms = None;
+    }
+
+    /// Schedule the next automatic presence refresh if `poll_seconds > 0`.
+    pub fn schedule_next_poll(&mut self, now: Instant, poll_seconds: u64) {
+        if poll_seconds == 0 {
+            self.next_auto_poll_at = None;
+        } else {
+            self.next_auto_poll_at = Some(now + Duration::from_secs(poll_seconds));
+        }
+    }
+
+    /// Returns `true` when automatic polling is due at `now`.
+    pub fn is_auto_poll_due(&self, now: Instant, poll_seconds: u64) -> bool {
+        if poll_seconds == 0 || self.refreshing || self.is_rate_limited(now) {
+            return false;
+        }
+        self.next_auto_poll_at.is_some_and(|due| now >= due)
+    }
+}
+
 /// Active modal dialog shown over the main shell.
 #[derive(Debug, Default)]
 pub enum ActiveModal {
     #[default]
     None,
     Import,
+    Launch,
     Settings,
     EditAccount(EditAccountForm),
     ConfirmDelete(Vec<AccountId>),
@@ -698,7 +1089,12 @@ pub struct AppState {
     pub active_modal: ActiveModal,
     pub unlock_form: UnlockForm,
     pub import_form: ImportForm,
+    pub launch_form: LaunchForm,
     pub settings_form: SettingsForm,
+    pub multi_instance_status: MultiInstanceStatus,
+    pub tiling: TilingState,
+    pub presence: PresenceStatus,
+    pub avatar_cache: AvatarHeadshotCache,
     pub notice: Option<StatusNotice>,
     pub idle: IdleTracker,
     pub dirty: bool,
@@ -727,7 +1123,12 @@ impl AppState {
             active_modal: ActiveModal::None,
             unlock_form: UnlockForm::new(dpapi_available),
             import_form: ImportForm::default(),
+            launch_form: LaunchForm::default(),
             settings_form: SettingsForm::new(default_backup_export_path),
+            multi_instance_status: MultiInstanceStatus::Disabled,
+            tiling: TilingState::default(),
+            presence: PresenceStatus::default(),
+            avatar_cache: AvatarHeadshotCache::default(),
             notice: None,
             idle: IdleTracker::new(now),
             dirty: false,
@@ -762,6 +1163,9 @@ impl AppState {
         now: Instant,
     ) {
         self.active_theme = payload.settings.theme;
+        self.tiling.layout = payload.settings.default_tile_layout;
+        self.tiling.gap_px = payload.settings.tile_gap_px.clamp(0, 64);
+        let poll_seconds = payload.settings.presence_poll_seconds;
         self.payload = Some(payload);
         self.stage = VaultStage::Unlocked { mode };
         self.unlock_form.clear_secrets();
@@ -771,6 +1175,8 @@ impl AppState {
         self.selected.clear();
         self.dirty = false;
         self.saving = false;
+        self.presence = PresenceStatus::default();
+        self.presence.schedule_next_poll(now, poll_seconds);
         self.idle.record_activity(now);
     }
 
@@ -797,9 +1203,12 @@ impl AppState {
         self.unlock_form.submitting = false;
         self.import_form.reset_and_clear();
         self.import_form.outcomes.clear();
+        self.launch_form.close_and_clear();
         self.settings_form.clear_secrets();
         self.settings_form.busy = false;
         self.settings_form.feedback = None;
+        self.presence = PresenceStatus::default();
+        self.avatar_cache.clear();
         self.active_modal = ActiveModal::None;
         self.dirty = false;
         self.saving = false;
@@ -1136,6 +1545,131 @@ impl AppState {
                 self.selected.insert(id);
             }
         }
+    }
+
+    /// Return launch references for all currently selected accounts, preserving table order.
+    pub fn selected_launch_refs(&self) -> Vec<LaunchAccountRef> {
+        let Some(payload) = &self.payload else {
+            return Vec::new();
+        };
+        payload
+            .accounts
+            .iter()
+            .filter(|a| self.selected.contains(&a.id))
+            .map(|a| LaunchAccountRef {
+                account_id: a.id.clone(),
+                user_id: a.user_id,
+                username: a.username.clone(),
+            })
+            .collect()
+    }
+
+    /// Return all Roblox user IDs currently stored in the unlocked vault.
+    pub fn all_user_ids(&self) -> Vec<u64> {
+        let Some(payload) = &self.payload else {
+            return Vec::new();
+        };
+        payload.accounts.iter().map(|a| a.user_id).collect()
+    }
+
+    /// Apply launch outcomes, updating `last_launched_unix` for succeeded accounts.
+    ///
+    /// Returns `(succeeded_count, failed_count)`.
+    pub fn apply_launch_results(
+        &mut self,
+        outcomes: Vec<LaunchOutcome>,
+        now_unix: i64,
+    ) -> (usize, usize) {
+        let mut ok_count = 0usize;
+        let mut err_count = 0usize;
+
+        if let Some(payload) = &mut self.payload {
+            for outcome in &outcomes {
+                if outcome.result.is_ok() {
+                    ok_count += 1;
+                    if let Some(acc) = payload
+                        .accounts
+                        .iter_mut()
+                        .find(|a| a.id == outcome.account_id)
+                    {
+                        acc.last_launched_unix = Some(now_unix);
+                    }
+                } else {
+                    err_count += 1;
+                }
+            }
+        } else {
+            for outcome in &outcomes {
+                if outcome.result.is_ok() {
+                    ok_count += 1;
+                } else {
+                    err_count += 1;
+                }
+            }
+        }
+
+        if ok_count > 0 {
+            self.dirty = true;
+        }
+        self.launch_form.submitting = false;
+        self.launch_form.outcomes = outcomes;
+        (ok_count, err_count)
+    }
+
+    /// Apply refreshed presence entries and headshot metadata into UI state.
+    pub fn apply_presence_results(
+        &mut self,
+        presences: Vec<UserPresence>,
+        headshots: Vec<CachedAvatarHeadshot>,
+        rate_limited_retry_ms: Option<u64>,
+        error: Option<String>,
+        updated_at_unix: i64,
+        now: Instant,
+    ) -> usize {
+        self.presence.refreshing = false;
+        let mut updated_accounts = 0usize;
+
+        if let Some(retry_ms) = rate_limited_retry_ms {
+            self.presence.apply_rate_limit(now, retry_ms);
+            self.presence.last_error = error;
+            return 0;
+        }
+
+        let poll_seconds = self
+            .payload
+            .as_ref()
+            .map_or(0, |p| p.settings.presence_poll_seconds);
+
+        if let Some(err) = error {
+            self.presence.last_error = Some(err);
+            self.presence.schedule_next_poll(now, poll_seconds);
+            return 0;
+        }
+
+        self.presence.clear_rate_limit();
+        self.presence.last_error = None;
+        self.presence.last_refreshed_unix = Some(updated_at_unix);
+        self.presence.schedule_next_poll(now, poll_seconds);
+
+        if let Some(payload) = &mut self.payload {
+            for item in presences {
+                if let Some(acc) = payload
+                    .accounts
+                    .iter_mut()
+                    .find(|a| a.user_id == item.user_id)
+                    && acc.presence != item.presence
+                {
+                    acc.presence = item.presence;
+                    updated_accounts += 1;
+                }
+            }
+        }
+
+        for hs in headshots {
+            self.avatar_cache.insert(hs);
+        }
+
+        updated_accounts
     }
 }
 

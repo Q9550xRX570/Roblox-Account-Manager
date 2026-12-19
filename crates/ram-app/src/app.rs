@@ -10,7 +10,9 @@ use ram_core::{KeyProtector, ThemeId};
 use ram_roblox::RobloxClient;
 
 use crate::platform::{default_backup_dir, default_backup_filename, now_unix_secs};
-use crate::state::{ActiveModal, AppState, StatusNotice, VaultStage, protector_mode_label};
+use crate::state::{
+    ActiveModal, AppState, MultiInstanceStatus, StatusNotice, VaultStage, protector_mode_label,
+};
 use crate::theme::{ThemePalette, WINDOW_MARGIN, apply_theme};
 use crate::views;
 use crate::worker::{WorkerCommand, WorkerEvent, WorkerHandle};
@@ -87,7 +89,13 @@ impl RamApp {
                     }
                 }
                 WorkerEvent::VaultUnlocked { mode, payload } => {
+                    let multi_enabled = payload.settings.multi_instance_enabled;
                     self.state.apply_unlock_success(mode, payload, now);
+                    if multi_enabled {
+                        self.state.multi_instance_status = MultiInstanceStatus::Acquiring;
+                        self.worker
+                            .send(WorkerCommand::SetMultiInstance { enabled: true });
+                    }
                     self.state.notice = Some(StatusNotice::success(format!(
                         "Vault unlocked ({}).",
                         protector_mode_label(mode)
@@ -132,6 +140,97 @@ impl RamApp {
                         self.state.notice = Some(StatusNotice::warning(format!(
                             "No accounts imported ({err_count} rejected)."
                         )));
+                    }
+                }
+                WorkerEvent::LaunchFinished { outcomes } => {
+                    let (ok_count, err_count) =
+                        self.state.apply_launch_results(outcomes, now_unix_secs());
+                    if ok_count > 0 {
+                        self.request_save();
+                    }
+                    if ok_count > 0 && err_count == 0 {
+                        self.state.notice = Some(StatusNotice::success(format!(
+                            "Launched {ok_count} account(s)."
+                        )));
+                    } else if ok_count > 0 {
+                        self.state.notice = Some(StatusNotice::warning(format!(
+                            "Launched {ok_count} account(s), {err_count} failed."
+                        )));
+                    } else if err_count > 0 {
+                        self.state.notice = Some(StatusNotice::error(format!(
+                            "Launch failed for {err_count} account(s)."
+                        )));
+                    }
+                }
+                WorkerEvent::PresenceRefreshed {
+                    presences,
+                    headshots,
+                    avatar_cache_len: _,
+                    rate_limited_retry_ms,
+                    error,
+                    updated_at_unix,
+                } => {
+                    let is_rate_limited = rate_limited_retry_ms.is_some();
+                    let err_copy = error.clone();
+                    self.state.apply_presence_results(
+                        presences,
+                        headshots,
+                        rate_limited_retry_ms,
+                        error,
+                        updated_at_unix,
+                        now,
+                    );
+                    if is_rate_limited {
+                        let secs = self.state.presence.remaining_rate_limit_secs(now);
+                        self.state.notice = Some(StatusNotice::warning(format!(
+                            "Roblox presence rate-limited (HTTP 429). Retrying in ~{secs}s."
+                        )));
+                    } else if let Some(err) = err_copy {
+                        self.state.notice =
+                            Some(StatusNotice::warning(format!("Presence refresh: {err}")));
+                    }
+                }
+                WorkerEvent::MultiInstanceStatusChanged { status } => {
+                    match &status {
+                        MultiInstanceStatus::AlreadyRunning => {
+                            self.state.notice = Some(StatusNotice::warning(
+                                "Multi-Instance unavailable: Roblox appears to already be running.",
+                            ));
+                        }
+                        MultiInstanceStatus::Unavailable(err) => {
+                            self.state.notice = Some(StatusNotice::warning(format!(
+                                "Multi-Instance unavailable: {err}"
+                            )));
+                        }
+                        MultiInstanceStatus::Active
+                        | MultiInstanceStatus::Disabled
+                        | MultiInstanceStatus::Acquiring => {}
+                    }
+                    self.state.multi_instance_status = status;
+                }
+                WorkerEvent::RobloxWindowsCounted { count, error } => {
+                    self.state.tiling.window_count = count;
+                    self.state.tiling.window_error = error;
+                }
+                WorkerEvent::WindowsTiled {
+                    tiled_count,
+                    layout,
+                    error,
+                } => {
+                    self.state.tiling.busy = false;
+                    if let Some(err) = error {
+                        let msg = format!("Tiling failed: {err}");
+                        self.state.tiling.last_status = Some(StatusNotice::error(msg.clone()));
+                        self.state.notice = Some(StatusNotice::error(msg));
+                    } else {
+                        self.state.tiling.window_count = Some(tiled_count);
+                        self.state.tiling.window_error = None;
+                        let msg = format!(
+                            "Tiled {tiled_count} window(s) ({}).",
+                            crate::state::tile_layout_label(layout)
+                        );
+                        self.state.tiling.last_status = Some(StatusNotice::success(msg.clone()));
+                        self.state.notice = Some(StatusNotice::success(msg));
                     }
                 }
                 WorkerEvent::ModeMigrated { new_mode } => {
@@ -189,6 +288,7 @@ impl RamApp {
                         self.state.settings_form.feedback = Some(StatusNotice::error(error));
                     }
                 }
+                WorkerEvent::ShutdownComplete => {}
             }
         }
     }
@@ -247,6 +347,44 @@ impl RamApp {
             ctx.request_repaint_after(wakeup);
         }
     }
+
+    fn track_presence_poll(&mut self, ctx: &Context, now: Instant) {
+        let (poll_seconds, user_ids) = match (&self.state.stage, &self.state.payload) {
+            (VaultStage::Unlocked { .. }, Some(payload)) => (
+                payload.settings.presence_poll_seconds,
+                payload.accounts.iter().map(|a| a.user_id).collect::<Vec<_>>(),
+            ),
+            _ => return,
+        };
+
+        if self.state.presence.is_rate_limited(now) {
+            let rem = self.state.presence.remaining_rate_limit_secs(now);
+            ctx.request_repaint_after(Duration::from_secs(rem.clamp(1, 5)));
+            return;
+        }
+
+        if user_ids.is_empty() || poll_seconds == 0 {
+            return;
+        }
+
+        if self.state.presence.is_auto_poll_due(now, poll_seconds) {
+            self.state.presence.refreshing = true;
+            self.state.presence.schedule_next_poll(now, poll_seconds);
+            self.worker.send(WorkerCommand::RefreshPresence {
+                user_ids,
+                include_headshots: true,
+            });
+            return;
+        }
+
+        if let Some(due) = self.state.presence.next_auto_poll_at {
+            let wait = due
+                .saturating_duration_since(now)
+                .min(Duration::from_secs(30))
+                .max(Duration::from_secs(1));
+            ctx.request_repaint_after(wait);
+        }
+    }
 }
 
 impl eframe::App for RamApp {
@@ -254,6 +392,7 @@ impl eframe::App for RamApp {
         let now = Instant::now();
         self.drain_worker_events(now);
         self.track_idle(ctx, now);
+        self.track_presence_poll(ctx, now);
         self.sync_theme(ctx);
     }
 
@@ -286,6 +425,20 @@ impl eframe::App for RamApp {
                             );
                         });
                     }
+                    let multi_color = match self.state.multi_instance_status {
+                        MultiInstanceStatus::Active => palette.status_online,
+                        MultiInstanceStatus::AlreadyRunning => palette.status_warning,
+                        MultiInstanceStatus::Unavailable(_) => palette.status_error,
+                        MultiInstanceStatus::Acquiring => palette.accent,
+                        MultiInstanceStatus::Disabled => palette.text_muted,
+                    };
+                    palette.pill_frame(multi_color).show(ui, |ui| {
+                        ui.label(
+                            RichText::new(self.state.multi_instance_status.label())
+                                .color(multi_color)
+                                .small(),
+                        );
+                    });
                     if self.state.saving {
                         ui.label(RichText::new("Saving...").color(palette.text_muted).small());
                     } else if self.state.dirty {
@@ -345,12 +498,20 @@ impl eframe::App for RamApp {
                     ui.ctx().copy_text(text);
                     self.state.notice = Some(StatusNotice::info("Copied User ID to clipboard."));
                 }
+                for cmd in acct_actions.commands {
+                    self.worker.send(cmd);
+                }
                 if acct_actions.save_requested {
                     self.request_save();
                 }
 
                 let import_cmds = views::import::show(ui, &mut self.state, &palette);
                 for cmd in import_cmds {
+                    self.worker.send(cmd);
+                }
+
+                let launch_cmds = views::launch::show(ui, &mut self.state, &palette);
+                for cmd in launch_cmds {
                     self.worker.send(cmd);
                 }
 
@@ -395,5 +556,7 @@ impl eframe::App for RamApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.lock_now();
+        self.state.multi_instance_status = MultiInstanceStatus::Disabled;
+        self.worker.send(WorkerCommand::Shutdown);
     }
 }

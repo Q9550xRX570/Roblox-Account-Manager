@@ -2588,7 +2588,7 @@ name = "ram-win32"
 version = "0.1.0"
 dependencies = [
  "ram-core",
- "thiserror",
+ "thiserror 2.0.21",
  "windows-sys 0.61.2",
  "zeroize",
 ]
