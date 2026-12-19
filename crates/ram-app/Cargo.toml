@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+description = "Clean-room, security-first Roblox Account Manager"
+build = "build.rs"
 
 [dependencies]
 ram-core.workspace = true
@@ -17,6 +19,9 @@ tokio = { version = "1", default-features = false, features = ["net", "rt", "tim
 tracing.workspace = true
 tracing-subscriber.workspace = true
 zeroize.workspace = true
+
+[build-dependencies]
+winres = "0.1"
 
 [dev-dependencies]
 serde_json.workspace = true

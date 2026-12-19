@@ -76,3 +76,33 @@ jobs:
 
       - name: Clippy ram-win32 (Windows native)
         run: cargo clippy -p ram-win32 --all-targets -- -D warnings
+
+      - name: Build release binary (no UPX or packing)
+        run: cargo build --release -p ram-app
+
+      - name: Verify Windows PE version metadata
+        shell: pwsh
+        run: |
+          $exe = "target\release\ram-app.exe"
+          if (-not (Test-Path $exe)) { throw "Missing release binary: $exe" }
+          $info = (Get-Item $exe).VersionInfo
+          Write-Host "ProductName=$($info.ProductName)"
+          Write-Host "FileDescription=$($info.FileDescription)"
+          Write-Host "CompanyName=$($info.CompanyName)"
+          Write-Host "FileVersion=$($info.FileVersion)"
+          if ([string]::IsNullOrWhiteSpace($info.ProductName)) { throw "Missing ProductName metadata" }
+          if ([string]::IsNullOrWhiteSpace($info.FileDescription)) { throw "Missing FileDescription metadata" }
+          if ([string]::IsNullOrWhiteSpace($info.CompanyName)) { throw "Missing CompanyName metadata" }
+          if ([string]::IsNullOrWhiteSpace($info.FileVersion)) { throw "Missing FileVersion metadata" }
+
+      - name: Windows Defender scan (MpCmdRun)
+        shell: pwsh
+        run: |
+          $defender = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
+          if (-not (Test-Path $defender)) {
+            throw "Windows Defender MpCmdRun.exe not found at $defender"
+          }
+          & $defender -Scan -ScanType 3 -File "target\release\ram-app.exe"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Windows Defender reported a non-zero exit code: $LASTEXITCODE"
+          }

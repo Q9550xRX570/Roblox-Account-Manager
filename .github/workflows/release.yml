@@ -1,0 +1,352 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and scan artifacts without publishing a GitHub Release"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  preflight:
+    name: Audit & Linux Tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install audit tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ripgrep
+
+      - name: Enforce AGENTS.md line budget (< 60 lines)
+        run: |
+          lines="$(wc -l < AGENTS.md)"
+          echo "AGENTS.md lines: ${lines}"
+          test "${lines}" -lt 60
+
+      - name: Run Win32 allowlist audit
+        run: bash scripts/audit-win32-allowlist.sh
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Test workspace (Linux pure-Rust core & stubs)
+        run: cargo test --workspace
+
+      - name: Clippy workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  package-release:
+    name: Build MSI, Defender Scan & Release
+    needs: preflight
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Resolve release version
+        id: version
+        shell: pwsh
+        run: |
+          $cargoToml = Get-Content -Raw "Cargo.toml"
+          if ($cargoToml -match '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"') {
+            $pkgVersion = $Matches[1]
+          } else {
+            throw "Could not parse [workspace.package].version from Cargo.toml"
+          }
+
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $tag = $env:GITHUB_REF -replace '^refs/tags/', ''
+            $tagVersion = $tag.TrimStart('v')
+            if ($tagVersion -ne $pkgVersion) {
+              throw "Tag version ($tagVersion) does not match Cargo.toml workspace version ($pkgVersion)"
+            }
+          } else {
+            $tag = "v$pkgVersion"
+          }
+
+          "pkg_version=$pkgVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Resolved package version=$pkgVersion, tag=$tag"
+
+      - name: Run full workspace tests (Windows native DPAPI, mutex, URI scheme)
+        run: cargo test --workspace
+
+      - name: Build release executable (no UPX or packing)
+        run: cargo build --release -p ram-app --locked
+
+      - name: Verify PE version metadata (winres)
+        shell: pwsh
+        run: |
+          $exe = "target\release\ram-app.exe"
+          $info = (Get-Item $exe).VersionInfo
+          Write-Host "ProductName=$($info.ProductName)"
+          Write-Host "FileDescription=$($info.FileDescription)"
+          Write-Host "CompanyName=$($info.CompanyName)"
+          Write-Host "FileVersion=$($info.FileVersion)"
+          if ([string]::IsNullOrWhiteSpace($info.ProductName)) { throw "Missing ProductName metadata" }
+          if ([string]::IsNullOrWhiteSpace($info.FileDescription)) { throw "Missing FileDescription metadata" }
+          if ([string]::IsNullOrWhiteSpace($info.CompanyName)) { throw "Missing CompanyName metadata" }
+          if ([string]::IsNullOrWhiteSpace($info.FileVersion)) { throw "Missing FileVersion metadata" }
+
+      - name: Ensure WiX Toolset v3 is available
+        shell: pwsh
+        run: |
+          $wixBin = if ($env:WIX) { Join-Path $env:WIX "bin" } else { $null }
+          $candle = if ($wixBin -and (Test-Path (Join-Path $wixBin "candle.exe"))) {
+            Join-Path $wixBin "candle.exe"
+          } else {
+            (Get-Command candle.exe -ErrorAction SilentlyContinue)?.Source
+          }
+
+          if (-not $candle) {
+            Write-Host "WiX Toolset v3 not found; installing via Chocolatey..."
+            choco install wixtoolset --yes --no-progress
+            $defaultWix = "C:\Program Files (x86)\WiX Toolset v3.11"
+            $wixDirs = Get-ChildItem "C:\Program Files (x86)" -Directory -Filter "WiX Toolset v3*" -ErrorAction SilentlyContinue | Sort-Object Name -Descending
+            if ($wixDirs) {
+              $selected = $wixDirs[0].FullName
+            } elseif (Test-Path $defaultWix) {
+              $selected = $defaultWix
+            } else {
+              throw "WiX Toolset v3 installation failed"
+            }
+            "WIX=$selected" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            (Join-Path $selected "bin") | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          } else {
+            Write-Host "Found candle.exe at $candle"
+          }
+
+      - name: Install cargo-wix
+        run: cargo install --locked cargo-wix
+
+      - name: Build WiX .msi installer & portable .zip
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          PKG_VERSION: ${{ steps.version.outputs.pkg_version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+
+          $msiPath = "dist\roblox-account-manager-${env:RELEASE_TAG}-x86_64.msi"
+          cargo wix --package ram-app --no-build --nocapture -I wix/main.wxs --version $env:PKG_VERSION --output $msiPath
+          if (-not (Test-Path $msiPath)) {
+            throw "Expected MSI was not created at $msiPath"
+          }
+
+          $portableDir = "dist\portable-staging"
+          New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+          Copy-Item "target\release\ram-app.exe" -Destination $portableDir
+          Copy-Item "LICENSE" -Destination (Join-Path $portableDir "LICENSE.txt")
+          Copy-Item "README.md" -Destination $portableDir
+
+          $zipPath = "dist\roblox-account-manager-${env:RELEASE_TAG}-x86_64-portable.zip"
+          Compress-Archive -Path (Join-Path $portableDir "*") -DestinationPath $zipPath -Force
+          Remove-Item -Recurse -Force $portableDir
+
+          Write-Host "Built artifacts:"
+          Get-ChildItem "dist" | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Windows Defender scan (MpCmdRun)
+        id: defender
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $defender = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
+          if (-not (Test-Path $defender)) {
+            throw "Windows Defender MpCmdRun.exe not found at $defender"
+          }
+
+          $exePath = (Resolve-Path "target\release\ram-app.exe").Path
+          $msiPath = (Resolve-Path "dist\roblox-account-manager-${env:RELEASE_TAG}-x86_64.msi").Path
+
+          Write-Host "Scanning $exePath..."
+          & $defender -Scan -ScanType 3 -File $exePath
+          if ($LASTEXITCODE -ne 0) {
+            throw "Windows Defender flagged ram-app.exe (exit code $LASTEXITCODE)"
+          }
+
+          Write-Host "Scanning $msiPath..."
+          & $defender -Scan -ScanType 3 -File $msiPath
+          if ($LASTEXITCODE -ne 0) {
+            throw "Windows Defender flagged MSI installer (exit code $LASTEXITCODE)"
+          }
+
+          "result=clean" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $msiName = "roblox-account-manager-${env:RELEASE_TAG}-x86_64.msi"
+          $zipName = "roblox-account-manager-${env:RELEASE_TAG}-x86_64-portable.zip"
+          $assets = @($msiName, $zipName)
+
+          $lines = foreach ($name in $assets) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path (Join-Path "dist" $name)).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+
+          $sumsPath = "dist\SHA256SUMS.txt"
+          Set-Content -Path $sumsPath -Value ($lines -join "`n") -Encoding ascii -NoNewline
+          Add-Content -Path $sumsPath -Value "`n" -NoNewline -Encoding ascii
+          Write-Host "Generated $sumsPath:"
+          Get-Content $sumsPath
+
+      - name: Opt-in VirusTotal v3 API scan & vt-tracking.csv row
+        shell: pwsh
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          MP_RESULT: ${{ steps.defender.outputs.result }}
+        run: |
+          $dateUtc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
+          $csvHeader = "version,date_utc,artifact,sha256,mpcmdrun_result,vt_detections,vt_total,vt_permalink,notes"
+          $targets = @(
+            @{ Path = "target\release\ram-app.exe"; Name = "ram-app.exe" },
+            @{ Path = "dist\roblox-account-manager-${env:RELEASE_TAG}-x86_64.msi"; Name = "roblox-account-manager-${env:RELEASE_TAG}-x86_64.msi" }
+          )
+
+          $rows = @()
+          $hasKey = -not [string]::IsNullOrWhiteSpace($env:VT_API_KEY)
+
+          foreach ($item in $targets) {
+            $sha256 = (Get-FileHash -Algorithm SHA256 -Path $item.Path).Hash.ToLowerInvariant()
+            $permalink = "https://www.virustotal.com/gui/file/$sha256"
+
+            if (-not $hasKey) {
+              $rows += "${env:RELEASE_TAG},$dateUtc,$($item.Name),$sha256,${env:MP_RESULT},skipped,skipped,$permalink,VT_API_KEY secret not configured"
+              continue
+            }
+
+            $headers = @{ "x-apikey" = $env:VT_API_KEY }
+            $stats = $null
+            $notes = "ci-release-scan"
+
+            # Check for an existing report first to conserve API quota.
+            try {
+              $existing = Invoke-RestMethod -Method Get -Uri "https://www.virustotal.com/api/v3/files/$sha256" -Headers $headers -ErrorAction Stop
+              $stats = $existing.data.attributes.last_analysis_stats
+              $notes = "vt-existing-report"
+            } catch {
+              $statusCode = $null
+              if ($_.Exception.Response) {
+                $statusCode = [int]$_.Exception.Response.StatusCode
+              }
+              if ($statusCode -ne 404) {
+                Write-Warning "VirusTotal lookup failed for $($item.Name) (HTTP $statusCode); attempting upload."
+              }
+            }
+
+            if (-not $stats) {
+              # Upload via PowerShell 7 Invoke-RestMethod -Form so x-apikey stays in memory (never on argv).
+              $uploadObj = Invoke-RestMethod -Method Post `
+                -Uri "https://www.virustotal.com/api/v3/files" `
+                -Headers $headers `
+                -Form @{ file = Get-Item -Path $item.Path }
+              $analysisId = $uploadObj.data.id
+              if ([string]::IsNullOrWhiteSpace($analysisId)) {
+                throw "VirusTotal did not return an analysis ID for $($item.Name)"
+              }
+
+              # Poll analysis status with bounded retries (max 12 x 15s = 3 minutes).
+              for ($attempt = 1; $attempt -le 12; $attempt++) {
+                Start-Sleep -Seconds 15
+                $analysis = Invoke-RestMethod -Method Get -Uri "https://www.virustotal.com/api/v3/analyses/$analysisId" -Headers $headers
+                if ($analysis.data.attributes.status -eq "completed") {
+                  $stats = $analysis.data.attributes.stats
+                  break
+                }
+              }
+            }
+
+            if (-not $stats) {
+              $rows += "${env:RELEASE_TAG},$dateUtc,$($item.Name),$sha256,${env:MP_RESULT},pending,pending,$permalink,analysis timed out; re-check permalink"
+              continue
+            }
+
+            $malicious = [int]($stats.malicious ?? 0)
+            $suspicious = [int]($stats.suspicious ?? 0)
+            $undetected = [int]($stats.undetected ?? 0)
+            $harmless = [int]($stats.harmless ?? 0)
+            $total = $malicious + $suspicious + $undetected + $harmless
+            $detections = $malicious + $suspicious
+            if ($suspicious -gt 0) {
+              $notes = "$notes; malicious=$malicious suspicious=$suspicious"
+            }
+
+            $rows += "${env:RELEASE_TAG},$dateUtc,$($item.Name),$sha256,${env:MP_RESULT},$detections,$total,$permalink,$notes"
+          }
+
+          $csvPath = "dist\vt-tracking-row.csv"
+          $csvContent = (@($csvHeader) + $rows) -join "`n"
+          Set-Content -Path $csvPath -Value ($csvContent + "`n") -Encoding utf8 -NoNewline
+
+          $summaryLines = @(
+            "### Release AV Verification ($($env:RELEASE_TAG))",
+            "",
+            'Append these row(s) to Google Drive `vt-tracking.csv`:',
+            "",
+            '```csv',
+            $csvHeader
+          ) + $rows + @(
+            '```'
+          )
+          $summary = $summaryLines -join "`n"
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ($summary + "`n") -Encoding utf8
+
+          if (-not $hasKey) {
+            Write-Host "VT_API_KEY secret is not configured; skipped VirusTotal submission cleanly."
+          } else {
+            Write-Host "VirusTotal scan summary written to GITHUB_STEP_SUMMARY and $csvPath."
+          }
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: roblox-account-manager-${{ steps.version.outputs.tag }}-windows-x64
+          path: |
+            dist/roblox-account-manager-*.msi
+            dist/roblox-account-manager-*-portable.zip
+            dist/SHA256SUMS.txt
+            dist/vt-tracking-row.csv
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.dry_run != true)
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/roblox-account-manager-*.msi
+            dist/roblox-account-manager-*-portable.zip
+            dist/SHA256SUMS.txt

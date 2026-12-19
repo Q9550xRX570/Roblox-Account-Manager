@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Roblox Account Manager — WiX Toolset v3 installer (cargo-wix compatible)
+
+  Design & Security Properties:
+  - Per-user installation (InstallScope="perUser", InstallPrivileges="limited"):
+    no UAC elevation required, no background Windows services, no scheduled tasks,
+    no custom actions, and no modification of system PATH.
+  - Installs application binary to %LOCALAPPDATA%\Programs\Roblox Account Manager\.
+  - Preserves user vault data at %LOCALAPPDATA%\RobloxAccountManager\vault.ramv1
+    on upgrade and uninstall (uninstall removes only app binaries, shortcut, and
+    HKCU\Software\RobloxAccountManager\Install metadata).
+  - Compatible with GPL-3.0-or-later and SignPath Foundation OSS signing.
+
+  Build with cargo-wix from the workspace root on Windows:
+    cargo wix (with package ram-app, no-build, nocapture, and -I wix/main.wxs)
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+
+  <Product
+      Id="*"
+      Name="Roblox Account Manager"
+      Manufacturer="Roblox Account Manager Contributors"
+      UpgradeCode="FB3B0681-AD08-4180-AAAD-495BC79CFBF0"
+      Language="1033"
+      Codepage="1252"
+      Version="$(var.Version)">
+
+    <Package
+        Id="*"
+        Keywords="Installer;Roblox;Account;Manager;Rust"
+        Description="Clean-room, security-first Roblox Account Manager (GPL-3.0-or-later)"
+        Comments="Licensed under GPL-3.0-or-later. Zero memory injection, zero background services."
+        Manufacturer="Roblox Account Manager Contributors"
+        InstallerVersion="500"
+        Languages="1033"
+        Compressed="yes"
+        InstallScope="perUser"
+        InstallPrivileges="limited"
+        Platform="x64"
+        SummaryCodepage="1252" />
+
+    <MajorUpgrade
+        Schedule="afterInstallInitialize"
+        DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Application icon and Add/Remove Programs metadata -->
+    <Icon
+        Id="ProductIcon.ico"
+        SourceFile="$(var.CargoTargetDir)\..\crates\ram-app\assets\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ProductIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Q9550xRX570/Roblox-Account-Manager" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/Q9550xRX570/Roblox-Account-Manager/releases" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/Q9550xRX570/Roblox-Account-Manager/issues" />
+    <Property Id="ARPCOMMENTS" Value="Clean-room, security-first Roblox Account Manager (GPL-3.0-or-later)" />
+    <Property Id="ARPNOREPAIR" Value="yes" Secure="yes" />
+
+    <!-- Directory layout (strictly per-user; separate from %LOCALAPPDATA%\RobloxAccountManager vault) -->
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="Roblox Account Manager" />
+        </Directory>
+      </Directory>
+
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="Roblox Account Manager" />
+      </Directory>
+    </Directory>
+
+    <!-- Installed components (all use HKCU KeyPath for ICE38/ICE43/ICE57 per-user compliance) -->
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="*">
+        <File
+            Id="RamAppExe"
+            Name="ram-app.exe"
+            Source="$(var.CargoTargetBinDir)\ram-app.exe"
+            DiskId="1" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveUserProgramsFolder" Directory="UserProgramsFolder" On="uninstall" />
+        <RegistryValue
+            Root="HKCU"
+            Key="Software\RobloxAccountManager\Install"
+            Name="Executable"
+            Type="string"
+            Value="[INSTALLFOLDER]ram-app.exe"
+            KeyPath="yes" />
+      </Component>
+
+      <Component Id="LicenseDocument" Guid="*">
+        <File
+            Id="LicenseTxt"
+            Name="LICENSE.txt"
+            Source="$(var.CargoTargetDir)\..\LICENSE"
+            DiskId="1" />
+        <RegistryValue
+            Root="HKCU"
+            Key="Software\RobloxAccountManager\Install"
+            Name="Version"
+            Type="string"
+            Value="$(var.Version)"
+            KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="ApplicationProgramsFolder">
+      <Component Id="ApplicationShortcut" Guid="*">
+        <Shortcut
+            Id="StartMenuShortcut"
+            Name="Roblox Account Manager"
+            Description="Clean-room, security-first Roblox Account Manager"
+            Target="[INSTALLFOLDER]ram-app.exe"
+            WorkingDirectory="INSTALLFOLDER"
+            Icon="ProductIcon.ico" />
+        <RemoveFolder
+            Id="CleanUpShortcutFolder"
+            Directory="ApplicationProgramsFolder"
+            On="uninstall" />
+        <RegistryValue
+            Root="HKCU"
+            Key="Software\RobloxAccountManager\Install"
+            Name="StartMenuShortcut"
+            Type="integer"
+            Value="1"
+            KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature
+        Id="MainFeature"
+        Title="Roblox Account Manager"
+        Description="Installs Roblox Account Manager and a Start Menu shortcut."
+        Level="1"
+        AllowAdvertise="no"
+        Absent="disallow">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="LicenseDocument" />
+      <ComponentRef Id="ApplicationShortcut" />
+    </Feature>
+
+    <!-- Minimal wizard UI displaying GPL-3.0-or-later license summary (supports /qn silent install) -->
+    <UIRef Id="WixUI_Minimal" />
+    <WixVariable
+        Id="WixUILicenseRtf"
+        Value="$(var.CargoTargetDir)\..\wix\License.rtf" />
+
+  </Product>
+</Wix>
