@@ -241,7 +241,7 @@ jobs:
           $sumsPath = "dist\SHA256SUMS.txt"
           Set-Content -Path $sumsPath -Value ($lines -join "`n") -Encoding ascii -NoNewline
           Add-Content -Path $sumsPath -Value "`n" -NoNewline -Encoding ascii
-          Write-Host "Generated $sumsPath:"
+          Write-Host "Generated ${sumsPath}:"
           Get-Content $sumsPath
 
       - name: Opt-in VirusTotal v3 API scan & vt-tracking.csv row
