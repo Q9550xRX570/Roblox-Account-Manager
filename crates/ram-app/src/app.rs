@@ -415,55 +415,78 @@ impl RamApp {
     fn show_sidebar(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) -> bool {
         let mut lock_clicked = false;
         let sidebar_frame = Frame::new()
-            .fill(palette.bg_canvas)
-            .inner_margin(Margin::symmetric(10, 12))
+            .fill(palette.bg_surface)
+            .inner_margin(Margin::symmetric(8, 12))
             .stroke(Stroke::new(1.0, palette.border_subtle));
 
         Panel::left("ram_sidebar")
-            .exact_size(182.0)
+            .exact_size(170.0)
             .resizable(false)
             .frame(sidebar_frame)
             .show(ui, |ui| {
                 let nav_items = [
-                    (NavTab::Accounts, "Accounts"),
-                    (NavTab::MultiRoblox, "Multi Roblox"),
-                    (NavTab::Tiling, "Window Tiling"),
-                    (NavTab::Settings, "Settings"),
-                    (NavTab::Console, "Console"),
+                    (NavTab::Accounts, crate::icons::Icon::User, "Accounts"),
+                    (
+                        NavTab::MultiRoblox,
+                        crate::icons::Icon::MultiWindow,
+                        "Multi Roblox",
+                    ),
+                    (NavTab::Tiling, crate::icons::Icon::Grid, "Window Tiling"),
+                    (NavTab::Settings, crate::icons::Icon::Sliders, "Settings"),
+                    (NavTab::Console, crate::icons::Icon::Console, "Console"),
                 ];
 
-                for (tab, label) in nav_items {
+                for (tab, icon, label) in nav_items {
                     let active = self.state.active_tab == tab;
                     let fill = if active {
-                        palette.bg_elevated
+                        palette.bg_raised
                     } else {
                         Color32::TRANSPARENT
                     };
-                    let stroke = if active {
-                        Stroke::new(1.0, palette.accent.gamma_multiply(0.5))
+                    let hover_fill = if active {
+                        palette.bg_raised
                     } else {
-                        Stroke::NONE
+                        palette.bg_elevated
+                    };
+                    let border = if active {
+                        palette.border_strong
+                    } else {
+                        Color32::TRANSPARENT
                     };
                     let text_color = if active {
-                        palette.accent
+                        palette.text_primary
+                    } else {
+                        palette.text_secondary
+                    };
+                    let icon_color = if active {
+                        palette.accent_text
                     } else {
                         palette.text_secondary
                     };
 
-                    let btn =
-                        Button::new(RichText::new(label).color(text_color).strong().size(13.5))
-                            .fill(fill)
-                            .stroke(stroke)
-                            .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
-
-                    let resp = ui.add_sized([ui.available_width(), 36.0], btn);
+                    let resp = crate::icons::matte_button(
+                        ui,
+                        egui::vec2(ui.available_width(), 32.0),
+                        fill,
+                        hover_fill,
+                        border,
+                        palette.border_strong,
+                        Some(icon),
+                        icon_color,
+                        label,
+                        text_color,
+                        12.5,
+                        true,
+                        true,
+                        ROUNDING_CONTROL,
+                    );
                     if resp.clicked() {
                         self.state.active_tab = tab;
                         if tab == NavTab::Tiling {
                             self.worker.send(WorkerCommand::RefreshRobloxWindows);
                         }
                     }
-                    ui.add_space(4.0);
+                    ui.add_space(3.0);
                 }
 
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
@@ -473,18 +496,23 @@ impl RamApp {
                             .small(),
                     );
                     ui.add_space(6.0);
-                    let lock_btn = Button::new(
-                        RichText::new("Lock Vault")
-                            .color(palette.text_secondary)
-                            .size(12.5),
-                    )
-                    .fill(palette.bg_surface)
-                    .stroke(Stroke::new(1.0, palette.border_subtle))
-                    .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
-                    if ui
-                        .add_sized([ui.available_width(), 34.0], lock_btn)
-                        .clicked()
-                    {
+                    let lock_resp = crate::icons::matte_button(
+                        ui,
+                        egui::vec2(ui.available_width(), 32.0),
+                        palette.bg_elevated,
+                        palette.bg_raised,
+                        palette.border_subtle,
+                        palette.border_strong,
+                        Some(crate::icons::Icon::Lock),
+                        palette.text_secondary,
+                        "Lock Vault",
+                        palette.text_primary,
+                        12.0,
+                        false,
+                        true,
+                        ROUNDING_CONTROL,
+                    );
+                    if lock_resp.clicked() {
                         lock_clicked = true;
                     }
                 });
@@ -495,8 +523,8 @@ impl RamApp {
 
     fn show_actions_panel(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) {
         let panel_frame = Frame::new()
-            .fill(palette.bg_canvas)
-            .inner_margin(Margin::symmetric(14, 12))
+            .fill(palette.bg_surface)
+            .inner_margin(Margin::symmetric(12, 12))
             .stroke(Stroke::new(1.0, palette.border_subtle));
 
         let mut save_requested = false;
@@ -505,21 +533,21 @@ impl RamApp {
         let mut edit_note_clicked = false;
         let mut open_home_clicked = false;
         let mut open_advanced_launch = false;
+        let mut open_discover_clicked = false;
 
         Panel::right("ram_actions_panel")
-            .exact_size(268.0)
+            .exact_size(252.0)
             .resizable(false)
             .frame(panel_frame)
             .show(ui, |ui| {
                 ui.heading(
                     RichText::new("Actions")
                         .strong()
-                        .size(18.0)
+                        .size(16.0)
                         .color(palette.text_primary),
                 );
-                ui.add_space(6.0);
+                ui.add_space(4.0);
 
-                // Current account / status summary
                 let selected_count = self.state.selected.len();
                 let current_text = if selected_count == 0 {
                     "Current: None selected".to_owned()
@@ -539,13 +567,39 @@ impl RamApp {
                 );
 
                 ui.add_space(10.0);
-                ui.label(
-                    RichText::new("Place ID")
-                        .color(palette.text_secondary)
-                        .small(),
-                );
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Place ID")
+                            .color(palette.text_secondary)
+                            .small(),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let search_resp = crate::icons::matte_button(
+                            ui,
+                            egui::vec2(22.0, 20.0),
+                            Color32::TRANSPARENT,
+                            palette.bg_raised,
+                            Color32::TRANSPARENT,
+                            palette.border_strong,
+                            Some(crate::icons::Icon::Search),
+                            palette.text_secondary,
+                            "",
+                            palette.text_secondary,
+                            11.0,
+                            false,
+                            true,
+                            ROUNDING_CONTROL,
+                        );
+                        if search_resp
+                            .on_hover_text("Browse games on roblox.com/discover")
+                            .clicked()
+                        {
+                            open_discover_clicked = true;
+                        }
+                    });
+                });
                 ui.add_sized(
-                    [ui.available_width(), 32.0],
+                    [ui.available_width(), 30.0],
                     TextEdit::singleline(&mut self.state.quick_join.place_id_input)
                         .margin(Margin::symmetric(8, 6))
                         .hint_text("e.g. 2753915549"),
@@ -558,7 +612,7 @@ impl RamApp {
                         .small(),
                 );
                 ui.add_sized(
-                    [ui.available_width(), 32.0],
+                    [ui.available_width(), 30.0],
                     TextEdit::singleline(&mut self.state.quick_join.private_link_input)
                         .password(true)
                         .margin(Margin::symmetric(8, 6))
@@ -572,7 +626,7 @@ impl RamApp {
 
                 ui.add_space(10.0);
 
-                // Primary "→ Join Place ID" button + small "v" dropdown for Job ID / advanced launch
+                // Matte "→ Join Place ID" button + dropdown "v"
                 let row_w = ui.available_width();
                 let drop_w = 28.0;
                 let gap = 4.0;
@@ -580,21 +634,23 @@ impl RamApp {
 
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
-                    let join_btn = Button::new(
-                        RichText::new("→ Join Place ID")
-                            .strong()
-                            .color(palette.on_accent())
-                            .size(13.0),
-                    )
-                    .fill(palette.accent)
-                    .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
-                    if ui
-                        .add_enabled_ui(!self.state.quick_join.submitting, |ui| {
-                            ui.add_sized([join_w, 38.0], join_btn)
-                        })
-                        .inner
-                        .clicked()
-                    {
+                    let join_resp = crate::icons::matte_button(
+                        ui,
+                        egui::vec2(join_w, 34.0),
+                        palette.bg_raised,
+                        palette.accent,
+                        palette.border_strong,
+                        palette.accent,
+                        Some(crate::icons::Icon::ArrowRight),
+                        palette.text_primary,
+                        "Join Place ID",
+                        palette.text_primary,
+                        12.0,
+                        false,
+                        !self.state.quick_join.submitting,
+                        ROUNDING_CONTROL,
+                    );
+                    if join_resp.clicked() {
                         let targets = self.state.selected_launch_refs();
                         if targets.is_empty() {
                             self.state.quick_join.error =
@@ -621,12 +677,21 @@ impl RamApp {
                         }
                     }
 
-                    let drop_resp = ui.add_sized(
-                        [drop_w, 38.0],
-                        Button::new(RichText::new("v").color(palette.text_secondary))
-                            .fill(palette.bg_elevated)
-                            .stroke(Stroke::new(1.0, palette.border_subtle))
-                            .corner_radius(CornerRadius::same(ROUNDING_CONTROL)),
+                    let drop_resp = crate::icons::matte_button(
+                        ui,
+                        egui::vec2(drop_w, 34.0),
+                        palette.bg_elevated,
+                        palette.bg_raised,
+                        palette.border_subtle,
+                        palette.border_strong,
+                        Some(crate::icons::Icon::ChevronDown),
+                        palette.text_secondary,
+                        "",
+                        palette.text_secondary,
+                        11.0,
+                        false,
+                        true,
+                        ROUNDING_CONTROL,
                     );
                     egui::Popup::menu(&drop_resp).show(|ui| {
                         ui.set_min_width(150.0);
@@ -708,11 +773,11 @@ impl RamApp {
                     .unwrap_or_default();
 
                 let recent_frame = Frame::new()
-                    .fill(palette.bg_surface)
+                    .fill(palette.bg_elevated)
                     .stroke(Stroke::new(1.0, palette.border_subtle))
                     .corner_radius(CornerRadius::same(ROUNDING_CONTROL))
                     .inner_margin(Margin::same(6));
-                let recent_h = (ui.available_height() - 138.0).clamp(90.0, 220.0);
+                let recent_h = (ui.available_height() - 122.0).clamp(80.0, 220.0);
 
                 recent_frame.show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -749,20 +814,25 @@ impl RamApp {
                     }
                 });
 
-                // Bottom stacked action buttons
+                // Bottom stacked matte action buttons with vector icons
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                    let home_btn = Button::new(
-                        RichText::new("Launch Roblox Home")
-                            .color(palette.text_primary)
-                            .size(12.5),
-                    )
-                    .fill(palette.bg_surface)
-                    .stroke(Stroke::new(1.0, palette.border_subtle))
-                    .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
-                    if ui
-                        .add_sized([ui.available_width(), 34.0], home_btn)
-                        .clicked()
-                    {
+                    let home_resp = crate::icons::matte_button(
+                        ui,
+                        egui::vec2(ui.available_width(), 32.0),
+                        palette.bg_elevated,
+                        palette.bg_raised,
+                        palette.border_subtle,
+                        palette.border_strong,
+                        Some(crate::icons::Icon::Home),
+                        palette.text_secondary,
+                        "Launch Roblox Home",
+                        palette.text_primary,
+                        12.0,
+                        false,
+                        true,
+                        ROUNDING_CONTROL,
+                    );
+                    if home_resp.clicked() {
                         open_home_clicked = true;
                     }
 
@@ -775,47 +845,57 @@ impl RamApp {
                     } else {
                         "Refresh List"
                     };
-                    let refresh_btn = Button::new(
-                        RichText::new(refresh_label)
-                            .color(palette.text_primary)
-                            .size(12.5),
-                    )
-                    .fill(palette.bg_surface)
-                    .stroke(Stroke::new(1.0, palette.border_subtle))
-                    .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
-                    if ui
-                        .add_enabled_ui(
-                            !self.state.presence.refreshing && total_accounts > 0,
-                            |ui| ui.add_sized([ui.available_width(), 34.0], refresh_btn),
-                        )
-                        .inner
-                        .clicked()
-                    {
+                    let can_refresh = !self.state.presence.refreshing && total_accounts > 0;
+                    let refresh_fg = if can_refresh {
+                        palette.text_primary
+                    } else {
+                        palette.text_muted
+                    };
+                    let refresh_resp = crate::icons::matte_button(
+                        ui,
+                        egui::vec2(ui.available_width(), 32.0),
+                        palette.bg_elevated,
+                        palette.bg_raised,
+                        palette.border_subtle,
+                        palette.border_strong,
+                        Some(crate::icons::Icon::Refresh),
+                        refresh_fg,
+                        refresh_label,
+                        refresh_fg,
+                        12.0,
+                        false,
+                        can_refresh,
+                        ROUNDING_CONTROL,
+                    );
+                    if refresh_resp.clicked() {
                         refresh_clicked = true;
                     }
 
                     ui.add_space(6.0);
 
                     let has_single = selected_count == 1;
-                    let edit_btn = Button::new(
-                        RichText::new("Edit Note")
-                            .color(if has_single {
-                                palette.text_primary
-                            } else {
-                                palette.text_muted
-                            })
-                            .size(12.5),
-                    )
-                    .fill(palette.bg_surface)
-                    .stroke(Stroke::new(1.0, palette.border_subtle))
-                    .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
-                    if ui
-                        .add_enabled_ui(has_single, |ui| {
-                            ui.add_sized([ui.available_width(), 34.0], edit_btn)
-                        })
-                        .inner
-                        .clicked()
-                    {
+                    let edit_fg = if has_single {
+                        palette.text_primary
+                    } else {
+                        palette.text_muted
+                    };
+                    let edit_resp = crate::icons::matte_button(
+                        ui,
+                        egui::vec2(ui.available_width(), 32.0),
+                        palette.bg_elevated,
+                        palette.bg_raised,
+                        palette.border_subtle,
+                        palette.border_strong,
+                        Some(crate::icons::Icon::Pencil),
+                        edit_fg,
+                        "Edit Note",
+                        edit_fg,
+                        12.0,
+                        false,
+                        has_single,
+                        ROUNDING_CONTROL,
+                    );
+                    if edit_resp.clicked() {
                         edit_note_clicked = true;
                     }
                 });
@@ -837,6 +917,19 @@ impl RamApp {
         }
         if edit_note_clicked && let Some(acc) = self.state.primary_selected_account() {
             self.state.active_modal = ActiveModal::EditAccount(EditAccountForm::from_account(acc));
+        }
+        if open_discover_clicked {
+            match crate::platform::open_roblox_discover() {
+                Ok(()) => {
+                    let msg = "Opened https://www.roblox.com/discover in your default browser.";
+                    self.state.notice = Some(StatusNotice::info(msg));
+                    self.state
+                        .log_activity(NoticeKind::Info, msg, now_unix_secs());
+                }
+                Err(err) => {
+                    self.state.notice = Some(StatusNotice::warning(err));
+                }
+            }
         }
         if open_home_clicked {
             match launch_roblox_home() {

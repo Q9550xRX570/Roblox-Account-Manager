@@ -115,7 +115,7 @@ fn show_group_tabs(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) {
             palette.text_secondary
         }))
         .fill(if all_active {
-            palette.bg_elevated
+            palette.bg_raised
         } else {
             Color32::TRANSPARENT
         })
@@ -124,10 +124,10 @@ fn show_group_tabs(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) {
             if all_active {
                 palette.border_strong
             } else {
-                palette.border_subtle
+                Color32::TRANSPARENT
             },
         ))
-        .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+        .corner_radius(CornerRadius::same(3));
         if ui.add(all_btn).clicked() {
             state.filter.group = GroupFilter::All;
         }
@@ -140,19 +140,19 @@ fn show_group_tabs(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) {
                 palette.text_secondary
             }))
             .fill(if active {
-                palette.bg_elevated
+                palette.bg_raised
             } else {
                 Color32::TRANSPARENT
             })
             .stroke(Stroke::new(
                 1.0,
                 if active {
-                    palette.accent
+                    palette.border_strong
                 } else {
-                    palette.border_subtle
+                    Color32::TRANSPARENT
                 },
             ))
-            .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+            .corner_radius(CornerRadius::same(3));
             if ui.add(btn).clicked() {
                 state.filter.group = GroupFilter::Group(group.id.clone());
             }
@@ -160,8 +160,8 @@ fn show_group_tabs(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) {
 
         let add_btn = Button::new(RichText::new("+").small().color(palette.text_secondary))
             .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0, palette.border_subtle))
-            .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(3));
         if ui.add(add_btn).on_hover_text("Create group").clicked() {
             state.active_modal = ActiveModal::NewGroup {
                 name: String::new(),
@@ -193,10 +193,10 @@ fn show_account_list_box(
     let rate_rem = state.presence.remaining_rate_limit_secs(now);
 
     let list_frame = Frame::new()
-        .fill(palette.bg_surface)
+        .fill(palette.bg_elevated)
         .stroke(Stroke::new(1.0, palette.border_subtle))
-        .corner_radius(CornerRadius::same(ROUNDING_CARD))
-        .inner_margin(Margin::same(6));
+        .corner_radius(CornerRadius::same(ROUNDING_CONTROL))
+        .inner_margin(Margin::same(4));
 
     list_frame.show(ui, |ui| {
         ui.set_min_height(list_height);
@@ -210,7 +210,7 @@ fn show_account_list_box(
                 } else {
                     "No accounts match your current search or group filter."
                 };
-                ui.label(RichText::new(msg).color(palette.text_muted).size(13.0));
+                ui.label(RichText::new(msg).color(palette.text_muted).size(12.5));
             });
             return;
         }
@@ -239,30 +239,25 @@ fn show_account_list_box(
                     let acc = &payload.accounts[idx];
                     let is_selected = state.selected.contains(&acc.id);
                     let presence_color = palette.presence_color(&acc.presence);
-                    let row_height = state.density.row_height().max(38.0);
+                    let row_height = state.density.row_height().max(30.0);
 
                     let row_fill = if is_selected {
-                        palette.bg_elevated
+                        palette.bg_raised
                     } else {
                         Color32::TRANSPARENT
-                    };
-                    let row_stroke = if is_selected {
-                        Stroke::new(1.0, palette.accent.gamma_multiply(0.55))
-                    } else {
-                        Stroke::NONE
                     };
 
                     let row_frame = Frame::new()
                         .fill(row_fill)
-                        .stroke(row_stroke)
+                        .stroke(Stroke::NONE)
                         .corner_radius(CornerRadius::same(ROUNDING_CONTROL))
-                        .inner_margin(Margin::symmetric(8, 5));
+                        .inner_margin(Margin::symmetric(8, 3));
 
                     let resp = row_frame
                         .show(ui, |ui| {
-                            ui.set_min_height(row_height - 10.0);
+                            ui.set_min_height(row_height - 6.0);
                             ui.horizontal(|ui| {
-                                // Compact monogram avatar badge with live presence dot
+                                // Compact avatar circle with small corner presence dot
                                 let initial = acc
                                     .username
                                     .chars()
@@ -271,46 +266,49 @@ fn show_account_list_box(
                                     .to_ascii_uppercase()
                                     .to_string();
                                 let (rect, _) = ui.allocate_exact_size(
-                                    egui::vec2(26.0, 26.0),
+                                    egui::vec2(22.0, 22.0),
                                     egui::Sense::hover(),
                                 );
                                 ui.painter().circle_filled(
                                     rect.center(),
-                                    13.0,
-                                    palette.bg_elevated,
-                                );
-                                ui.painter().circle_stroke(
-                                    rect.center(),
-                                    13.0,
-                                    Stroke::new(1.5, presence_color),
+                                    10.5,
+                                    palette.bg_surface,
                                 );
                                 ui.painter().text(
                                     rect.center(),
                                     egui::Align2::CENTER_CENTER,
                                     initial,
-                                    egui::FontId::proportional(12.0),
+                                    egui::FontId::proportional(10.5),
                                     palette.text_primary,
                                 );
+                                if !matches!(
+                                    acc.presence,
+                                    PresenceState::Offline | PresenceState::Invisible
+                                ) {
+                                    let dot_pos =
+                                        egui::pos2(rect.right() - 2.0, rect.bottom() - 2.0);
+                                    ui.painter().circle_filled(dot_pos, 3.5, presence_color);
+                                }
 
                                 ui.add_space(4.0);
 
-                                // Username + optional gold alias ("roblox_user_123 | Main")
+                                // Username + warm gold alias ("Account1 | Main")
                                 ui.label(
                                     RichText::new(&acc.username)
                                         .color(palette.text_primary)
-                                        .strong()
-                                        .size(13.5),
+                                        .size(12.5),
                                 );
                                 if let Some(alias) =
                                     acc.alias.as_deref().filter(|s| !s.trim().is_empty())
                                 {
                                     ui.label(
-                                        RichText::new("|").color(palette.text_muted).size(13.0),
+                                        RichText::new("|").color(palette.text_muted).size(12.0),
                                     );
                                     ui.label(
                                         RichText::new(alias)
-                                            .color(Color32::from_rgb(0xE8, 0xBE, 0x6E))
-                                            .size(13.0),
+                                            .color(palette.text_note)
+                                            .strong()
+                                            .size(12.0),
                                     );
                                 }
 
@@ -386,24 +384,31 @@ fn show_account_list_box(
 fn show_bottom_bar(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) {
     let selected_count = state.selected.len();
     let total_w = ui.available_width();
-    let remove_w = 112.0;
-    let menu_w = 30.0;
+    let remove_w = 104.0;
+    let menu_w = 28.0;
     let spacing = 6.0;
     let add_w = (total_w - remove_w - menu_w - spacing * 2.0).max(110.0);
 
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = spacing;
 
-        let add_btn = Button::new(
-            RichText::new("+ Add Account")
-                .color(palette.text_primary)
-                .size(13.0),
-        )
-        .fill(palette.bg_elevated)
-        .stroke(Stroke::new(1.0, palette.border_subtle))
-        .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
-        if ui
-            .add_sized([add_w, 34.0], add_btn)
+        let add_resp = crate::icons::matte_button(
+            ui,
+            egui::vec2(add_w, 32.0),
+            palette.bg_elevated,
+            palette.bg_raised,
+            palette.border_subtle,
+            palette.border_strong,
+            Some(crate::icons::Icon::Plus),
+            palette.text_primary,
+            "Add Account",
+            palette.text_primary,
+            12.0,
+            false,
+            true,
+            ROUNDING_CONTROL,
+        );
+        if add_resp
             .on_hover_text(
                 "Opens Roblox login in your default browser and lets you add the account safely",
             )
@@ -425,12 +430,21 @@ fn show_bottom_bar(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) {
             state.active_modal = ActiveModal::Import;
         }
 
-        let menu_resp = ui.add_sized(
-            [menu_w, 34.0],
-            Button::new(RichText::new("v").color(palette.text_secondary))
-                .fill(palette.bg_elevated)
-                .stroke(Stroke::new(1.0, palette.border_subtle))
-                .corner_radius(CornerRadius::same(ROUNDING_CONTROL)),
+        let menu_resp = crate::icons::matte_button(
+            ui,
+            egui::vec2(menu_w, 32.0),
+            palette.bg_elevated,
+            palette.bg_raised,
+            palette.border_subtle,
+            palette.border_strong,
+            Some(crate::icons::Icon::ChevronDown),
+            palette.text_secondary,
+            "",
+            palette.text_secondary,
+            11.0,
+            false,
+            true,
+            ROUNDING_CONTROL,
         );
         egui::Popup::menu(&menu_resp).show(|ui| {
             for (kind, label) in [
@@ -486,25 +500,28 @@ fn show_bottom_bar(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) {
         } else {
             "Remove".to_owned()
         };
-        let remove_btn = Button::new(
-            RichText::new(remove_label)
-                .color(if selected_count > 0 {
-                    palette.text_primary
-                } else {
-                    palette.text_muted
-                })
-                .size(13.0),
-        )
-        .fill(palette.bg_surface)
-        .stroke(Stroke::new(1.0, palette.border_subtle))
-        .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
-        if ui
-            .add_enabled_ui(selected_count > 0, |ui| {
-                ui.add_sized([remove_w, 34.0], remove_btn)
-            })
-            .inner
-            .clicked()
-        {
+        let remove_fg = if selected_count > 0 {
+            palette.text_primary
+        } else {
+            palette.text_muted
+        };
+        let remove_resp = crate::icons::matte_button(
+            ui,
+            egui::vec2(remove_w, 32.0),
+            palette.bg_elevated,
+            palette.bg_raised,
+            palette.border_subtle,
+            palette.border_strong,
+            Some(crate::icons::Icon::Trash),
+            remove_fg,
+            &remove_label,
+            remove_fg,
+            12.0,
+            false,
+            selected_count > 0,
+            ROUNDING_CONTROL,
+        );
+        if remove_resp.clicked() {
             let ids: Vec<AccountId> = state.selected.iter().cloned().collect();
             state.active_modal = ActiveModal::ConfirmDelete(ids);
         }

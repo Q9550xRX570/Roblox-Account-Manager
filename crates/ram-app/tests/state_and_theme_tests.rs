@@ -113,10 +113,12 @@ fn unlocked_state() -> (AppState, Instant) {
 fn theme_palettes_match_ui_palette_spec() {
     let slate = ThemePalette::for_theme(ThemeId::DarkSlate);
     assert!(slate.dark_mode);
-    assert_eq!(slate.bg_canvas, Color32::from_rgb(0x11, 0x16, 0x1D));
-    assert_eq!(slate.bg_surface, Color32::from_rgb(0x18, 0x1F, 0x29));
-    assert_eq!(slate.bg_elevated, Color32::from_rgb(0x20, 0x29, 0x37));
-    assert_eq!(slate.accent, Color32::from_rgb(0x38, 0xBD, 0xF8));
+    assert_eq!(slate.bg_canvas, Color32::from_rgb(0x0E, 0x0E, 0x0E));
+    assert_eq!(slate.bg_surface, Color32::from_rgb(0x15, 0x15, 0x15));
+    assert_eq!(slate.bg_elevated, Color32::from_rgb(0x1A, 0x1A, 0x1A));
+    assert_eq!(slate.bg_raised, Color32::from_rgb(0x2E, 0x2E, 0x2E));
+    assert_eq!(slate.text_note, Color32::from_rgb(0xD6, 0xBB, 0x7D));
+    assert_eq!(slate.accent, Color32::from_rgb(0x00, 0x78, 0xD7));
     assert_eq!(slate.selection_border_width, 1.0);
 
     let light = ThemePalette::for_theme(ThemeId::Light);
@@ -128,10 +130,10 @@ fn theme_palettes_match_ui_palette_spec() {
 
     let midnight = ThemePalette::for_theme(ThemeId::Midnight);
     assert!(midnight.dark_mode);
-    assert_eq!(midnight.bg_canvas, Color32::from_rgb(0x05, 0x07, 0x0A));
-    assert_eq!(midnight.text_primary, Color32::from_rgb(0xFF, 0xFF, 0xFF));
-    assert_eq!(midnight.accent, Color32::from_rgb(0x60, 0xA5, 0xFA));
-    assert_eq!(midnight.selection_border_width, 2.0);
+    assert_eq!(midnight.bg_canvas, Color32::from_rgb(0x0B, 0x0F, 0x1A));
+    assert_eq!(midnight.text_primary, Color32::from_rgb(0xE6, 0xED, 0xF7));
+    assert_eq!(midnight.accent, Color32::from_rgb(0x4C, 0x8D, 0xFF));
+    assert_eq!(midnight.selection_border_width, 1.5);
 }
 
 #[test]

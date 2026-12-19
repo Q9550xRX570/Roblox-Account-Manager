@@ -22,7 +22,7 @@ fn main() -> eframe::Result {
         renderer: eframe::Renderer::Glow,
         viewport: egui::ViewportBuilder::default()
             .with_title("Roblox Account Manager")
-            .with_inner_size([1120.0, 680.0])
+            .with_inner_size([900.0, 620.0])
             .with_min_inner_size([760.0, 480.0]),
         ..Default::default()
     };

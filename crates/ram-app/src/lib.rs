@@ -1,6 +1,7 @@
 //! Roblox Account Manager desktop UI crate (`egui`/`eframe` + `glow`).
 
 pub mod app;
+pub mod icons;
 pub mod logging;
 pub mod platform;
 pub mod state;

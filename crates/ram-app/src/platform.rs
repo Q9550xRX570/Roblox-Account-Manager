@@ -146,18 +146,30 @@ pub enum BrowserKind {
     Firefox,
 }
 
+/// Official Roblox games discovery URL opened when clicking the Place ID search icon.
+pub const ROBLOX_DISCOVER_URL: &str = "https://www.roblox.com/discover";
+
 /// Open the official Roblox login page in the user's default system browser.
 ///
 /// The app never extracts or scrapes cookies from external browsers.
 pub fn open_roblox_login_browser() -> Result<(), String> {
+    open_official_url(ROBLOX_LOGIN_URL)
+}
+
+/// Open the official Roblox Discover page in the user's default system browser.
+pub fn open_roblox_discover() -> Result<(), String> {
+    open_official_url(ROBLOX_DISCOVER_URL)
+}
+
+fn open_official_url(url: &str) -> Result<(), String> {
     #[cfg(windows)]
-    let status = Command::new("explorer.exe").arg(ROBLOX_LOGIN_URL).spawn();
+    let status = Command::new("explorer.exe").arg(url).spawn();
 
     #[cfg(target_os = "macos")]
-    let status = Command::new("open").arg(ROBLOX_LOGIN_URL).spawn();
+    let status = Command::new("open").arg(url).spawn();
 
     #[cfg(all(unix, not(target_os = "macos")))]
-    let status = Command::new("xdg-open").arg(ROBLOX_LOGIN_URL).spawn();
+    let status = Command::new("xdg-open").arg(url).spawn();
 
     match status {
         Ok(_child) => Ok(()),
