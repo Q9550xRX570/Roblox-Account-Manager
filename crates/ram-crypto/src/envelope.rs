@@ -145,8 +145,7 @@ impl EnvelopeHeader {
         let mut dek_nonce = [0u8; NONCE_LEN];
         dek_nonce.copy_from_slice(&raw[36..60]);
 
-        let wrapped_dek_len =
-            u32::from_le_bytes([raw[60], raw[61], raw[62], raw[63]]) as usize;
+        let wrapped_dek_len = u32::from_le_bytes([raw[60], raw[61], raw[62], raw[63]]) as usize;
         if wrapped_dek_len == 0 || wrapped_dek_len > MAX_WRAPPED_DEK_LEN {
             return Err(CryptoError::InvalidHeader("wrapped_dek_len out of bounds"));
         }

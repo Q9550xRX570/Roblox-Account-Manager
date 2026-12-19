@@ -38,7 +38,7 @@ fn sample_account(
         alias: alias.map(str::to_owned),
         notes: notes.to_owned(),
         group_id: group_id.map(str::to_owned),
-        tags: tags.iter().filter_map(|t| Tag::new(t)).collect(),
+        tags: tags.iter().copied().filter_map(Tag::new).collect(),
         cookie: SecretString::new(format!("FAKE_COOKIE_{user_id}")),
         presence,
         created_at_unix: 100,
@@ -522,10 +522,7 @@ fn launch_form_validates_targets_and_redacts_private_links() {
     assert!(!dbg.contains("SECRET_LINK_999"));
     assert!(matches!(
         form.build_target().unwrap(),
-        LaunchTarget::PrivateServerLink {
-            place_id: 1818,
-            ..
-        }
+        LaunchTarget::PrivateServerLink { place_id: 1818, .. }
     ));
 
     form.clear_sensitive();

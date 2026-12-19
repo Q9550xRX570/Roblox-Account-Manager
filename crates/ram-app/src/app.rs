@@ -352,7 +352,11 @@ impl RamApp {
         let (poll_seconds, user_ids) = match (&self.state.stage, &self.state.payload) {
             (VaultStage::Unlocked { .. }, Some(payload)) => (
                 payload.settings.presence_poll_seconds,
-                payload.accounts.iter().map(|a| a.user_id).collect::<Vec<_>>(),
+                payload
+                    .accounts
+                    .iter()
+                    .map(|a| a.user_id)
+                    .collect::<Vec<_>>(),
             ),
             _ => return,
         };

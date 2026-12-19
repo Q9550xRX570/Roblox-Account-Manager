@@ -171,10 +171,8 @@ fn tile_rects_grid_horizontal_vertical_bounds_and_exact_coverage() {
         for (i, a) in rects.iter().enumerate() {
             assert!(area.contains_rect(*a), "grid[{count}][{i}] out of bounds");
             for (j, b) in rects.iter().enumerate().skip(i + 1) {
-                let overlaps = a.x < b.right()
-                    && a.right() > b.x
-                    && a.y < b.bottom()
-                    && a.bottom() > b.y;
+                let overlaps =
+                    a.x < b.right() && a.right() > b.x && a.y < b.bottom() && a.bottom() > b.y;
                 assert!(!overlaps, "grid[{count}] rects {i} and {j} overlap");
             }
         }

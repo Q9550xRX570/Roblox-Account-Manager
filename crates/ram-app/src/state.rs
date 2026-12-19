@@ -854,7 +854,9 @@ impl LaunchForm {
                     Ok(LaunchTarget::PlaceId { place_id })
                 } else {
                     if job_id.bytes().any(|b| b <= 0x20 || b == 0x7f) {
-                        return Err("Job ID must not contain whitespace or control characters.".to_owned());
+                        return Err(
+                            "Job ID must not contain whitespace or control characters.".to_owned()
+                        );
                     }
                     Ok(LaunchTarget::PlaceJob {
                         place_id,

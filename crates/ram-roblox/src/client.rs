@@ -49,7 +49,10 @@ impl fmt::Debug for RobloxClient {
         f.debug_struct("RobloxClient")
             .field("endpoints", &self.config.endpoints)
             .field("timeout", &self.config.timeout)
-            .field("max_rate_limit_retries", &self.config.max_rate_limit_retries)
+            .field(
+                "max_rate_limit_retries",
+                &self.config.max_rate_limit_retries,
+            )
             .field("allow_loopback_http", &self.config.allow_loopback_http)
             .finish()
     }
@@ -159,10 +162,7 @@ impl RobloxClient {
         }
 
         let cookie_header = build_cookie_header(cookie)?;
-        let url = format!(
-            "{}/v1/presence/users",
-            self.config.endpoints.presence_base
-        );
+        let url = format!("{}/v1/presence/users", self.config.endpoints.presence_base);
 
         let mut results = Vec::with_capacity(user_ids.len());
         for chunk in user_ids.chunks(MAX_PRESENCE_BATCH) {
@@ -291,7 +291,10 @@ impl RobloxClient {
 
         loop {
             let req = build_request(csrf_token.as_deref().map(String::as_str))?;
-            let response = req.send().await.map_err(|e| RobloxError::from_reqwest(&e))?;
+            let response = req
+                .send()
+                .await
+                .map_err(|e| RobloxError::from_reqwest(&e))?;
             let status = response.status();
 
             if status.is_success() {
@@ -370,11 +373,7 @@ fn is_loopback_host(host: Option<&str>) -> bool {
 
 fn build_cookie_header(cookie: &SecretString) -> Result<HeaderValue, RobloxError> {
     let raw = cookie.expose_secret().trim();
-    if raw.is_empty()
-        || raw
-            .bytes()
-            .any(|b| b < 0x20 || b == 0x7f || b == b';')
-    {
+    if raw.is_empty() || raw.bytes().any(|b| b < 0x20 || b == 0x7f || b == b';') {
         return Err(RobloxError::InvalidCookie);
     }
 
@@ -382,18 +381,14 @@ fn build_cookie_header(cookie: &SecretString) -> Result<HeaderValue, RobloxError
     formatted.push_str(".ROBLOSECURITY=");
     formatted.push_str(raw);
 
-    let mut header =
-        HeaderValue::from_str(&formatted).map_err(|_| RobloxError::InvalidCookie)?;
+    let mut header = HeaderValue::from_str(&formatted).map_err(|_| RobloxError::InvalidCookie)?;
     header.set_sensitive(true);
     Ok(header)
 }
 
 fn extract_csrf_token(response: &Response) -> Option<Zeroizing<String>> {
     let raw = response.headers().get(CSRF_HEADER)?.to_str().ok()?.trim();
-    if raw.is_empty()
-        || raw.len() > MAX_CSRF_LEN
-        || raw.bytes().any(|b| b <= 0x20 || b == 0x7f)
-    {
+    if raw.is_empty() || raw.len() > MAX_CSRF_LEN || raw.bytes().any(|b| b <= 0x20 || b == 0x7f) {
         return None;
     }
     Some(Zeroizing::new(raw.to_owned()))
@@ -409,7 +404,9 @@ fn compute_retry_delay(response: &Response, attempt: usize, config: &ClientConfi
         return Duration::from_secs(secs).min(config.max_backoff);
     }
 
-    let factor = 1u32.checked_shl(u32::try_from(attempt).unwrap_or(31)).unwrap_or(u32::MAX);
+    let factor = 1u32
+        .checked_shl(u32::try_from(attempt).unwrap_or(31))
+        .unwrap_or(u32::MAX);
     config
         .base_backoff
         .saturating_mul(factor)

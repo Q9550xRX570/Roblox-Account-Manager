@@ -297,10 +297,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), CryptoError> {
         use std::fmt::Write as _;
         let _ = write!(&mut hex, "{b:02x}");
     }
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("vault");
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("vault");
     let tmp_path = parent.join(format!(".{file_name}.{}.{hex}.tmp", std::process::id()));
 
     let write_res = (|| -> Result<(), CryptoError> {

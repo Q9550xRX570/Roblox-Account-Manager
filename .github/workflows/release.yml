@@ -180,24 +180,43 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          $defender = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
+          $platformRoot = Join-Path $env:ProgramData "Microsoft\Windows Defender\Platform"
+          $defender = $null
+          if (Test-Path $platformRoot) {
+            $latest = Get-ChildItem -Path $platformRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1
+            if ($latest) {
+              $candidate = Join-Path $latest.FullName "MpCmdRun.exe"
+              if (Test-Path $candidate) { $defender = $candidate }
+            }
+          }
+          if (-not $defender) {
+            $defender = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
+          }
           if (-not (Test-Path $defender)) {
-            throw "Windows Defender MpCmdRun.exe not found at $defender"
+            throw "Windows Defender MpCmdRun.exe not found"
           }
 
           $exePath = (Resolve-Path "target\release\ram-app.exe").Path
           $msiPath = (Resolve-Path "dist\roblox-account-manager-${env:RELEASE_TAG}-x86_64.msi").Path
+          Write-Host "Using $defender"
 
-          Write-Host "Scanning $exePath..."
-          & $defender -Scan -ScanType 3 -File $exePath
-          if ($LASTEXITCODE -ne 0) {
-            throw "Windows Defender flagged ram-app.exe (exit code $LASTEXITCODE)"
-          }
-
-          Write-Host "Scanning $msiPath..."
-          & $defender -Scan -ScanType 3 -File $msiPath
-          if ($LASTEXITCODE -ne 0) {
-            throw "Windows Defender flagged MSI installer (exit code $LASTEXITCODE)"
+          foreach ($targetPath in @($exePath, $msiPath)) {
+            Write-Host "Scanning $targetPath..."
+            & $defender -Scan -ScanType 3 -File $targetPath -DisableRemediation
+            $exitCode = $LASTEXITCODE
+            if ($exitCode -ne 0) {
+              Write-Host "=== MpCmdRun diagnostics (exit $exitCode) ==="
+              try {
+                Get-MpComputerStatus | Select-Object AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+              } catch {
+                Write-Host "Get-MpComputerStatus unavailable: $_"
+              }
+              $logPath = Join-Path $env:TEMP "MpCmdRun.log"
+              if (Test-Path $logPath) {
+                Get-Content -Path $logPath -Tail 40
+              }
+              throw "Windows Defender flagged or failed on $targetPath (exit code $exitCode)"
+            }
           }
 
           "result=clean" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8

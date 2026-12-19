@@ -154,9 +154,8 @@ fn compute_cascade(area: Rect, count: usize, gap: i32) -> Vec<Rect> {
     };
 
     // Reserve roughly 75% of the monitor for each cascaded window when space permits.
-    let base_width = ((i64::from(area.width) * i64::from(MIN_RATIO_NUM))
-        / i64::from(MIN_RATIO_DEN))
-    .max(1) as i32;
+    let base_width = ((i64::from(area.width) * i64::from(MIN_RATIO_NUM)) / i64::from(MIN_RATIO_DEN))
+        .max(1) as i32;
     let base_height = ((i64::from(area.height) * i64::from(MIN_RATIO_NUM))
         / i64::from(MIN_RATIO_DEN))
     .max(1) as i32;

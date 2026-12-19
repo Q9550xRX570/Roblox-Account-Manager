@@ -22,8 +22,7 @@ use ram_win32::{MultiInstanceGuard, MutexAcquireResult, PlatformError, TileRepor
 
 use crate::platform::now_unix_secs;
 use crate::state::{
-    AvatarHeadshotCache, CachedAvatarHeadshot, LaunchAccountRef, LaunchOutcome,
-    MultiInstanceStatus,
+    AvatarHeadshotCache, CachedAvatarHeadshot, LaunchAccountRef, LaunchOutcome, MultiInstanceStatus,
 };
 
 /// Outcome of attempting to acquire the opt-in Roblox multi-instance mutex.
@@ -500,10 +499,7 @@ impl<G> WorkerState<G> {
                 return Some(cookie.clone());
             }
         }
-        self.cookie_cache
-            .values()
-            .find(|c| !c.is_empty())
-            .cloned()
+        self.cookie_cache.values().find(|c| !c.is_empty()).cloned()
     }
 }
 
@@ -890,8 +886,7 @@ fn handle_command<P: PlatformBackend>(
                     };
 
                     let tracker_id = state.next_browser_tracker_id(acct.user_id);
-                    let mut launch_uri =
-                        ram_roblox::build_launch_uri(&target, &ticket, tracker_id);
+                    let mut launch_uri = ram_roblox::build_launch_uri(&target, &ticket, tracker_id);
                     // Zeroize the short-lived authentication ticket immediately after URI build.
                     ticket.clear();
                     drop(ticket);
@@ -967,7 +962,9 @@ fn handle_command<P: PlatformBackend>(
                     headshots: Vec::new(),
                     avatar_cache_len: state.avatar_cache.len(),
                     rate_limited_retry_ms: None,
-                    error: Some("No unlocked account cookie available for presence lookup.".to_owned()),
+                    error: Some(
+                        "No unlocked account cookie available for presence lookup.".to_owned(),
+                    ),
                     updated_at_unix: now_unix,
                 }];
             };
@@ -982,9 +979,9 @@ fn handle_command<P: PlatformBackend>(
                     if include_headshots {
                         let missing = state.avatar_cache.missing_user_ids(&user_ids);
                         if !missing.is_empty() {
-                            match runtime
-                                .block_on(roblox.get_headshot_thumbnails(&missing, HeadshotSize::Px48))
-                            {
+                            match runtime.block_on(
+                                roblox.get_headshot_thumbnails(&missing, HeadshotSize::Px48),
+                            ) {
                                 Ok(items) => {
                                     for item in items {
                                         let entry = CachedAvatarHeadshot {
@@ -1029,9 +1026,7 @@ fn handle_command<P: PlatformBackend>(
                         headshots: Vec::new(),
                         avatar_cache_len: state.avatar_cache.len(),
                         rate_limited_retry_ms: Some(retry_after_ms),
-                        error: Some(
-                            RobloxError::RateLimited { retry_after_ms }.to_string(),
-                        ),
+                        error: Some(RobloxError::RateLimited { retry_after_ms }.to_string()),
                         updated_at_unix: now_unix,
                     }]
                 }

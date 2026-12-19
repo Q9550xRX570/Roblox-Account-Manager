@@ -49,5 +49,9 @@ pub trait KeyProtector: Send + Sync {
     fn wrap_dek(&self, dek: &[u8; 32], aad: &[u8]) -> Result<Vec<u8>, KeyProtectorError>;
 
     /// Recover a 32-byte DEK from `wrapped`, verifying `aad` matches what was used during wrapping.
-    fn unwrap_dek(&self, wrapped: &[u8], aad: &[u8]) -> Result<Zeroizing<[u8; 32]>, KeyProtectorError>;
+    fn unwrap_dek(
+        &self,
+        wrapped: &[u8],
+        aad: &[u8],
+    ) -> Result<Zeroizing<[u8; 32]>, KeyProtectorError>;
 }

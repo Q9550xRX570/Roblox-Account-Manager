@@ -60,7 +60,11 @@ fn build_launch_uri_private_server_with_and_without_access_code() {
         9,
         1,
     );
-    assert!(without_access.expose_secret().contains("RequestPrivateGame"));
+    assert!(
+        without_access
+            .expose_secret()
+            .contains("RequestPrivateGame")
+    );
     assert!(
         without_access
             .expose_secret()

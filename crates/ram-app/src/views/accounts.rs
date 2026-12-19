@@ -262,13 +262,9 @@ fn show_tiling_panel(
                 );
             }
 
-            let apply_btn =
-                Button::new(RichText::new("Apply Tile").color(palette.on_accent()))
-                    .fill(palette.accent);
-            if ui
-                .add_enabled(!state.tiling.busy, apply_btn)
-                .clicked()
-            {
+            let apply_btn = Button::new(RichText::new("Apply Tile").color(palette.on_accent()))
+                .fill(palette.accent);
+            if ui.add_enabled(!state.tiling.busy, apply_btn).clicked() {
                 match state.tiling.resolve_monitor_point() {
                     Ok(point) => {
                         state.tiling.busy = true;
@@ -655,13 +651,8 @@ fn show_table(
                 // Compact row actions menu with one-click Launch
                 row.col(|ui| {
                     let launch_btn =
-                        Button::new(RichText::new("▶").color(palette.accent).small())
-                            .frame(false);
-                    if ui
-                        .add(launch_btn)
-                        .on_hover_text("Launch account")
-                        .clicked()
-                    {
+                        Button::new(RichText::new("▶").color(palette.accent).small()).frame(false);
+                    if ui.add(launch_btn).on_hover_text("Launch account").clicked() {
                         pending_launch = Some(LaunchAccountRef {
                             account_id: id_clone.clone(),
                             user_id,

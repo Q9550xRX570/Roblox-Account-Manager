@@ -98,11 +98,37 @@ jobs:
       - name: Windows Defender scan (MpCmdRun)
         shell: pwsh
         run: |
-          $defender = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
-          if (-not (Test-Path $defender)) {
-            throw "Windows Defender MpCmdRun.exe not found at $defender"
+          $platformRoot = Join-Path $env:ProgramData "Microsoft\Windows Defender\Platform"
+          $defender = $null
+          if (Test-Path $platformRoot) {
+            $latest = Get-ChildItem -Path $platformRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1
+            if ($latest) {
+              $candidate = Join-Path $latest.FullName "MpCmdRun.exe"
+              if (Test-Path $candidate) { $defender = $candidate }
+            }
           }
-          & $defender -Scan -ScanType 3 -File "target\release\ram-app.exe"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Windows Defender reported a non-zero exit code: $LASTEXITCODE"
+          if (-not $defender) {
+            $defender = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
+          }
+          if (-not (Test-Path $defender)) {
+            throw "Windows Defender MpCmdRun.exe not found"
+          }
+
+          $exePath = (Resolve-Path "target\release\ram-app.exe").Path
+          Write-Host "Using $defender"
+          Write-Host "Scanning $exePath..."
+          & $defender -Scan -ScanType 3 -File $exePath -DisableRemediation
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) {
+            Write-Host "=== MpCmdRun diagnostics (exit $exitCode) ==="
+            try {
+              Get-MpComputerStatus | Select-Object AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | Format-List
+            } catch {
+              Write-Host "Get-MpComputerStatus unavailable: $_"
+            }
+            $logPath = Join-Path $env:TEMP "MpCmdRun.log"
+            if (Test-Path $logPath) {
+              Get-Content -Path $logPath -Tail 40
+            }
+            throw "Windows Defender reported a non-zero exit code: $exitCode"
           }

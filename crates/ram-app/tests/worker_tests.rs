@@ -256,13 +256,15 @@ impl Drop for MockGuard {
     }
 }
 
+type TileCall = ((i32, i32), ram_core::TileLayout, i32);
+
 #[derive(Clone)]
 struct MockPlatform {
     launched_uris: Arc<std::sync::Mutex<Vec<String>>>,
     mutex_already_held: Arc<std::sync::atomic::AtomicBool>,
     guard_released: Arc<std::sync::atomic::AtomicBool>,
     window_count: Arc<std::sync::atomic::AtomicUsize>,
-    last_tile: Arc<std::sync::Mutex<Option<((i32, i32), ram_core::TileLayout, i32)>>>,
+    last_tile: Arc<std::sync::Mutex<Option<TileCall>>>,
 }
 
 impl MockPlatform {
@@ -301,7 +303,9 @@ impl ram_app::worker::PlatformBackend for MockPlatform {
         }))
     }
 
-    fn enumerate_roblox_windows(&self) -> Result<Vec<ram_win32::WindowInfo>, ram_win32::PlatformError> {
+    fn enumerate_roblox_windows(
+        &self,
+    ) -> Result<Vec<ram_win32::WindowInfo>, ram_win32::PlatformError> {
         let count = self.window_count.load(Ordering::SeqCst);
         Ok((0..count)
             .map(|i| ram_win32::WindowInfo {
@@ -449,7 +453,9 @@ async fn worker_launches_with_csrf_ticket_and_redacts_secrets() {
 
     let uris = launched.lock().unwrap();
     assert_eq!(uris.len(), 1);
-    assert!(uris[0].starts_with("roblox-player:1+launchmode:play+gameinfo:SUPER_SECRET_TICKET_XYZ"));
+    assert!(
+        uris[0].starts_with("roblox-player:1+launchmode:play+gameinfo:SUPER_SECRET_TICKET_XYZ")
+    );
     assert!(uris[0].contains("RequestPrivateGame"));
 
     drop(worker);
@@ -608,13 +614,8 @@ fn worker_multi_instance_tiling_and_graceful_shutdown() {
     let dir = temp_dir("shutdown");
     let vault_path = dir.join("vault.ramv1");
     let dpapi: Arc<dyn KeyProtector> = Arc::new(MockDpapi { key: 0x77 });
-    let worker = WorkerHandle::spawn_with_backend(
-        vault_path,
-        Some(dpapi),
-        None,
-        platform,
-        Arc::new(|| {}),
-    );
+    let worker =
+        WorkerHandle::spawn_with_backend(vault_path, Some(dpapi), None, platform, Arc::new(|| {}));
 
     worker.send(WorkerCommand::CreateVault {
         mode: ProtectorMode::Dpapi,
@@ -680,10 +681,7 @@ fn worker_multi_instance_tiling_and_graceful_shutdown() {
 
     // Graceful shutdown releases guard and emits ShutdownComplete.
     worker.send(WorkerCommand::Shutdown);
-    assert!(matches!(
-        recv_next(&worker),
-        WorkerEvent::ShutdownComplete
-    ));
+    assert!(matches!(recv_next(&worker), WorkerEvent::ShutdownComplete));
     assert!(guard_released.load(Ordering::SeqCst));
 
     drop(worker);

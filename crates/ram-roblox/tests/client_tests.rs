@@ -1,8 +1,8 @@
 //! Offline `wiremock` integration tests for `RobloxClient`.
 //! Zero real cookies or live Roblox endpoints are ever used here.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use ram_core::{PresenceState, SecretString};
@@ -99,7 +99,9 @@ async fn authenticated_user_malformed_payload_is_redacted() {
 
     Mock::given(method("GET"))
         .and(path("/v1/users/authenticated"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(format!("{{\"id\": \"{sentinel}\"")))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_string(format!("{{\"id\": \"{sentinel}\"")),
+        )
         .expect(1)
         .mount(&server)
         .await;
@@ -166,7 +168,12 @@ async fn fetch_auth_ticket_retries_once_with_csrf_and_redacts_ticket() {
     assert_eq!(reqs.len(), 2);
     assert!(reqs[0].headers.get("x-csrf-token").is_none());
     assert_eq!(
-        reqs[1].headers.get("x-csrf-token").unwrap().to_str().unwrap(),
+        reqs[1]
+            .headers
+            .get("x-csrf-token")
+            .unwrap()
+            .to_str()
+            .unwrap(),
         "test-csrf-token-1"
     );
 }
@@ -479,12 +486,7 @@ async fn rate_limit_429_exhausts_backoff_and_caps_retry_after() {
         .await
         .expect_err("expected RateLimited");
 
-    assert_eq!(
-        err,
-        RobloxError::RateLimited {
-            retry_after_ms: 20
-        }
-    );
+    assert_eq!(err, RobloxError::RateLimited { retry_after_ms: 20 });
 }
 
 #[tokio::test]

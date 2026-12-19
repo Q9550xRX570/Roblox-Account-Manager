@@ -100,7 +100,11 @@ impl KeyProtector for MockDpapiProtector {
             .map_err(|_| KeyProtectorError::Failed("mock wrap failed".to_owned()))
     }
 
-    fn unwrap_dek(&self, wrapped: &[u8], aad: &[u8]) -> Result<Zeroizing<[u8; 32]>, KeyProtectorError> {
+    fn unwrap_dek(
+        &self,
+        wrapped: &[u8],
+        aad: &[u8],
+    ) -> Result<Zeroizing<[u8; 32]>, KeyProtectorError> {
         let cipher = XChaCha20Poly1305::new((&self.key).into());
         let nonce = XNonce::from([0x42u8; NONCE_LEN]);
         let plain = Zeroizing::new(
@@ -136,11 +140,13 @@ fn password_vault_roundtrip_and_no_plaintext_leak() {
     let raw = std::fs::read(&path).expect("read vault file");
     assert_eq!(&raw[0..5], MAGIC);
     assert!(
-        !raw.windows(TEST_COOKIE.len()).any(|w| w == TEST_COOKIE.as_bytes()),
+        !raw.windows(TEST_COOKIE.len())
+            .any(|w| w == TEST_COOKIE.as_bytes()),
         "cookie plaintext leaked into vault file"
     );
     assert!(
-        !raw.windows(b"builder_test".len()).any(|w| w == b"builder_test"),
+        !raw.windows(b"builder_test".len())
+            .any(|w| w == b"builder_test"),
         "username plaintext leaked into vault file"
     );
 
@@ -201,7 +207,10 @@ fn tampered_header_aad_nonce_and_ciphertext_all_fail() {
     // Flip magic byte.
     let mut b = valid_bytes.clone();
     b[0] ^= 0x01;
-    assert!(matches!(VaultEnvelope::from_bytes(&b), Err(CryptoError::InvalidMagic)));
+    assert!(matches!(
+        VaultEnvelope::from_bytes(&b),
+        Err(CryptoError::InvalidMagic)
+    ));
 
     // Flip version byte.
     let mut b = valid_bytes.clone();
@@ -429,37 +438,45 @@ fn portable_backup_export_import_roundtrip_and_independent_dek() {
 
 #[test]
 fn kdf_params_reject_dos_or_invalid_values() {
-    assert!(Argon2Params {
-        memory_kib: 0,
-        iterations: 1,
-        parallelism: 1,
-    }
-    .validate()
-    .is_err());
+    assert!(
+        Argon2Params {
+            memory_kib: 0,
+            iterations: 1,
+            parallelism: 1,
+        }
+        .validate()
+        .is_err()
+    );
 
-    assert!(Argon2Params {
-        memory_kib: 1_000_000,
-        iterations: 3,
-        parallelism: 1,
-    }
-    .validate()
-    .is_err());
+    assert!(
+        Argon2Params {
+            memory_kib: 1_000_000,
+            iterations: 3,
+            parallelism: 1,
+        }
+        .validate()
+        .is_err()
+    );
 
-    assert!(Argon2Params {
-        memory_kib: 8,
-        iterations: 1,
-        parallelism: 2, // requires >= 16 KiB
-    }
-    .validate()
-    .is_err());
+    assert!(
+        Argon2Params {
+            memory_kib: 8,
+            iterations: 1,
+            parallelism: 2, // requires >= 16 KiB
+        }
+        .validate()
+        .is_err()
+    );
 
-    assert!(Argon2Params {
-        memory_kib: 65_536,
-        iterations: 0,
-        parallelism: 1,
-    }
-    .validate()
-    .is_err());
+    assert!(
+        Argon2Params {
+            memory_kib: 65_536,
+            iterations: 0,
+            parallelism: 1,
+        }
+        .validate()
+        .is_err()
+    );
 
     assert!(Argon2Params::recommended().validate().is_ok());
 }
