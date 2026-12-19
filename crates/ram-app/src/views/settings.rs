@@ -1,20 +1,21 @@
-//! Settings modal: theme switcher, crypto mode migration, encrypted backup export/import,
-//! opt-in multi-instance toggle, idle auto-lock minutes, row density, and data folder reveal.
+//! Full-page Settings tab: theme switcher, plain-language encryption settings,
+//! encrypted backups, auto-lock timer, refresh interval, and data folder access.
 
 use std::path::PathBuf;
 
-use egui::{Button, DragValue, RichText, ScrollArea, TextEdit, Ui, Window};
+use egui::{Button, DragValue, RichText, ScrollArea, TextEdit, Ui};
 use ram_core::{ProtectorMode, SecretString};
 use zeroize::Zeroize;
 
 use crate::platform::reveal_data_folder;
 use crate::state::{
-    ActiveModal, AppState, StatusNotice, VaultStage, protector_mode_label, validate_new_password,
+    AppState, RowDensity, StatusNotice, VaultStage, protector_mode_label, protector_mode_summary,
+    validate_new_password,
 };
 use crate::theme::{ALL_THEMES, ThemePalette, theme_label};
 use crate::worker::WorkerCommand;
 
-/// Actions returned from the settings modal.
+/// Actions returned from the settings view.
 #[derive(Debug, Default)]
 pub struct SettingsActions {
     pub commands: Vec<WorkerCommand>,
@@ -22,32 +23,32 @@ pub struct SettingsActions {
     pub copy_text: Option<String>,
 }
 
-/// Render the settings modal if currently open.
+/// Render the Settings tab inline inside the central panel.
 pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> SettingsActions {
     let mut actions = SettingsActions::default();
-    if !matches!(state.active_modal, ActiveModal::Settings) {
-        return actions;
-    }
 
-    let mut open = true;
-    let mut close_clicked = false;
     let current_mode = match state.stage {
         VaultStage::Unlocked { mode } | VaultStage::Locked { mode } => mode,
         VaultStage::FirstRun | VaultStage::Inspecting => ProtectorMode::Password,
     };
 
-    Window::new("Settings")
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .show(ui.ctx(), |ui| {
-            ui.set_width(500.0);
-            ScrollArea::vertical().max_height(560.0).show(ui, |ui| {
-                // Appearance
+    ui.heading(
+        RichText::new("Settings")
+            .strong()
+            .size(18.0)
+            .color(palette.text_primary),
+    );
+    ui.add_space(8.0);
+
+    ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            // Appearance
+            palette.card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 section_heading(ui, "Appearance", palette);
-                ui.horizontal(|ui| {
-                    ui.label("Theme:");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Theme:").color(palette.text_secondary));
                     for theme in ALL_THEMES {
                         if ui
                             .selectable_label(state.current_theme() == theme, theme_label(theme))
@@ -58,38 +59,41 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Settin
                         }
                     }
                 });
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.label("Table density:");
+                    ui.label(RichText::new("Row spacing:").color(palette.text_secondary));
                     if ui
-                        .selectable_label(
-                            state.density == crate::state::RowDensity::Compact,
-                            "Compact (28px)",
-                        )
+                        .selectable_label(state.density == RowDensity::Compact, "Compact")
                         .clicked()
                     {
-                        state.density = crate::state::RowDensity::Compact;
+                        state.density = RowDensity::Compact;
                     }
                     if ui
-                        .selectable_label(
-                            state.density == crate::state::RowDensity::Comfortable,
-                            "Comfortable (34px)",
-                        )
+                        .selectable_label(state.density == RowDensity::Comfortable, "Comfortable")
                         .clicked()
                     {
-                        state.density = crate::state::RowDensity::Comfortable;
+                        state.density = RowDensity::Comfortable;
                     }
                 });
+            });
 
-                ui.add_space(6.0);
-                ui.separator();
+            ui.add_space(8.0);
 
-                // Security & Behavior
-                section_heading(ui, "Security & Behavior", palette);
+            // Auto-Lock & Refresh
+            palette.card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_heading(ui, "Behavior", palette);
                 if let Some(payload) = &mut state.payload {
                     ui.horizontal(|ui| {
-                        ui.label("Idle auto-lock (minutes, 0 = disabled):");
+                        ui.label(
+                            RichText::new("Auto-lock after idle (minutes, 0 = off):")
+                                .color(palette.text_secondary),
+                        );
                         if ui
-                            .add(DragValue::new(&mut payload.settings.auto_lock_minutes).range(0..=1440))
+                            .add(
+                                DragValue::new(&mut payload.settings.auto_lock_minutes)
+                                    .range(0..=1440),
+                            )
                             .changed()
                         {
                             state.dirty = true;
@@ -97,7 +101,10 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Settin
                         }
                     });
                     ui.horizontal(|ui| {
-                        ui.label("Presence auto-refresh (seconds, 0 = manual only):");
+                        ui.label(
+                            RichText::new("Refresh online status every (seconds, 0 = manual):")
+                                .color(palette.text_secondary),
+                        );
                         if ui
                             .add(
                                 DragValue::new(&mut payload.settings.presence_poll_seconds)
@@ -113,107 +120,59 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Settin
                             );
                         }
                     });
-                    let mut multi_changed_to: Option<bool> = None;
-                    ui.horizontal(|ui| {
-                        if ui
-                            .checkbox(
-                                &mut payload.settings.multi_instance_enabled,
-                                "Enable opt-in Multi-Instance mode (benign ROBLOX_singletonMutex hold)",
-                            )
-                            .changed()
-                        {
-                            state.dirty = true;
-                            actions.save_requested = true;
-                            multi_changed_to = Some(payload.settings.multi_instance_enabled);
-                        }
-                        let badge_color = match state.multi_instance_status {
-                            crate::state::MultiInstanceStatus::Active => palette.status_online,
-                            crate::state::MultiInstanceStatus::AlreadyRunning => {
-                                palette.status_warning
-                            }
-                            crate::state::MultiInstanceStatus::Unavailable(_) => {
-                                palette.status_error
-                            }
-                            crate::state::MultiInstanceStatus::Acquiring => palette.accent,
-                            crate::state::MultiInstanceStatus::Disabled => palette.text_muted,
-                        };
-                        palette.pill_frame(badge_color).show(ui, |ui| {
-                            ui.label(
-                                RichText::new(state.multi_instance_status.label())
-                                    .color(badge_color)
-                                    .small(),
-                            );
-                        });
-                    });
-                    if let Some(enabled) = multi_changed_to {
-                        state.multi_instance_status = if enabled {
-                            crate::state::MultiInstanceStatus::Acquiring
-                        } else {
-                            crate::state::MultiInstanceStatus::Disabled
-                        };
-                        actions
-                            .commands
-                            .push(WorkerCommand::SetMultiInstance { enabled });
-                    }
-                    if let crate::state::MultiInstanceStatus::Unavailable(ref reason) =
-                        state.multi_instance_status
-                    {
-                        ui.label(
-                            RichText::new(format!("Multi-instance unavailable: {reason}"))
-                                .color(palette.status_error)
-                                .small(),
-                        );
-                    }
-                    ui.label(
-                        RichText::new(
-                            "Multi-instance holds a user-mode named mutex before Roblox launches. Zero process injection or memory access.",
-                        )
-                        .color(palette.text_muted)
-                        .small(),
-                    );
                 }
+            });
 
-                ui.add_space(6.0);
-                ui.separator();
+            ui.add_space(8.0);
 
-                // Vault Key Protection Migration
-                section_heading(ui, "Vault Protection Mode", palette);
+            // Plain-language Account Lock / Encryption
+            palette.card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_heading(ui, "How Your Accounts Are Locked", palette);
                 ui.horizontal(|ui| {
-                    ui.label("Current mode:");
-                    palette.pill_frame(palette.accent).show(ui, |ui| {
+                    ui.label(RichText::new("Current lock:").color(palette.text_secondary));
+                    let badge_color = match current_mode {
+                        ProtectorMode::Dpapi => palette.status_online,
+                        ProtectorMode::Password => palette.accent,
+                    };
+                    palette.pill_frame(badge_color).show(ui, |ui| {
                         ui.label(
                             RichText::new(protector_mode_label(current_mode))
-                                .color(palette.accent)
+                                .color(badge_color)
                                 .small(),
                         );
                     });
                 });
                 ui.add_space(4.0);
-
                 ui.label(
-                    RichText::new(match current_mode {
-                        ProtectorMode::Dpapi => "Migrate DPAPI -> Master Password (re-wraps DEK without re-encrypting payload):",
-                        ProtectorMode::Password => "Rotate Master Password (re-wraps DEK with a fresh salt):",
-                    })
-                    .color(palette.text_secondary)
-                    .small(),
+                    RichText::new(protector_mode_summary(current_mode))
+                        .color(palette.text_secondary)
+                        .small(),
                 );
+                ui.add_space(8.0);
+
+                let pw_heading = match current_mode {
+                    ProtectorMode::Dpapi => "Switch to a Custom Password:",
+                    ProtectorMode::Password => "Change your password:",
+                };
+                ui.label(RichText::new(pw_heading).color(palette.text_primary).small());
                 ui.add_sized(
-                    [ui.available_width(), 24.0],
+                    [ui.available_width().min(360.0), 26.0],
                     TextEdit::singleline(&mut state.settings_form.new_password)
                         .password(true)
-                        .hint_text("New master password (min. 8 characters)"),
+                        .hint_text("New password (at least 8 characters)"),
                 );
                 ui.add_sized(
-                    [ui.available_width(), 24.0],
+                    [ui.available_width().min(360.0), 26.0],
                     TextEdit::singleline(&mut state.settings_form.confirm_new_password)
                         .password(true)
-                        .hint_text("Confirm new master password"),
+                        .hint_text("Repeat new password"),
                 );
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     let migrate_label = match current_mode {
-                        ProtectorMode::Dpapi => "Switch to Master Password",
-                        ProtectorMode::Password => "Update Master Password",
+                        ProtectorMode::Dpapi => "Use Custom Password",
+                        ProtectorMode::Password => "Update Password",
                     };
                     if ui
                         .add_enabled(!state.settings_form.busy, Button::new(migrate_label))
@@ -241,7 +200,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Settin
                     }
 
                     if current_mode == ProtectorMode::Password {
-                        let dpapi_btn = Button::new("Switch to Windows DPAPI");
+                        let dpapi_btn = Button::new("Switch to Windows Account Lock");
                         if ui
                             .add_enabled(
                                 !state.settings_form.busy && state.dpapi_available,
@@ -256,45 +215,50 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Settin
                         }
                     }
                 });
-                if current_mode == ProtectorMode::Password && !state.dpapi_available {
-                    ui.label(
-                        RichText::new(
-                            "Switching to Windows DPAPI is disabled because DPAPI is unavailable on this OS/build.",
-                        )
-                        .color(palette.text_muted)
-                        .small(),
-                    );
-                }
 
                 ui.add_space(6.0);
-                ui.separator();
-
-                // Encrypted Backup Export
-                section_heading(ui, "Encrypted Backup Export", palette);
                 ui.label(
-                    RichText::new("Exports a portable RAMV1 backup encrypted with Argon2id and a fresh DEK.")
-                        .color(palette.text_muted)
-                        .small(),
+                    RichText::new(
+                        "Under the hood, saved accounts are always encrypted with XChaCha20-Poly1305. Switching modes keeps all your accounts intact.",
+                    )
+                    .color(palette.text_muted)
+                    .small(),
                 );
+            });
+
+            ui.add_space(8.0);
+
+            // Backups
+            palette.card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_heading(ui, "Backups", palette);
+                ui.label(
+                    RichText::new(
+                        "Export a password-protected backup file you can move to another PC.",
+                    )
+                    .color(palette.text_secondary)
+                    .small(),
+                );
+                ui.add_space(4.0);
                 ui.add_sized(
-                    [ui.available_width(), 24.0],
+                    [ui.available_width().min(440.0), 26.0],
                     TextEdit::singleline(&mut state.settings_form.backup_export_path)
                         .hint_text("Output path for .ramv1 backup"),
                 );
                 ui.add_sized(
-                    [ui.available_width(), 24.0],
+                    [ui.available_width().min(360.0), 26.0],
                     TextEdit::singleline(&mut state.settings_form.backup_export_password)
                         .password(true)
-                        .hint_text("Backup passphrase (min. 8 characters)"),
+                        .hint_text("Backup password (at least 8 characters)"),
                 );
                 ui.add_sized(
-                    [ui.available_width(), 24.0],
+                    [ui.available_width().min(360.0), 26.0],
                     TextEdit::singleline(&mut state.settings_form.backup_export_confirm)
                         .password(true)
-                        .hint_text("Confirm backup passphrase"),
+                        .hint_text("Repeat backup password"),
                 );
                 if ui
-                    .add_enabled(!state.settings_form.busy, Button::new("Export Encrypted Backup"))
+                    .add_enabled(!state.settings_form.busy, Button::new("Export Backup"))
                     .clicked()
                 {
                     let path = state.settings_form.backup_export_path.trim().to_owned();
@@ -321,28 +285,31 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Settin
                     }
                 }
 
-                ui.add_space(6.0);
+                ui.add_space(10.0);
                 ui.separator();
-
-                // Encrypted Backup Import
-                section_heading(ui, "Encrypted Backup Import", palette);
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new("Import a backup file:")
+                        .color(palette.text_primary)
+                        .small(),
+                );
                 ui.add_sized(
-                    [ui.available_width(), 24.0],
+                    [ui.available_width().min(440.0), 26.0],
                     TextEdit::singleline(&mut state.settings_form.backup_import_path)
                         .hint_text("Path to .ramv1 backup file"),
                 );
                 ui.add_sized(
-                    [ui.available_width(), 24.0],
+                    [ui.available_width().min(360.0), 26.0],
                     TextEdit::singleline(&mut state.settings_form.backup_import_password)
                         .password(true)
-                        .hint_text("Backup passphrase"),
+                        .hint_text("Backup password"),
                 );
                 ui.checkbox(
                     &mut state.settings_form.backup_import_replace,
-                    "Replace current vault contents (unchecked = merge by User ID)",
+                    "Replace current list (unchecked = merge accounts)",
                 );
                 if ui
-                    .add_enabled(!state.settings_form.busy, Button::new("Import Encrypted Backup"))
+                    .add_enabled(!state.settings_form.busy, Button::new("Import Backup"))
                     .clicked()
                 {
                     let path = state.settings_form.backup_import_path.trim().to_owned();
@@ -351,7 +318,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Settin
                             Some(StatusNotice::error("Backup import path is required."));
                     } else if state.settings_form.backup_import_password.is_empty() {
                         state.settings_form.feedback =
-                            Some(StatusNotice::error("Backup passphrase is required."));
+                            Some(StatusNotice::error("Backup password is required."));
                     } else {
                         let pw = SecretString::new(std::mem::take(
                             &mut state.settings_form.backup_import_password,
@@ -366,11 +333,13 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Settin
                         });
                     }
                 }
+            });
 
-                ui.add_space(6.0);
-                ui.separator();
+            ui.add_space(8.0);
 
-                // Data Folder
+            // Data Folder
+            palette.card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 section_heading(ui, "Data Folder", palette);
                 ui.label(
                     RichText::new(state.data_dir.display().to_string())
@@ -378,6 +347,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Settin
                         .color(palette.text_secondary)
                         .small(),
                 );
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     if ui.button("Open Data Folder").clicked() {
                         match reveal_data_folder(&state.data_dir) {
@@ -396,42 +366,39 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Settin
                             Some(StatusNotice::info("Copied data folder path."));
                     }
                 });
+            });
 
-                if let Some(feedback) = &state.settings_form.feedback {
-                    ui.add_space(6.0);
+            if let Some(feedback) = &state.settings_form.feedback {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(&feedback.message)
+                        .color(palette.notice_color(feedback.kind))
+                        .small(),
+                );
+            }
+
+            if state.settings_form.busy {
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.spinner();
                     ui.label(
-                        RichText::new(&feedback.message)
-                            .color(palette.notice_color(feedback.kind))
+                        RichText::new("Processing...")
+                            .color(palette.text_secondary)
                             .small(),
                     );
-                }
-
-                if state.settings_form.busy {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(RichText::new("Processing...").color(palette.text_secondary).small());
-                    });
-                }
-
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Close").clicked() {
-                        close_clicked = true;
-                    }
                 });
-            });
+            }
         });
-
-    if !open || close_clicked {
-        state.settings_form.clear_secrets();
-        state.settings_form.feedback = None;
-        state.active_modal = ActiveModal::None;
-    }
 
     actions
 }
 
 fn section_heading(ui: &mut Ui, title: &str, palette: &ThemePalette) {
-    ui.label(RichText::new(title).strong().color(palette.text_primary));
-    ui.add_space(2.0);
+    ui.label(
+        RichText::new(title)
+            .strong()
+            .size(14.0)
+            .color(palette.text_primary),
+    );
+    ui.add_space(4.0);
 }

@@ -268,11 +268,116 @@ pub const fn presence_label(presence: &PresenceState) -> &'static str {
     }
 }
 
-/// Human-readable label for a [`ProtectorMode`].
+/// Primary sidebar navigation tabs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NavTab {
+    #[default]
+    Accounts,
+    MultiRoblox,
+    Tiling,
+    Settings,
+    Console,
+}
+
+/// Bounded activity log entry rendered on the Console tab (always redacted).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivityLogEntry {
+    pub timestamp_unix: i64,
+    pub kind: NoticeKind,
+    pub message: String,
+}
+
+/// Maximum number of entries retained in the in-memory Console log.
+pub const MAX_ACTIVITY_LOG_ENTRIES: usize = 100;
+
+/// Maximum number of recent places remembered in the Actions panel.
+pub const MAX_RECENT_PLACES: usize = 10;
+
+/// Right-hand Actions panel quick-join form state.
+#[derive(Default)]
+pub struct QuickJoinForm {
+    pub place_id_input: String,
+    pub private_link_input: String,
+    pub error: Option<String>,
+    pub submitting: bool,
+}
+
+impl fmt::Debug for QuickJoinForm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("QuickJoinForm")
+            .field("place_id_input", &self.place_id_input)
+            .field(
+                "private_link_input",
+                &if self.private_link_input.is_empty() {
+                    ""
+                } else {
+                    "[REDACTED]"
+                },
+            )
+            .field("error", &self.error)
+            .field("submitting", &self.submitting)
+            .finish()
+    }
+}
+
+impl QuickJoinForm {
+    /// Zeroize and clear the masked private server link buffer.
+    pub fn clear_sensitive(&mut self) {
+        self.private_link_input.zeroize();
+        self.private_link_input.clear();
+    }
+
+    /// Build a validated [`LaunchTarget`] from either the private link field or Place ID field.
+    pub fn build_target(&self) -> Result<(LaunchTarget, Option<u64>), String> {
+        let link = self.private_link_input.trim();
+        if !link.is_empty() {
+            let parsed = parse_private_server_link(link)
+                .map_err(|_| "Enter a valid official roblox.com private server link.".to_owned())?;
+            let place_id = match &parsed {
+                LaunchTarget::PrivateServerLink { place_id, .. } => Some(*place_id),
+                LaunchTarget::PlaceId { place_id } | LaunchTarget::PlaceJob { place_id, .. } => {
+                    Some(*place_id)
+                }
+            };
+            return Ok((parsed, place_id));
+        }
+
+        let place_raw = self.place_id_input.trim();
+        let place_id = place_raw
+            .parse::<u64>()
+            .map_err(|_| "Enter a valid numeric Place ID.".to_owned())?;
+        if place_id == 0 {
+            return Err("Place ID must be greater than zero.".to_owned());
+        }
+        Ok((LaunchTarget::PlaceId { place_id }, Some(place_id)))
+    }
+}
+
+/// Human-readable, plain-English label for a [`ProtectorMode`].
 pub const fn protector_mode_label(mode: ProtectorMode) -> &'static str {
     match mode {
-        ProtectorMode::Dpapi => "Windows DPAPI",
-        ProtectorMode::Password => "Master Password",
+        ProtectorMode::Dpapi => "Windows Account Lock",
+        ProtectorMode::Password => "Custom Password",
+    }
+}
+
+/// Compact header badge matching the account list status indicator.
+pub const fn protector_badge_label(mode: ProtectorMode) -> &'static str {
+    match mode {
+        ProtectorMode::Dpapi => "[WINDOWS ENCRYPTED]",
+        ProtectorMode::Password => "[PASSWORD ENCRYPTED]",
+    }
+}
+
+/// Plain-language explanation of how a [`ProtectorMode`] protects saved accounts.
+pub const fn protector_mode_summary(mode: ProtectorMode) -> &'static str {
+    match mode {
+        ProtectorMode::Dpapi => {
+            "Tied to your Windows sign-in. Opens automatically on this PC — no password to remember."
+        }
+        ProtectorMode::Password => {
+            "Locked with a password you choose. You type it every time you open the app (works anywhere if you copy the vault file)."
+        }
     }
 }
 
@@ -1102,6 +1207,11 @@ pub struct AppState {
     pub dirty: bool,
     pub saving: bool,
     pub active_theme: ThemeId,
+    pub active_tab: NavTab,
+    pub quick_join: QuickJoinForm,
+    pub activity_log: VecDeque<ActivityLogEntry>,
+    pub focus_search_requested: bool,
+    pub show_crypto_details: bool,
 }
 
 impl AppState {
@@ -1136,6 +1246,11 @@ impl AppState {
             dirty: false,
             saving: false,
             active_theme: ThemeId::default(),
+            active_tab: NavTab::default(),
+            quick_join: QuickJoinForm::default(),
+            activity_log: VecDeque::new(),
+            focus_search_requested: false,
+            show_crypto_details: false,
         }
     }
 
@@ -1206,6 +1321,9 @@ impl AppState {
         self.import_form.reset_and_clear();
         self.import_form.outcomes.clear();
         self.launch_form.close_and_clear();
+        self.quick_join.clear_sensitive();
+        self.quick_join.submitting = false;
+        self.quick_join.error = None;
         self.settings_form.clear_secrets();
         self.settings_form.busy = false;
         self.settings_form.feedback = None;
@@ -1214,6 +1332,61 @@ impl AppState {
         self.active_modal = ActiveModal::None;
         self.dirty = false;
         self.saving = false;
+    }
+
+    /// Append a redacted entry to the bounded in-memory Console log.
+    pub fn log_activity(&mut self, kind: NoticeKind, message: impl Into<String>, now_unix: i64) {
+        let sanitized = crate::logging::redact_cookie_like(&message.into());
+        if sanitized.is_empty() {
+            return;
+        }
+        if self.activity_log.len() >= MAX_ACTIVITY_LOG_ENTRIES {
+            self.activity_log.pop_front();
+        }
+        self.activity_log.push_back(ActivityLogEntry {
+            timestamp_unix: now_unix,
+            kind,
+            message: sanitized,
+        });
+    }
+
+    /// Remember a recently launched place at the front of `settings.recent_places` (deduped).
+    pub fn record_recent_place(&mut self, place_id: u64, label: Option<String>) {
+        if place_id == 0 {
+            return;
+        }
+        let Some(payload) = &mut self.payload else {
+            return;
+        };
+        let existing_label = payload
+            .settings
+            .recent_places
+            .iter()
+            .find(|p| p.place_id == place_id)
+            .and_then(|p| p.label.clone());
+        payload
+            .settings
+            .recent_places
+            .retain(|p| p.place_id != place_id);
+        let chosen_label = label.filter(|s| !s.trim().is_empty()).or(existing_label);
+        payload.settings.recent_places.insert(
+            0,
+            ram_core::RecentPlace {
+                place_id,
+                label: chosen_label,
+            },
+        );
+        payload.settings.recent_places.truncate(MAX_RECENT_PLACES);
+        self.dirty = true;
+    }
+
+    /// Return the first selected account (in vault order) for single-account actions.
+    pub fn primary_selected_account(&self) -> Option<&AccountRecord> {
+        let payload = self.payload.as_ref()?;
+        payload
+            .accounts
+            .iter()
+            .find(|a| self.selected.contains(&a.id))
     }
 
     /// Check idle timeout and lock the vault automatically if expired.
@@ -1614,6 +1787,7 @@ impl AppState {
             self.dirty = true;
         }
         self.launch_form.submitting = false;
+        self.quick_join.submitting = false;
         self.launch_form.outcomes = outcomes;
         (ok_count, err_count)
     }

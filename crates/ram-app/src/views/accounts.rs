@@ -1,24 +1,27 @@
-//! Dense `egui_extras::TableBuilder` account view with search, group/tag chips,
-//! status badges, inline alias/notes editing, multi-select checkboxes, and context actions.
+//! Clean Account List view inspired by the 3-column desktop dashboard layout, plus dedicated
+//! sidebar tab views for Multi Roblox, Window Tiling, and the redacted Console log.
 //!
-//! Security invariant: `.ROBLOSECURITY` cookies and auth tickets are NEVER rendered in table
-//! cells, tooltips, or debug UI.
+//! Security invariant: `.ROBLOSECURITY` cookies and auth tickets are NEVER rendered in lists,
+//! logs, tooltips, or debug UI.
 
 use std::time::Instant;
 
-use egui::{Align, Button, DragValue, Layout, RichText, TextEdit, Ui, Window};
-use egui_extras::{Column, TableBuilder};
-use ram_core::AccountId;
-
-use crate::platform::now_unix_secs;
-use crate::state::{
-    ALL_TILE_LAYOUTS, ActiveModal, AppState, EditAccountForm, GroupFilter, LaunchAccountRef,
-    MonitorTarget, SortColumn, SortDirection, StatusNotice, presence_label, tile_layout_label,
+use egui::{
+    Align, Button, Color32, CornerRadius, DragValue, Frame, Layout, Margin, RichText, ScrollArea,
+    Stroke, TextEdit, Ui, Window,
 };
-use crate::theme::{TABLE_HEADER_HEIGHT, ThemePalette};
+use ram_core::{AccountId, PresenceState, ProtectorMode};
+
+use crate::platform::{now_unix_secs, open_roblox_login_browser};
+use crate::state::{
+    ALL_TILE_LAYOUTS, ActiveModal, AppState, EditAccountForm, GroupFilter, ImportMode,
+    MonitorTarget, MultiInstanceStatus, StatusNotice, VaultStage, presence_label,
+    protector_badge_label, protector_mode_summary, tile_layout_label,
+};
+use crate::theme::{ROUNDING_CARD, ROUNDING_CONTROL, ThemePalette};
 use crate::worker::WorkerCommand;
 
-/// Actions returned from the account view to be handled by the app shell.
+/// Actions returned from account-related views to be handled by the app shell.
 #[derive(Debug, Default)]
 pub struct AccountsActions {
     pub save_requested: bool,
@@ -26,20 +29,70 @@ pub struct AccountsActions {
     pub commands: Vec<WorkerCommand>,
 }
 
-/// Render the search/filter bar, optional tiling panel, dense account table, and account modals.
+/// Render the center Account List panel (header, search, group tabs, account rows, bottom bar).
 pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> AccountsActions {
     let mut actions = AccountsActions::default();
 
-    show_filter_toolbar(ui, state, palette, &mut actions);
-    if state.tiling.expanded {
-        ui.add_space(4.0);
-        show_tiling_panel(ui, state, palette, &mut actions);
-    }
-    ui.add_space(4.0);
-    show_group_and_tag_chips(ui, state, palette);
-    ui.add_space(6.0);
-    show_table(ui, state, palette, &mut actions);
+    // Header row: "Account List" + "[WINDOWS ENCRYPTED]" / "[PASSWORD ENCRYPTED]"
+    ui.horizontal(|ui| {
+        ui.heading(
+            RichText::new("Account List")
+                .strong()
+                .size(18.0)
+                .color(palette.text_primary),
+        );
 
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if let VaultStage::Unlocked { mode } = state.stage {
+                let badge_color = match mode {
+                    ProtectorMode::Dpapi => palette.status_online,
+                    ProtectorMode::Password => palette.accent,
+                };
+                let resp = ui.label(
+                    RichText::new(protector_badge_label(mode))
+                        .monospace()
+                        .strong()
+                        .size(11.5)
+                        .color(badge_color),
+                );
+                resp.on_hover_text(protector_mode_summary(mode));
+            }
+        });
+    });
+
+    ui.add_space(6.0);
+
+    // Full-width search bar (Ctrl+F focus)
+    let search_resp = ui.add_sized(
+        [ui.available_width(), 32.0],
+        TextEdit::singleline(&mut state.filter.search)
+            .margin(Margin::symmetric(10, 7))
+            .hint_text("Search accounts (Ctrl+F)"),
+    );
+    if state.focus_search_requested {
+        search_resp.request_focus();
+        state.focus_search_requested = false;
+    }
+
+    ui.add_space(6.0);
+
+    // Group filter tabs: [All] [Group...] [+]
+    show_group_tabs(ui, state, palette);
+
+    ui.add_space(6.0);
+
+    // Reserve space for the bottom "+ Add Account | v | Remove" bar
+    let footer_height = 42.0;
+    let list_height = (ui.available_height() - footer_height).max(160.0);
+
+    show_account_list_box(ui, state, palette, list_height, &mut actions);
+
+    ui.add_space(8.0);
+
+    // Bottom action bar: "+ Add Account" + dropdown arrow + "Remove"
+    show_bottom_bar(ui, state, palette);
+
+    // Modals attached to Accounts tab
     show_edit_modal(ui, state, palette, &mut actions);
     show_delete_confirm_modal(ui, state, palette, &mut actions);
     show_new_group_modal(ui, state, palette, &mut actions);
@@ -47,155 +100,524 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Accoun
     actions
 }
 
-fn show_filter_toolbar(
+fn show_group_tabs(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) {
+    let groups = state
+        .payload
+        .as_ref()
+        .map(|p| p.groups.clone())
+        .unwrap_or_default();
+
+    ui.horizontal_wrapped(|ui| {
+        let all_active = state.filter.group == GroupFilter::All;
+        let all_btn = Button::new(RichText::new("All").small().color(if all_active {
+            palette.text_primary
+        } else {
+            palette.text_secondary
+        }))
+        .fill(if all_active {
+            palette.bg_elevated
+        } else {
+            Color32::TRANSPARENT
+        })
+        .stroke(Stroke::new(
+            1.0,
+            if all_active {
+                palette.border_strong
+            } else {
+                palette.border_subtle
+            },
+        ))
+        .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+        if ui.add(all_btn).clicked() {
+            state.filter.group = GroupFilter::All;
+        }
+
+        for group in &groups {
+            let active = state.filter.group == GroupFilter::Group(group.id.clone());
+            let btn = Button::new(RichText::new(&group.name).small().color(if active {
+                palette.text_primary
+            } else {
+                palette.text_secondary
+            }))
+            .fill(if active {
+                palette.bg_elevated
+            } else {
+                Color32::TRANSPARENT
+            })
+            .stroke(Stroke::new(
+                1.0,
+                if active {
+                    palette.accent
+                } else {
+                    palette.border_subtle
+                },
+            ))
+            .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+            if ui.add(btn).clicked() {
+                state.filter.group = GroupFilter::Group(group.id.clone());
+            }
+        }
+
+        let add_btn = Button::new(RichText::new("+").small().color(palette.text_secondary))
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::new(1.0, palette.border_subtle))
+            .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+        if ui.add(add_btn).on_hover_text("Create group").clicked() {
+            state.active_modal = ActiveModal::NewGroup {
+                name: String::new(),
+                error: None,
+            };
+        }
+
+        if state.filter.has_active_filters()
+            && ui
+                .small_button(RichText::new("Clear").color(palette.text_muted))
+                .clicked()
+        {
+            state.filter.clear_filters();
+        }
+    });
+}
+
+fn show_account_list_box(
     ui: &mut Ui,
     state: &mut AppState,
     palette: &ThemePalette,
+    list_height: f32,
     actions: &mut AccountsActions,
 ) {
+    let visible_indices = state.visible_account_indices();
+    let total = state.payload.as_ref().map_or(0, |p| p.accounts.len());
     let now = Instant::now();
     let rate_limited = state.presence.is_rate_limited(now);
     let rate_rem = state.presence.remaining_rate_limit_secs(now);
 
-    ui.horizontal(|ui| {
-        ui.add_sized(
-            [240.0, 26.0],
-            TextEdit::singleline(&mut state.filter.search)
-                .hint_text("Search username, ID, alias, notes, tag..."),
-        );
+    let list_frame = Frame::new()
+        .fill(palette.bg_surface)
+        .stroke(Stroke::new(1.0, palette.border_subtle))
+        .corner_radius(CornerRadius::same(ROUNDING_CARD))
+        .inner_margin(Margin::same(6));
 
-        if state.filter.has_active_filters() && ui.button("Clear filters").clicked() {
-            state.filter.clear_filters();
+    list_frame.show(ui, |ui| {
+        ui.set_min_height(list_height);
+        ui.set_max_height(list_height);
+        ui.set_width(ui.available_width());
+
+        if visible_indices.is_empty() {
+            ui.centered_and_justified(|ui| {
+                let msg = if total == 0 {
+                    "No accounts yet.\nClick \"+ Add Account\" below to open Roblox login in your browser."
+                } else {
+                    "No accounts match your current search or group filter."
+                };
+                ui.label(RichText::new(msg).color(palette.text_muted).size(13.0));
+            });
+            return;
         }
 
-        ui.separator();
-
-        let total = state.payload.as_ref().map_or(0, |p| p.accounts.len());
-        let visible = state.visible_account_indices().len();
-        let selected = state.selected.len();
-
-        ui.label(
-            RichText::new(format!("{visible}/{total} shown"))
-                .color(palette.text_secondary)
-                .small(),
-        );
-        if selected > 0 {
+        if rate_limited {
             ui.label(
-                RichText::new(format!("• {selected} selected"))
-                    .color(palette.accent)
+                RichText::new(format!("Rate-limited by Roblox (HTTP 429). Retrying in ~{rate_rem}s."))
+                    .color(palette.status_warning)
                     .small(),
             );
-            let launch_btn = Button::new(
-                RichText::new(format!("Launch ({selected})"))
-                    .color(palette.on_accent())
-                    .small(),
-            )
-            .fill(palette.accent);
-            if ui.add(launch_btn).clicked() {
-                let refs = state.selected_launch_refs();
-                if !refs.is_empty() {
-                    state.launch_form.open_for(refs);
-                    state.active_modal = ActiveModal::Launch;
-                }
-            }
-            if ui
-                .button(RichText::new("Delete selected").color(palette.status_error))
-                .clicked()
-            {
-                let ids: Vec<AccountId> = state.selected.iter().cloned().collect();
-                state.active_modal = ActiveModal::ConfirmDelete(ids);
-            }
+            ui.add_space(4.0);
         }
 
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.button(state.density.label()).clicked() {
-                state.density = state.density.toggle();
-            }
-            if ui.button("+ Group").clicked() {
-                state.active_modal = ActiveModal::NewGroup {
-                    name: String::new(),
-                    error: None,
+        let mut pending_toggle: Option<(AccountId, bool)> = None;
+        let mut pending_edit: Option<EditAccountForm> = None;
+        let mut pending_delete: Option<AccountId> = None;
+
+        ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let Some(payload) = &state.payload else {
+                    return;
                 };
-            }
-            let tiling_label = match state.tiling.window_count {
-                Some(n) => format!("Tile ({n})"),
-                None => "Tile".to_owned(),
-            };
-            if ui
-                .selectable_label(state.tiling.expanded, tiling_label)
-                .clicked()
-            {
-                state.tiling.expanded = !state.tiling.expanded;
-                if state.tiling.expanded {
-                    actions.commands.push(WorkerCommand::RefreshRobloxWindows);
+
+                for idx in visible_indices {
+                    let acc = &payload.accounts[idx];
+                    let is_selected = state.selected.contains(&acc.id);
+                    let presence_color = palette.presence_color(&acc.presence);
+                    let row_height = state.density.row_height().max(38.0);
+
+                    let row_fill = if is_selected {
+                        palette.bg_elevated
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let row_stroke = if is_selected {
+                        Stroke::new(1.0, palette.accent.gamma_multiply(0.55))
+                    } else {
+                        Stroke::NONE
+                    };
+
+                    let row_frame = Frame::new()
+                        .fill(row_fill)
+                        .stroke(row_stroke)
+                        .corner_radius(CornerRadius::same(ROUNDING_CONTROL))
+                        .inner_margin(Margin::symmetric(8, 5));
+
+                    let resp = row_frame
+                        .show(ui, |ui| {
+                            ui.set_min_height(row_height - 10.0);
+                            ui.horizontal(|ui| {
+                                // Compact monogram avatar badge with live presence dot
+                                let initial = acc
+                                    .username
+                                    .chars()
+                                    .next()
+                                    .unwrap_or('?')
+                                    .to_ascii_uppercase()
+                                    .to_string();
+                                let (rect, _) = ui.allocate_exact_size(
+                                    egui::vec2(26.0, 26.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().circle_filled(
+                                    rect.center(),
+                                    13.0,
+                                    palette.bg_elevated,
+                                );
+                                ui.painter().circle_stroke(
+                                    rect.center(),
+                                    13.0,
+                                    Stroke::new(1.5, presence_color),
+                                );
+                                ui.painter().text(
+                                    rect.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    initial,
+                                    egui::FontId::proportional(12.0),
+                                    palette.text_primary,
+                                );
+
+                                ui.add_space(4.0);
+
+                                // Username + optional gold alias ("roblox_user_123 | Main")
+                                ui.label(
+                                    RichText::new(&acc.username)
+                                        .color(palette.text_primary)
+                                        .strong()
+                                        .size(13.5),
+                                );
+                                if let Some(alias) =
+                                    acc.alias.as_deref().filter(|s| !s.trim().is_empty())
+                                {
+                                    ui.label(
+                                        RichText::new("|").color(palette.text_muted).size(13.0),
+                                    );
+                                    ui.label(
+                                        RichText::new(alias)
+                                            .color(Color32::from_rgb(0xE8, 0xBE, 0x6E))
+                                            .size(13.0),
+                                    );
+                                }
+
+                                // Right side: concise presence indicator
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let status_text = match &acc.presence {
+                                        PresenceState::InGame {
+                                            last_location: Some(loc),
+                                            ..
+                                        } if !loc.is_empty() => loc.clone(),
+                                        other => presence_label(other).to_owned(),
+                                    };
+                                    ui.label(
+                                        RichText::new(status_text)
+                                            .color(presence_color)
+                                            .small(),
+                                    );
+                                });
+                            });
+                        })
+                        .response
+                        .interact(egui::Sense::click());
+
+                    if resp.clicked() {
+                        let multi = ui.input(|i| i.modifiers.ctrl || i.modifiers.command || i.modifiers.shift);
+                        pending_toggle = Some((acc.id.clone(), multi));
+                    }
+
+                    let id_for_menu = acc.id.clone();
+                    let user_id_str = acc.user_id.to_string();
+                    let edit_snapshot = EditAccountForm::from_account(acc);
+                    resp.context_menu(|ui| {
+                        if ui.button("Copy User ID").clicked() {
+                            actions.copy_text = Some(user_id_str.clone());
+                            ui.close();
+                        }
+                        if ui.button("Edit Note / Alias").clicked() {
+                            pending_edit = Some(edit_snapshot.clone());
+                            ui.close();
+                        }
+                        if ui
+                            .button(RichText::new("Remove").color(palette.status_error))
+                            .clicked()
+                        {
+                            pending_delete = Some(id_for_menu.clone());
+                            ui.close();
+                        }
+                    });
+
+                    ui.add_space(2.0);
                 }
-            }
+            });
 
-            let can_refresh = !state.presence.refreshing && !rate_limited && total > 0;
-            let refresh_label = if state.presence.refreshing {
-                "Refreshing..."
+        if let Some((clicked_id, multi)) = pending_toggle {
+            if multi {
+                if !state.selected.remove(&clicked_id) {
+                    state.selected.insert(clicked_id);
+                }
             } else {
-                "Refresh"
-            };
-            if ui
-                .add_enabled(can_refresh, Button::new(refresh_label))
-                .clicked()
-            {
-                let user_ids = state.all_user_ids();
-                state.presence.refreshing = true;
-                actions.commands.push(WorkerCommand::RefreshPresence {
-                    user_ids,
-                    include_headshots: true,
-                });
+                state.selected.clear();
+                state.selected.insert(clicked_id);
             }
-
-            if rate_limited {
-                palette.pill_frame(palette.status_warning).show(ui, |ui| {
-                    ui.label(
-                        RichText::new(format!("429: {rate_rem}s"))
-                            .color(palette.status_warning)
-                            .small(),
-                    );
-                });
-            }
-        });
+        }
+        if let Some(edit) = pending_edit {
+            state.active_modal = ActiveModal::EditAccount(edit);
+        }
+        if let Some(id) = pending_delete {
+            state.active_modal = ActiveModal::ConfirmDelete(vec![id]);
+        }
     });
 }
 
-fn show_tiling_panel(
+fn show_bottom_bar(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) {
+    let selected_count = state.selected.len();
+    let total_w = ui.available_width();
+    let remove_w = 112.0;
+    let menu_w = 30.0;
+    let spacing = 6.0;
+    let add_w = (total_w - remove_w - menu_w - spacing * 2.0).max(110.0);
+
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = spacing;
+
+        let add_btn = Button::new(
+            RichText::new("+ Add Account")
+                .color(palette.text_primary)
+                .size(13.0),
+        )
+        .fill(palette.bg_elevated)
+        .stroke(Stroke::new(1.0, palette.border_subtle))
+        .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+        if ui
+            .add_sized([add_w, 34.0], add_btn)
+            .on_hover_text(
+                "Opens Roblox login in your default browser and lets you add the account safely",
+            )
+            .clicked()
+        {
+            match open_roblox_login_browser() {
+                Ok(()) => {
+                    let msg = "Opened https://www.roblox.com/login in your default browser.";
+                    state.notice = Some(StatusNotice::info(msg));
+                    state.log_activity(crate::state::NoticeKind::Info, msg, now_unix_secs());
+                }
+                Err(err) => {
+                    state.notice = Some(StatusNotice::warning(err.clone()));
+                    state.log_activity(crate::state::NoticeKind::Warning, err, now_unix_secs());
+                }
+            }
+            state.import_form.mode = ImportMode::Single;
+            state.import_form.outcomes.clear();
+            state.active_modal = ActiveModal::Import;
+        }
+
+        let menu_resp = ui.add_sized(
+            [menu_w, 34.0],
+            Button::new(RichText::new("v").color(palette.text_secondary))
+                .fill(palette.bg_elevated)
+                .stroke(Stroke::new(1.0, palette.border_subtle))
+                .corner_radius(CornerRadius::same(ROUNDING_CONTROL)),
+        );
+        egui::Popup::menu(&menu_resp).show(|ui| {
+            if ui.button("Open Browser Login").clicked() {
+                let _ = open_roblox_login_browser();
+                ui.close();
+            }
+            if ui.button("Paste Single Cookie").clicked() {
+                state.import_form.mode = ImportMode::Single;
+                state.import_form.outcomes.clear();
+                state.active_modal = ActiveModal::Import;
+                ui.close();
+            }
+            if ui.button("Bulk Import Cookies").clicked() {
+                state.import_form.mode = ImportMode::Bulk;
+                state.import_form.outcomes.clear();
+                state.active_modal = ActiveModal::Import;
+                ui.close();
+            }
+        });
+
+        let remove_label = if selected_count > 1 {
+            format!("Remove ({selected_count})")
+        } else {
+            "Remove".to_owned()
+        };
+        let remove_btn = Button::new(
+            RichText::new(remove_label)
+                .color(if selected_count > 0 {
+                    palette.text_primary
+                } else {
+                    palette.text_muted
+                })
+                .size(13.0),
+        )
+        .fill(palette.bg_surface)
+        .stroke(Stroke::new(1.0, palette.border_subtle))
+        .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+        if ui
+            .add_enabled_ui(selected_count > 0, |ui| {
+                ui.add_sized([remove_w, 34.0], remove_btn)
+            })
+            .inner
+            .clicked()
+        {
+            let ids: Vec<AccountId> = state.selected.iter().cloned().collect();
+            state.active_modal = ActiveModal::ConfirmDelete(ids);
+        }
+    });
+}
+
+/// Render the dedicated Multi Roblox sidebar tab.
+pub fn show_multi_roblox_tab(
     ui: &mut Ui,
     state: &mut AppState,
     palette: &ThemePalette,
-    actions: &mut AccountsActions,
-) {
+) -> AccountsActions {
+    let mut actions = AccountsActions::default();
+
+    ui.heading(
+        RichText::new("Multi Roblox")
+            .strong()
+            .size(18.0)
+            .color(palette.text_primary),
+    );
+    ui.add_space(8.0);
+
     palette.card_frame().show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
+        ui.set_width(ui.available_width());
+
+        let badge_color = match state.multi_instance_status {
+            MultiInstanceStatus::Active => palette.status_online,
+            MultiInstanceStatus::AlreadyRunning => palette.status_warning,
+            MultiInstanceStatus::Unavailable(_) => palette.status_error,
+            MultiInstanceStatus::Acquiring => palette.accent,
+            MultiInstanceStatus::Disabled => palette.text_muted,
+        };
+
+        ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Window Tiling")
+                RichText::new("Multi-Instance Mode")
                     .strong()
-                    .color(palette.text_primary)
+                    .color(palette.text_primary),
+            );
+            palette.pill_frame(badge_color).show(ui, |ui| {
+                ui.label(
+                    RichText::new(state.multi_instance_status.label())
+                        .color(badge_color)
+                        .small(),
+                );
+            });
+        });
+
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new(
+                "Allows opening multiple Roblox windows at the same time by holding the benign ROBLOX_singletonMutex before Roblox starts. Turn this on before launching your first Roblox window.",
+            )
+            .color(palette.text_secondary),
+        );
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(
+                "Safety note: Zero memory reading, zero process injection, and zero anti-cheat tampering.",
+            )
+            .color(palette.text_muted)
+            .small(),
+        );
+
+        ui.add_space(12.0);
+        if let Some(payload) = &mut state.payload {
+            let mut enabled = payload.settings.multi_instance_enabled;
+            if ui
+                .checkbox(&mut enabled, "Enable Multi-Instance Mode")
+                .changed()
+            {
+                payload.settings.multi_instance_enabled = enabled;
+                state.dirty = true;
+                actions.save_requested = true;
+                state.multi_instance_status = if enabled {
+                    MultiInstanceStatus::Acquiring
+                } else {
+                    MultiInstanceStatus::Disabled
+                };
+                actions
+                    .commands
+                    .push(WorkerCommand::SetMultiInstance { enabled });
+            }
+        }
+
+        if let MultiInstanceStatus::Unavailable(ref reason) = state.multi_instance_status {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(format!("Unavailable: {reason}"))
+                    .color(palette.status_error)
                     .small(),
             );
+        }
+        if matches!(state.multi_instance_status, MultiInstanceStatus::AlreadyRunning) {
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(
+                    "Close any already-running Roblox windows, then toggle this option off and back on.",
+                )
+                .color(palette.status_warning)
+                .small(),
+            );
+        }
+    });
 
-            let count_text = match (state.tiling.window_count, &state.tiling.window_error) {
-                (Some(n), _) => format!("{n} Roblox window(s)"),
-                (None, Some(err)) => format!("Unavailable: {err}"),
-                (None, None) => "Windows: unknown".to_owned(),
-            };
-            let count_color = if state.tiling.window_count.is_some() {
-                palette.text_secondary
-            } else {
-                palette.text_muted
-            };
-            ui.label(RichText::new(count_text).color(count_color).small());
+    actions
+}
 
-            if ui.small_button("Scan").clicked() {
+/// Render the dedicated Window Tiling sidebar tab.
+pub fn show_tiling_tab(
+    ui: &mut Ui,
+    state: &mut AppState,
+    palette: &ThemePalette,
+) -> AccountsActions {
+    let mut actions = AccountsActions::default();
+
+    ui.heading(
+        RichText::new("Window Tiling")
+            .strong()
+            .size(18.0)
+            .color(palette.text_primary),
+    );
+    ui.add_space(8.0);
+
+    palette.card_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+
+        let count_text = match (state.tiling.window_count, &state.tiling.window_error) {
+            (Some(n), _) => format!("Detected Roblox windows: {n}"),
+            (None, Some(err)) => format!("Window scan unavailable: {err}"),
+            (None, None) => "Click Scan to count open Roblox windows.".to_owned(),
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(count_text).color(palette.text_secondary));
+            if ui.button("Scan Windows").clicked() {
                 actions.commands.push(WorkerCommand::RefreshRobloxWindows);
             }
+        });
 
-            ui.separator();
-
-            ui.label(RichText::new("Layout:").color(palette.text_muted).small());
+        ui.add_space(10.0);
+        ui.label(RichText::new("Layout").strong().color(palette.text_primary));
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
             for layout in ALL_TILE_LAYOUTS {
                 if ui
                     .selectable_label(state.tiling.layout == layout, tile_layout_label(layout))
@@ -211,10 +633,11 @@ fn show_tiling_panel(
                     }
                 }
             }
+        });
 
-            ui.separator();
-
-            ui.label(RichText::new("Gap:").color(palette.text_muted).small());
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Gap between windows:").color(palette.text_secondary));
             if ui
                 .add(
                     DragValue::new(&mut state.tiling.gap_px)
@@ -229,13 +652,14 @@ fn show_tiling_panel(
                 state.dirty = true;
                 actions.save_requested = true;
             }
+        });
 
-            ui.separator();
-
-            ui.label(RichText::new("Monitor:").color(palette.text_muted).small());
-            egui::ComboBox::from_id_salt("tiling_monitor_target")
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Monitor:").color(palette.text_secondary));
+            egui::ComboBox::from_id_salt("tiling_tab_monitor")
                 .selected_text(state.tiling.monitor_target.label())
-                .width(120.0)
+                .width(150.0)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut state.tiling.monitor_target,
@@ -248,466 +672,125 @@ fn show_tiling_panel(
                         MonitorTarget::CustomPoint.label(),
                     );
                 });
+        });
 
-            if state.tiling.monitor_target == MonitorTarget::CustomPoint {
-                ui.label(RichText::new("x:").color(palette.text_muted).small());
+        if state.tiling.monitor_target == MonitorTarget::CustomPoint {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("X:").color(palette.text_muted).small());
                 ui.add_sized(
-                    [52.0, 22.0],
+                    [72.0, 24.0],
                     TextEdit::singleline(&mut state.tiling.custom_x_input),
                 );
-                ui.label(RichText::new("y:").color(palette.text_muted).small());
+                ui.label(RichText::new("Y:").color(palette.text_muted).small());
                 ui.add_sized(
-                    [52.0, 22.0],
+                    [72.0, 24.0],
                     TextEdit::singleline(&mut state.tiling.custom_y_input),
                 );
-            }
+            });
+        }
 
-            let apply_btn = Button::new(RichText::new("Apply Tile").color(palette.on_accent()))
-                .fill(palette.accent);
-            if ui.add_enabled(!state.tiling.busy, apply_btn).clicked() {
-                match state.tiling.resolve_monitor_point() {
-                    Ok(point) => {
-                        state.tiling.busy = true;
-                        state.tiling.last_status = None;
-                        actions.commands.push(WorkerCommand::TileRobloxWindows {
-                            monitor_point: point,
-                            layout: state.tiling.layout,
-                            gap_px: state.tiling.gap_px,
-                        });
-                    }
-                    Err(msg) => {
-                        state.tiling.last_status = Some(StatusNotice::error(msg));
-                    }
+        ui.add_space(12.0);
+        let apply_btn = Button::new(
+            RichText::new("Arrange Roblox Windows")
+                .strong()
+                .color(palette.on_accent()),
+        )
+        .fill(palette.accent);
+        if ui.add_enabled(!state.tiling.busy, apply_btn).clicked() {
+            match state.tiling.resolve_monitor_point() {
+                Ok(monitor_point) => {
+                    state.tiling.busy = true;
+                    state.tiling.last_status = None;
+                    actions.commands.push(WorkerCommand::TileRobloxWindows {
+                        monitor_point,
+                        layout: state.tiling.layout,
+                        gap_px: state.tiling.gap_px,
+                    });
+                }
+                Err(msg) => {
+                    state.tiling.last_status = Some(StatusNotice::error(msg));
                 }
             }
-
-            if let Some(status) = &state.tiling.last_status {
-                ui.label(
-                    RichText::new(&status.message)
-                        .color(palette.notice_color(status.kind))
-                        .small(),
-                );
-            }
-        });
-    });
-}
-
-fn show_group_and_tag_chips(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) {
-    let groups = state
-        .payload
-        .as_ref()
-        .map(|p| p.groups.clone())
-        .unwrap_or_default();
-    let tags = state.all_tags();
-
-    ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Groups:").color(palette.text_muted).small());
-        let all_selected = state.filter.group == GroupFilter::All;
-        if ui.selectable_label(all_selected, "All").clicked() {
-            state.filter.group = GroupFilter::All;
         }
-        let ungrouped_selected = state.filter.group == GroupFilter::Ungrouped;
-        if ui
-            .selectable_label(ungrouped_selected, "Ungrouped")
-            .clicked()
-        {
-            state.filter.group = GroupFilter::Ungrouped;
-        }
-        for group in &groups {
-            let is_sel = matches!(&state.filter.group, GroupFilter::Group(id) if id == &group.id);
-            if ui.selectable_label(is_sel, &group.name).clicked() {
-                state.filter.group = if is_sel {
-                    GroupFilter::All
-                } else {
-                    GroupFilter::Group(group.id.clone())
-                };
-            }
-        }
-    });
 
-    if !tags.is_empty() {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Tags:").color(palette.text_muted).small());
-            for tag in tags {
-                let is_sel = state.filter.tags.contains(&tag);
-                let label = format!("#{}", tag.as_str());
-                if ui.selectable_label(is_sel, label).clicked() {
-                    state.filter.toggle_tag(tag);
-                }
-            }
-        });
-    }
-}
-
-fn sort_header_text(
-    label: &str,
-    col: SortColumn,
-    active: SortColumn,
-    dir: SortDirection,
-) -> String {
-    if col == active {
-        match dir {
-            SortDirection::Asc => format!("{label} ▲"),
-            SortDirection::Desc => format!("{label} ▼"),
-        }
-    } else {
-        label.to_owned()
-    }
-}
-
-fn show_table(
-    ui: &mut Ui,
-    state: &mut AppState,
-    palette: &ThemePalette,
-    actions: &mut AccountsActions,
-) {
-    let visible_indices = state.visible_account_indices();
-    let total_accounts = state.payload.as_ref().map_or(0, |p| p.accounts.len());
-
-    if total_accounts == 0 {
-        palette.card_frame().show(ui, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.add_space(20.0);
-                ui.label(
-                    RichText::new("No accounts in vault yet")
-                        .strong()
-                        .color(palette.text_primary),
-                );
-                ui.label(
-                    RichText::new(
-                        "Click \"+ Import\" in the top bar to add and validate a cookie.",
-                    )
-                    .color(palette.text_secondary)
+        if let Some(status) = &state.tiling.last_status {
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(&status.message)
+                    .color(palette.notice_color(status.kind))
                     .small(),
-                );
-                ui.add_space(10.0);
-                let btn = Button::new(RichText::new("+ Import Account").color(palette.on_accent()))
-                    .fill(palette.accent);
-                if ui.add(btn).clicked() {
-                    state.import_form.outcomes.clear();
-                    state.active_modal = ActiveModal::Import;
-                }
-                ui.add_space(20.0);
-            });
-        });
-        return;
-    }
-
-    if visible_indices.is_empty() {
-        palette.card_frame().show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("No accounts match the active filters.")
-                        .color(palette.text_secondary),
-                );
-                if ui.button("Clear filters").clicked() {
-                    state.filter.clear_filters();
-                }
-            });
-        });
-        return;
-    }
-
-    let groups_snapshot = state
-        .payload
-        .as_ref()
-        .map(|p| p.groups.clone())
-        .unwrap_or_default();
-
-    let all_visible_selected = state.payload.as_ref().is_some_and(|p| {
-        !visible_indices.is_empty()
-            && visible_indices
-                .iter()
-                .all(|&idx| state.selected.contains(&p.accounts[idx].id))
+            );
+        }
     });
 
-    let mut pending_edit: Option<EditAccountForm> = None;
-    let mut pending_delete: Option<AccountId> = None;
-    let mut pending_launch: Option<LaunchAccountRef> = None;
-    let mut inline_dirty = false;
-    let was_dirty = state.dirty;
-    let mut toggle_all_clicked = false;
-    let row_height = state.density.row_height();
-    let active_sort = state.filter.sort_by;
-    let active_dir = state.filter.sort_dir;
+    actions
+}
 
-    let mut header_click: Option<SortColumn> = None;
-
-    TableBuilder::new(ui)
-        .striped(true)
-        .resizable(true)
-        .cell_layout(Layout::left_to_right(Align::Center))
-        .column(Column::exact(28.0))
-        .column(Column::initial(150.0).at_least(110.0).clip(true))
-        .column(Column::initial(105.0).at_least(85.0).clip(true))
-        .column(Column::initial(92.0).at_least(78.0))
-        .column(Column::initial(95.0).at_least(70.0).clip(true))
-        .column(Column::initial(130.0).at_least(80.0).clip(true))
-        .column(Column::initial(135.0).at_least(90.0))
-        .column(Column::remainder().at_least(140.0))
-        .column(Column::exact(78.0))
-        .header(TABLE_HEADER_HEIGHT, |mut header| {
-            header.col(|ui| {
-                let mut checked = all_visible_selected;
-                if ui.checkbox(&mut checked, "").changed() {
-                    toggle_all_clicked = true;
-                }
-            });
-            header.col(|ui| {
-                let text =
-                    sort_header_text("Account", SortColumn::Username, active_sort, active_dir);
-                if ui.button(RichText::new(text).strong().small()).clicked() {
-                    header_click = Some(SortColumn::Username);
-                }
-            });
-            header.col(|ui| {
-                let text = sort_header_text("User ID", SortColumn::UserId, active_sort, active_dir);
-                if ui.button(RichText::new(text).strong().small()).clicked() {
-                    header_click = Some(SortColumn::UserId);
-                }
-            });
-            header.col(|ui| {
-                let text = sort_header_text("Status", SortColumn::Status, active_sort, active_dir);
-                if ui.button(RichText::new(text).strong().small()).clicked() {
-                    header_click = Some(SortColumn::Status);
-                }
-            });
-            header.col(|ui| {
-                let text = sort_header_text("Group", SortColumn::Group, active_sort, active_dir);
-                if ui.button(RichText::new(text).strong().small()).clicked() {
-                    header_click = Some(SortColumn::Group);
-                }
-            });
-            header.col(|ui| {
-                ui.label(RichText::new("Tags").strong().small());
-            });
-            header.col(|ui| {
-                let text = sort_header_text("Alias", SortColumn::Alias, active_sort, active_dir);
-                if ui.button(RichText::new(text).strong().small()).clicked() {
-                    header_click = Some(SortColumn::Alias);
-                }
-            });
-            header.col(|ui| {
-                ui.label(RichText::new("Notes").strong().small());
-            });
-            header.col(|ui| {
-                ui.label(RichText::new("Act").strong().small());
-            });
-        })
-        .body(|body| {
-            let Some(payload) = state.payload.as_mut() else {
-                return;
-            };
-            body.rows(row_height, visible_indices.len(), |mut row| {
-                let acc_idx = visible_indices[row.index()];
-                let account = &mut payload.accounts[acc_idx];
-                let id_clone = account.id.clone();
-                let user_id = account.user_id;
-                let username_clone = account.username.clone();
-                let display_name = account.display_name.clone();
-                let group_label = account
-                    .group_id
-                    .as_deref()
-                    .and_then(|gid| groups_snapshot.iter().find(|g| g.id == gid))
-                    .map(|g| g.name.as_str());
-                let badge_color = palette.presence_color(&account.presence);
-                let badge_text = presence_label(&account.presence);
-
-                // Checkbox
-                row.col(|ui| {
-                    let mut checked = state.selected.contains(&id_clone);
-                    if ui.checkbox(&mut checked, "").changed() {
-                        if checked {
-                            state.selected.insert(id_clone.clone());
-                        } else {
-                            state.selected.remove(&id_clone);
-                        }
-                    }
-                });
-
-                // Account username (with context menu)
-                let (_, acct_resp) = row.col(|ui| {
-                    let primary = display_name
-                        .as_deref()
-                        .filter(|d| !d.is_empty() && *d != username_clone)
-                        .map_or_else(
-                            || format!("@{username_clone}"),
-                            |d| format!("{d} (@{username_clone})"),
-                        );
-                    ui.label(RichText::new(primary).color(palette.text_primary).small());
-                });
-                acct_resp.context_menu(|ui| {
-                    if ui.button("Launch...").clicked() {
-                        pending_launch = Some(LaunchAccountRef {
-                            account_id: id_clone.clone(),
-                            user_id,
-                            username: username_clone.clone(),
-                        });
-                        ui.close();
-                    }
-                    if ui.button("Copy UserId").clicked() {
-                        actions.copy_text = Some(user_id.to_string());
-                        ui.close();
-                    }
-                    if ui.button("Edit").clicked() {
-                        pending_edit = Some(EditAccountForm::from_account(account));
-                        ui.close();
-                    }
-                    ui.separator();
-                    if ui
-                        .button(RichText::new("Delete").color(palette.status_error))
-                        .clicked()
-                    {
-                        pending_delete = Some(id_clone.clone());
-                        ui.close();
-                    }
-                });
-
-                // User ID
-                row.col(|ui| {
-                    ui.label(
-                        RichText::new(user_id.to_string())
-                            .monospace()
-                            .color(palette.text_secondary)
-                            .small(),
-                    );
-                });
-
-                // Presence status pill badge
-                row.col(|ui| {
-                    palette.pill_frame(badge_color).show(ui, |ui| {
-                        ui.label(RichText::new(badge_text).color(badge_color).small());
-                    });
-                });
-
-                // Group
-                row.col(|ui| {
-                    if let Some(name) = group_label {
-                        ui.label(RichText::new(name).color(palette.text_secondary).small());
-                    } else {
-                        ui.label(RichText::new("—").color(palette.text_muted).small());
-                    }
-                });
-
-                // Tags
-                row.col(|ui| {
-                    if account.tags.is_empty() {
-                        ui.label(RichText::new("—").color(palette.text_muted).small());
-                    } else {
-                        let summary = account
-                            .tags
-                            .iter()
-                            .map(|t| format!("#{}", t.as_str()))
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                        ui.label(RichText::new(summary).color(palette.accent).small());
-                    }
-                });
-
-                // Inline alias editing
-                row.col(|ui| {
-                    let mut buf = account.alias.clone().unwrap_or_default();
-                    let resp = ui.add_sized(
-                        [ui.available_width(), (row_height - 6.0).max(20.0)],
-                        TextEdit::singleline(&mut buf)
-                            .id_salt(("alias", &id_clone))
-                            .hint_text("alias..."),
-                    );
-                    if resp.changed() {
-                        account.alias = if buf.is_empty() { None } else { Some(buf) };
-                        account.updated_at_unix = now_unix_secs();
-                        inline_dirty = true;
-                    }
-                    if resp.lost_focus() && (inline_dirty || was_dirty) {
-                        if let Some(a) = &mut account.alias {
-                            let trimmed = a.trim().to_owned();
-                            account.alias = if trimmed.is_empty() {
-                                None
-                            } else {
-                                Some(trimmed)
-                            };
-                        }
-                        actions.save_requested = true;
-                    }
-                });
-
-                // Inline notes editing
-                row.col(|ui| {
-                    let resp = ui.add_sized(
-                        [ui.available_width(), (row_height - 6.0).max(20.0)],
-                        TextEdit::singleline(&mut account.notes)
-                            .id_salt(("notes", &id_clone))
-                            .hint_text("notes..."),
-                    );
-                    if resp.changed() {
-                        account.updated_at_unix = now_unix_secs();
-                        inline_dirty = true;
-                    }
-                    if resp.lost_focus() && (inline_dirty || was_dirty) {
-                        actions.save_requested = true;
-                    }
-                });
-
-                // Compact row actions menu with one-click Launch
-                row.col(|ui| {
-                    let launch_btn =
-                        Button::new(RichText::new("▶").color(palette.accent).small()).frame(false);
-                    if ui.add(launch_btn).on_hover_text("Launch account").clicked() {
-                        pending_launch = Some(LaunchAccountRef {
-                            account_id: id_clone.clone(),
-                            user_id,
-                            username: username_clone.clone(),
-                        });
-                    }
-                    ui.menu_button("•••", |ui| {
-                        if ui.button("Launch...").clicked() {
-                            pending_launch = Some(LaunchAccountRef {
-                                account_id: id_clone.clone(),
-                                user_id,
-                                username: username_clone.clone(),
-                            });
-                            ui.close();
-                        }
-                        if ui.button("Copy UserId").clicked() {
-                            actions.copy_text = Some(user_id.to_string());
-                            ui.close();
-                        }
-                        if ui.button("Edit").clicked() {
-                            pending_edit = Some(EditAccountForm::from_account(account));
-                            ui.close();
-                        }
-                        ui.separator();
-                        if ui
-                            .button(RichText::new("Delete").color(palette.status_error))
-                            .clicked()
-                        {
-                            pending_delete = Some(id_clone.clone());
-                            ui.close();
-                        }
-                    });
-                });
-            });
+/// Render the read-only, redacted Console activity log tab.
+pub fn show_console_tab(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) {
+    ui.horizontal(|ui| {
+        ui.heading(
+            RichText::new("Console")
+                .strong()
+                .size(18.0)
+                .color(palette.text_primary),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.button("Clear Log").clicked() {
+                state.activity_log.clear();
+            }
         });
+    });
+    ui.label(
+        RichText::new("Activity log — cookies, passwords, and auth tickets are never logged.")
+            .color(palette.text_muted)
+            .small(),
+    );
+    ui.add_space(6.0);
 
-    if let Some(col) = header_click {
-        state.filter.click_column(col);
-    }
-    if toggle_all_clicked {
-        state.toggle_select_all_visible();
-    }
-    if inline_dirty {
-        state.dirty = true;
-    }
-    if let Some(launch_ref) = pending_launch {
-        state.launch_form.open_for(vec![launch_ref]);
-        state.active_modal = ActiveModal::Launch;
-    }
-    if let Some(edit) = pending_edit {
-        state.active_modal = ActiveModal::EditAccount(edit);
-    }
-    if let Some(id) = pending_delete {
-        state.active_modal = ActiveModal::ConfirmDelete(vec![id]);
-    }
+    let frame = Frame::new()
+        .fill(palette.bg_surface)
+        .stroke(Stroke::new(1.0, palette.border_subtle))
+        .corner_radius(CornerRadius::same(ROUNDING_CARD))
+        .inner_margin(Margin::same(10));
+
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.set_min_height(ui.available_height().max(200.0));
+
+        if state.activity_log.is_empty() {
+            ui.label(
+                RichText::new("No events recorded yet.")
+                    .color(palette.text_muted)
+                    .monospace()
+                    .small(),
+            );
+            return;
+        }
+
+        ScrollArea::vertical()
+            .stick_to_bottom(true)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for entry in &state.activity_log {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(format!("[{}]", entry.timestamp_unix))
+                                .color(palette.text_muted)
+                                .monospace()
+                                .small(),
+                        );
+                        ui.label(
+                            RichText::new(&entry.message)
+                                .color(palette.notice_color(entry.kind))
+                                .monospace()
+                                .small(),
+                        );
+                    });
+                }
+            });
+    });
 }
 
 fn show_edit_modal(
@@ -729,7 +812,7 @@ fn show_edit_modal(
     let mut save_edit: Option<EditAccountForm> = None;
     let mut cancel = false;
 
-    Window::new("Edit Account")
+    Window::new("Edit Note / Alias")
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -744,17 +827,16 @@ fn show_edit_modal(
                     .strong()
                     .color(palette.text_primary),
             );
-            ui.label(
-                RichText::new("Cookie: [REDACTED — stored encrypted in vault]")
-                    .color(palette.text_muted)
-                    .small(),
-            );
             ui.add_space(6.0);
 
-            ui.label(RichText::new("Alias").color(palette.text_secondary).small());
+            ui.label(
+                RichText::new("Label / Alias")
+                    .color(palette.text_secondary)
+                    .small(),
+            );
             ui.add_sized(
-                [ui.available_width(), 24.0],
-                TextEdit::singleline(&mut form.alias).hint_text("Optional friendly name"),
+                [ui.available_width(), 26.0],
+                TextEdit::singleline(&mut form.alias).hint_text("e.g. Main, Alt, Trading"),
             );
 
             ui.add_space(4.0);
@@ -781,15 +863,15 @@ fn show_edit_modal(
                     .small(),
             );
             ui.add_sized(
-                [ui.available_width(), 24.0],
+                [ui.available_width(), 26.0],
                 TextEdit::singleline(&mut form.tags_input).hint_text("main, trade, alt"),
             );
 
             ui.add_space(4.0);
-            ui.label(RichText::new("Notes").color(palette.text_secondary).small());
+            ui.label(RichText::new("Note").color(palette.text_secondary).small());
             ui.add_sized(
-                [ui.available_width(), 64.0],
-                TextEdit::multiline(&mut form.notes).hint_text("Optional notes..."),
+                [ui.available_width(), 72.0],
+                TextEdit::multiline(&mut form.notes).hint_text("Optional note for this account..."),
             );
 
             ui.add_space(8.0);
@@ -809,6 +891,11 @@ fn show_edit_modal(
         if state.apply_account_edit(&edit, now_unix_secs()) {
             actions.save_requested = true;
             state.notice = Some(StatusNotice::success("Account updated."));
+            state.log_activity(
+                crate::state::NoticeKind::Success,
+                "Account updated.",
+                now_unix_secs(),
+            );
         }
         state.active_modal = ActiveModal::None;
     } else if !open || cancel {
@@ -831,7 +918,7 @@ fn show_delete_confirm_modal(
     let mut confirmed = false;
     let mut cancel = false;
 
-    Window::new("Confirm Delete")
+    Window::new("Remove Account")
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -839,18 +926,17 @@ fn show_delete_confirm_modal(
         .show(ui.ctx(), |ui| {
             ui.set_width(340.0);
             let msg = if ids.len() == 1 {
-                "Delete this account from the encrypted vault? Its stored cookie will be zeroized and removed."
-                    .to_owned()
+                "Remove this account from your encrypted list?".to_owned()
             } else {
                 format!(
-                    "Delete {} selected accounts from the encrypted vault? Their stored cookies will be zeroized and removed.",
+                    "Remove {} selected accounts from your encrypted list?",
                     ids.len()
                 )
             };
             ui.label(RichText::new(msg).color(palette.text_primary));
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                let btn = Button::new(RichText::new("Delete").color(egui::Color32::WHITE))
+                let btn = Button::new(RichText::new("Remove").color(Color32::WHITE))
                     .fill(palette.status_error);
                 if ui.add(btn).clicked() {
                     confirmed = true;
@@ -865,9 +951,9 @@ fn show_delete_confirm_modal(
         let removed = state.delete_accounts(&ids);
         if removed > 0 {
             actions.save_requested = true;
-            state.notice = Some(StatusNotice::info(format!(
-                "Removed {removed} account(s) from vault."
-            )));
+            let msg = format!("Removed {removed} account(s).");
+            state.notice = Some(StatusNotice::info(msg.clone()));
+            state.log_activity(crate::state::NoticeKind::Info, msg, now_unix_secs());
         }
         state.active_modal = ActiveModal::None;
     } else if !open || cancel {
@@ -888,7 +974,7 @@ fn show_new_group_modal(
     let mut cancel = false;
     let mut created_name: Option<String> = None;
 
-    Window::new("New Account Group")
+    Window::new("New Group")
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -904,8 +990,8 @@ fn show_new_group_modal(
                     .small(),
             );
             ui.add_sized(
-                [ui.available_width(), 24.0],
-                TextEdit::singleline(name).hint_text("e.g. Mains, Trading, Testing"),
+                [ui.available_width(), 26.0],
+                TextEdit::singleline(name).hint_text("e.g. Mains, Alt, Trading"),
             );
             if let Some(err) = error {
                 ui.label(
@@ -931,10 +1017,9 @@ fn show_new_group_modal(
         match state.create_group(&raw_name) {
             Ok(group) => {
                 actions.save_requested = true;
-                state.notice = Some(StatusNotice::success(format!(
-                    "Created group \"{}\".",
-                    group.name
-                )));
+                let msg = format!("Created group \"{}\".", group.name);
+                state.notice = Some(StatusNotice::success(msg.clone()));
+                state.log_activity(crate::state::NoticeKind::Success, msg, now_unix_secs());
                 state.active_modal = ActiveModal::None;
             }
             Err(msg) => {

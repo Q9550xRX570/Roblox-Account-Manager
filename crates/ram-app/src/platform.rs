@@ -134,3 +134,31 @@ pub fn reveal_data_folder(path: &Path) -> Result<(), String> {
         Err(err) => Err(format!("Could not open file manager: {err}")),
     }
 }
+
+/// Official Roblox web login URL opened in the user's default browser.
+pub const ROBLOX_LOGIN_URL: &str = "https://www.roblox.com/login";
+
+/// Open the official Roblox login page in the user's default system browser.
+///
+/// The app never extracts or scrapes cookies from external browsers.
+pub fn open_roblox_login_browser() -> Result<(), String> {
+    #[cfg(windows)]
+    let status = Command::new("explorer.exe").arg(ROBLOX_LOGIN_URL).spawn();
+
+    #[cfg(target_os = "macos")]
+    let status = Command::new("open").arg(ROBLOX_LOGIN_URL).spawn();
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let status = Command::new("xdg-open").arg(ROBLOX_LOGIN_URL).spawn();
+
+    match status {
+        Ok(_child) => Ok(()),
+        Err(err) => Err(format!("Could not open default browser: {err}")),
+    }
+}
+
+/// Launch the Roblox client home screen using the allowlisted `roblox://` URI scheme.
+pub fn launch_roblox_home() -> Result<(), String> {
+    let uri = ram_core::SecretString::new("roblox://".to_owned());
+    ram_win32::launch_roblox_uri(&uri).map_err(|err| format!("Could not launch Roblox Home: {err}"))
+}

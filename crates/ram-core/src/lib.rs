@@ -11,7 +11,7 @@ pub const CRATE_NAME: &str = "ram-core";
 pub use crypto::{KeyProtector, KeyProtectorError, ProtectorMode};
 pub use layout::{Rect, compute_tile_rects};
 pub use models::{
-    AccountGroup, AccountId, AccountRecord, AppSettings, LaunchTarget, PresenceState, Tag, ThemeId,
-    TileLayout, VAULT_SCHEMA_VERSION, VaultPayload,
+    AccountGroup, AccountId, AccountRecord, AppSettings, LaunchTarget, PresenceState, RecentPlace,
+    Tag, ThemeId, TileLayout, VAULT_SCHEMA_VERSION, VaultPayload,
 };
 pub use secret::SecretString;

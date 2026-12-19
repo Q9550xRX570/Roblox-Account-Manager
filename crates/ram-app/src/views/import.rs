@@ -1,17 +1,20 @@
-//! Single & bulk `.ROBLOSECURITY` cookie import modal.
+//! Browser-first Add Account modal with optional masked `.ROBLOSECURITY` import.
 //!
 //! Security invariants:
-//! - Cookie input fields are strictly masked (`TextEdit::password(true)`).
-//! - Input buffers are zeroized immediately on submit, cancel, or modal close.
-//! - Per-item results never echo raw cookie text — only item/line indices and usernames/errors.
+//! - Never reads, scrapes, or extracts cookies from external browsers.
+//! - Opens the official `https://www.roblox.com/login` page in the user's default browser.
+//! - Cookie input fields are strictly masked (`TextEdit::password(true)`) and zeroized on submit.
 
-use egui::{Button, RichText, ScrollArea, TextEdit, Ui, Window};
+use egui::{
+    Button, CornerRadius, Frame, Margin, RichText, ScrollArea, Stroke, TextEdit, Ui, Window,
+};
 
-use crate::state::{ActiveModal, AppState, ImportMode, parse_tags};
-use crate::theme::ThemePalette;
+use crate::platform::{now_unix_secs, open_roblox_login_browser};
+use crate::state::{ActiveModal, AppState, ImportMode, NoticeKind, StatusNotice, parse_tags};
+use crate::theme::{ROUNDING_CONTROL, ThemePalette};
 use crate::worker::WorkerCommand;
 
-/// Render the import modal if currently open.
+/// Render the Add Account modal if currently open.
 pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<WorkerCommand> {
     if !matches!(state.active_modal, ActiveModal::Import) {
         return Vec::new();
@@ -27,14 +30,59 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
     let mut close_clicked = false;
     let mut commands = Vec::new();
 
-    Window::new("Import Account Cookies")
+    Window::new("Add Account")
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ui.ctx(), |ui| {
-            ui.set_width(480.0);
+            ui.set_width(460.0);
 
+            // Step 1: Browser-first sign-in card
+            let browser_card = Frame::new()
+                .fill(palette.bg_elevated)
+                .stroke(Stroke::new(1.0, palette.border_subtle))
+                .corner_radius(CornerRadius::same(ROUNDING_CONTROL))
+                .inner_margin(Margin::same(10));
+            browser_card.show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new("Sign in with your browser")
+                        .strong()
+                        .color(palette.text_primary),
+                );
+                ui.add_space(3.0);
+                ui.label(
+                    RichText::new(
+                        "Roblox Account Manager never pulls cookies from your browser automatically. Sign in safely on the official Roblox website in your default browser:",
+                    )
+                    .color(palette.text_secondary)
+                    .small(),
+                );
+                ui.add_space(6.0);
+                if ui.button("Open Roblox Login in Browser").clicked() {
+                    match open_roblox_login_browser() {
+                        Ok(()) => {
+                            let msg = "Opened https://www.roblox.com/login in your default browser.";
+                            state.notice = Some(StatusNotice::info(msg));
+                            state.log_activity(NoticeKind::Info, msg, now_unix_secs());
+                        }
+                        Err(err) => {
+                            state.import_form.error = Some(err);
+                        }
+                    }
+                }
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(
+                        "Optional: To save the account here for one-click launching, copy its .ROBLOSECURITY cookie from browser DevTools (F12 → Application → Cookies → roblox.com) and paste it below.",
+                    )
+                    .color(palette.text_muted)
+                    .small(),
+                );
+            });
+
+            ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui
                     .selectable_label(state.import_form.mode == ImportMode::Single, "Single")
@@ -58,33 +106,33 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
             match state.import_form.mode {
                 ImportMode::Single => {
                     ui.label(
-                        RichText::new(".ROBLOSECURITY cookie (masked; cleared immediately on submit)")
+                        RichText::new(".ROBLOSECURITY (hidden and wiped from memory after adding)")
+                            .color(palette.text_secondary)
+                            .small(),
+                    );
+                    ui.add_sized(
+                        [ui.available_width(), 28.0],
+                        TextEdit::singleline(&mut state.import_form.single_cookie)
+                            .password(true)
+                            .hint_text("Paste .ROBLOSECURITY here"),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("Label / Alias (optional)")
                             .color(palette.text_secondary)
                             .small(),
                     );
                     ui.add_sized(
                         [ui.available_width(), 26.0],
-                        TextEdit::singleline(&mut state.import_form.single_cookie)
-                            .password(true)
-                            .hint_text("Paste .ROBLOSECURITY cookie"),
-                    );
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new("Optional alias")
-                            .color(palette.text_secondary)
-                            .small(),
-                    );
-                    ui.add_sized(
-                        [ui.available_width(), 24.0],
                         TextEdit::singleline(&mut state.import_form.single_alias)
-                            .hint_text("e.g. Main Account"),
+                            .hint_text("e.g. Main, Alt"),
                     );
                 }
                 ImportMode::Bulk => {
                     let count = state.import_form.bulk_candidate_count();
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new("One .ROBLOSECURITY cookie per line (masked)")
+                            RichText::new("One cookie per line (hidden)")
                                 .color(palette.text_secondary)
                                 .small(),
                         );
@@ -95,7 +143,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
                         );
                     });
                     ui.add_sized(
-                        [ui.available_width(), 120.0],
+                        [ui.available_width(), 110.0],
                         TextEdit::multiline(&mut state.import_form.bulk_cookies)
                             .password(true)
                             .hint_text("Paste one cookie per line (# comments ignored)"),
@@ -129,7 +177,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
 
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Tags (comma-separated)")
+                RichText::new("Tags (optional, comma-separated)")
                     .color(palette.text_secondary)
                     .small(),
             );
@@ -139,14 +187,6 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
                     .hint_text("e.g. main, verified"),
             );
 
-            ui.label(
-                RichText::new(
-                    "Cookies are validated against Roblox over TLS (rustls) and encrypted into your vault immediately. Raw cookies are never logged.",
-                )
-                .color(palette.text_muted)
-                .small(),
-            );
-
             if let Some(err) = &state.import_form.error {
                 ui.add_space(4.0);
                 ui.label(RichText::new(err).color(palette.status_error).small());
@@ -154,7 +194,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
 
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                let btn = Button::new(RichText::new("Validate & Import").color(palette.on_accent()))
+                let btn = Button::new(RichText::new("Add Account").color(palette.on_accent()))
                     .fill(palette.accent);
                 if ui
                     .add_enabled(!state.import_form.submitting, btn)
@@ -163,7 +203,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
                     let cookies = state.import_form.collect_cookies();
                     if cookies.is_empty() {
                         state.import_form.error =
-                            Some("Enter at least one non-empty cookie.".to_owned());
+                            Some("Paste a cookie above, or sign in directly in your browser.".to_owned());
                     } else {
                         let tags = parse_tags(&state.import_form.tags_input);
                         let group_id = state.import_form.group_id.clone();
@@ -171,7 +211,6 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
                             .then(|| state.import_form.single_alias.trim().to_owned())
                             .filter(|s| !s.is_empty());
 
-                        // Security: zeroize and clear raw cookie buffers immediately upon submit.
                         state.import_form.clear_secrets();
                         state.import_form.single_alias.clear();
                         state.import_form.error = None;
@@ -188,7 +227,11 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
                 }
                 if state.import_form.submitting {
                     ui.spinner();
-                    ui.label(RichText::new("Validating...").color(palette.text_secondary).small());
+                    ui.label(
+                        RichText::new("Checking account...")
+                            .color(palette.text_secondary)
+                            .small(),
+                    );
                 }
                 if ui.button("Close").clicked() {
                     close_clicked = true;
@@ -199,12 +242,12 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
                 ui.add_space(8.0);
                 ui.separator();
                 ui.label(
-                    RichText::new("Import Results")
+                    RichText::new("Results")
                         .strong()
                         .color(palette.text_primary)
                         .small(),
                 );
-                ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
+                ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
                     for outcome in &state.import_form.outcomes {
                         match &outcome.result {
                             Ok(summary) => {
@@ -215,7 +258,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
                                 };
                                 ui.label(
                                     RichText::new(format!(
-                                        "Item #{}: {verb} @{} (ID {})",
+                                        "#{}: {verb} @{} (ID {})",
                                         outcome.index, summary.username, summary.user_id
                                     ))
                                     .color(palette.status_online)
@@ -224,7 +267,7 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
                             }
                             Err(err) => {
                                 ui.label(
-                                    RichText::new(format!("Item #{}: {err}", outcome.index))
+                                    RichText::new(format!("#{}: {err}", outcome.index))
                                         .color(palette.status_error)
                                         .small(),
                                 );

@@ -63,6 +63,7 @@ fn account_record_debug_and_vault_debug_redact_cookie() {
             default_tile_layout: TileLayout::Horizontal,
             tile_gap_px: 8,
             presence_poll_seconds: 45,
+            recent_places: Vec::new(),
         },
     };
 

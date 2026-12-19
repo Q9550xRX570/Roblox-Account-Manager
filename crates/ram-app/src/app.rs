@@ -1,19 +1,25 @@
-//! `eframe::App` shell coordinating theme application, idle auto-lock, background worker events,
-//! and view routing.
+//! `eframe::App` shell implementing the 3-column desktop dashboard layout:
+//! Left Sidebar (navigation + Lock + Version) | Center Content | Right Actions Panel.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{Align, Button, CentralPanel, Context, Frame, Layout, Margin, Panel, RichText};
+use egui::{
+    Align, Button, CentralPanel, Color32, Context, CornerRadius, Frame, Key, Layout, Margin, Panel,
+    RichText, ScrollArea, Stroke, TextEdit,
+};
 use ram_core::{KeyProtector, ThemeId};
 use ram_roblox::RobloxClient;
 
-use crate::platform::{default_backup_dir, default_backup_filename, now_unix_secs};
-use crate::state::{
-    ActiveModal, AppState, MultiInstanceStatus, StatusNotice, VaultStage, protector_mode_label,
+use crate::platform::{
+    default_backup_dir, default_backup_filename, launch_roblox_home, now_unix_secs,
 };
-use crate::theme::{ThemePalette, WINDOW_MARGIN, apply_theme};
+use crate::state::{
+    ActiveModal, AppState, EditAccountForm, MultiInstanceStatus, NavTab, NoticeKind, StatusNotice,
+    VaultStage, protector_mode_label,
+};
+use crate::theme::{ROUNDING_CONTROL, ThemePalette, WINDOW_MARGIN, apply_theme};
 use crate::views;
 use crate::worker::{WorkerCommand, WorkerEvent, WorkerHandle};
 
@@ -63,6 +69,7 @@ impl RamApp {
     }
 
     fn drain_worker_events(&mut self, now: Instant) {
+        let unix_now = now_unix_secs();
         for event in self.worker.poll_events() {
             match event {
                 WorkerEvent::VaultInspected {
@@ -96,10 +103,9 @@ impl RamApp {
                         self.worker
                             .send(WorkerCommand::SetMultiInstance { enabled: true });
                     }
-                    self.state.notice = Some(StatusNotice::success(format!(
-                        "Vault unlocked ({}).",
-                        protector_mode_label(mode)
-                    )));
+                    let msg = format!("Vault unlocked ({}).", protector_mode_label(mode));
+                    self.state.notice = Some(StatusNotice::success(msg.clone()));
+                    self.state.log_activity(NoticeKind::Success, msg, unix_now);
                 }
                 WorkerEvent::VaultUnlockFailed { error } => {
                     self.state.unlock_form.submitting = false;
@@ -110,8 +116,9 @@ impl RamApp {
                     self.state.saving = false;
                     if let Some(err) = error {
                         self.state.dirty = true;
-                        self.state.notice =
-                            Some(StatusNotice::error(format!("Save failed: {err}")));
+                        let msg = format!("Save failed: {err}");
+                        self.state.notice = Some(StatusNotice::error(msg.clone()));
+                        self.state.log_activity(NoticeKind::Error, msg, unix_now);
                     }
                 }
                 WorkerEvent::ImportFinished {
@@ -127,39 +134,38 @@ impl RamApp {
                         group_id,
                         tags,
                         single_alias,
-                        now_unix_secs(),
+                        unix_now,
                     );
                     let ok_count = outcomes.iter().filter(|o| o.result.is_ok()).count();
                     let err_count = outcomes.len().saturating_sub(ok_count);
                     if ok_count > 0 {
                         self.request_save();
-                        self.state.notice = Some(StatusNotice::success(format!(
-                            "Imported {ok_count} account(s) ({err_count} rejected)."
-                        )));
+                        let msg = format!("Added {ok_count} account(s) ({err_count} rejected).");
+                        self.state.notice = Some(StatusNotice::success(msg.clone()));
+                        self.state.log_activity(NoticeKind::Success, msg, unix_now);
                     } else {
-                        self.state.notice = Some(StatusNotice::warning(format!(
-                            "No accounts imported ({err_count} rejected)."
-                        )));
+                        let msg = format!("No accounts added ({err_count} rejected).");
+                        self.state.notice = Some(StatusNotice::warning(msg.clone()));
+                        self.state.log_activity(NoticeKind::Warning, msg, unix_now);
                     }
                 }
                 WorkerEvent::LaunchFinished { outcomes } => {
-                    let (ok_count, err_count) =
-                        self.state.apply_launch_results(outcomes, now_unix_secs());
+                    let (ok_count, err_count) = self.state.apply_launch_results(outcomes, unix_now);
                     if ok_count > 0 {
                         self.request_save();
                     }
                     if ok_count > 0 && err_count == 0 {
-                        self.state.notice = Some(StatusNotice::success(format!(
-                            "Launched {ok_count} account(s)."
-                        )));
+                        let msg = format!("Launched {ok_count} account(s).");
+                        self.state.notice = Some(StatusNotice::success(msg.clone()));
+                        self.state.log_activity(NoticeKind::Success, msg, unix_now);
                     } else if ok_count > 0 {
-                        self.state.notice = Some(StatusNotice::warning(format!(
-                            "Launched {ok_count} account(s), {err_count} failed."
-                        )));
+                        let msg = format!("Launched {ok_count} account(s), {err_count} failed.");
+                        self.state.notice = Some(StatusNotice::warning(msg.clone()));
+                        self.state.log_activity(NoticeKind::Warning, msg, unix_now);
                     } else if err_count > 0 {
-                        self.state.notice = Some(StatusNotice::error(format!(
-                            "Launch failed for {err_count} account(s)."
-                        )));
+                        let msg = format!("Launch failed for {err_count} account(s).");
+                        self.state.notice = Some(StatusNotice::error(msg.clone()));
+                        self.state.log_activity(NoticeKind::Error, msg, unix_now);
                     }
                 }
                 WorkerEvent::PresenceRefreshed {
@@ -182,29 +188,43 @@ impl RamApp {
                     );
                     if is_rate_limited {
                         let secs = self.state.presence.remaining_rate_limit_secs(now);
-                        self.state.notice = Some(StatusNotice::warning(format!(
-                            "Roblox presence rate-limited (HTTP 429). Retrying in ~{secs}s."
-                        )));
+                        let msg = format!(
+                            "Roblox rate-limited refresh (HTTP 429). Retrying in ~{secs}s."
+                        );
+                        self.state.notice = Some(StatusNotice::warning(msg.clone()));
+                        self.state.log_activity(NoticeKind::Warning, msg, unix_now);
                     } else if let Some(err) = err_copy {
-                        self.state.notice =
-                            Some(StatusNotice::warning(format!("Presence refresh: {err}")));
+                        let msg = format!("Refresh: {err}");
+                        self.state.notice = Some(StatusNotice::warning(msg.clone()));
+                        self.state.log_activity(NoticeKind::Warning, msg, unix_now);
+                    } else {
+                        self.state.log_activity(
+                            NoticeKind::Info,
+                            "Refreshed account list.",
+                            unix_now,
+                        );
                     }
                 }
                 WorkerEvent::MultiInstanceStatusChanged { status } => {
                     match &status {
                         MultiInstanceStatus::AlreadyRunning => {
-                            self.state.notice = Some(StatusNotice::warning(
-                                "Multi-Instance unavailable: Roblox appears to already be running.",
-                            ));
+                            let msg = "Multi-Instance unavailable: close Roblox first.";
+                            self.state.notice = Some(StatusNotice::warning(msg));
+                            self.state.log_activity(NoticeKind::Warning, msg, unix_now);
                         }
                         MultiInstanceStatus::Unavailable(err) => {
-                            self.state.notice = Some(StatusNotice::warning(format!(
-                                "Multi-Instance unavailable: {err}"
-                            )));
+                            let msg = format!("Multi-Instance unavailable: {err}");
+                            self.state.notice = Some(StatusNotice::warning(msg.clone()));
+                            self.state.log_activity(NoticeKind::Warning, msg, unix_now);
                         }
-                        MultiInstanceStatus::Active
-                        | MultiInstanceStatus::Disabled
-                        | MultiInstanceStatus::Acquiring => {}
+                        MultiInstanceStatus::Active => {
+                            self.state.log_activity(
+                                NoticeKind::Success,
+                                "Multi-Instance mode active.",
+                                unix_now,
+                            );
+                        }
+                        MultiInstanceStatus::Disabled | MultiInstanceStatus::Acquiring => {}
                     }
                     self.state.multi_instance_status = status;
                 }
@@ -221,26 +241,30 @@ impl RamApp {
                     if let Some(err) = error {
                         let msg = format!("Tiling failed: {err}");
                         self.state.tiling.last_status = Some(StatusNotice::error(msg.clone()));
-                        self.state.notice = Some(StatusNotice::error(msg));
+                        self.state.notice = Some(StatusNotice::error(msg.clone()));
+                        self.state.log_activity(NoticeKind::Error, msg, unix_now);
                     } else {
                         self.state.tiling.window_count = Some(tiled_count);
                         self.state.tiling.window_error = None;
                         let msg = format!(
-                            "Tiled {tiled_count} window(s) ({}).",
+                            "Arranged {tiled_count} window(s) ({}).",
                             crate::state::tile_layout_label(layout)
                         );
                         self.state.tiling.last_status = Some(StatusNotice::success(msg.clone()));
-                        self.state.notice = Some(StatusNotice::success(msg));
+                        self.state.notice = Some(StatusNotice::success(msg.clone()));
+                        self.state.log_activity(NoticeKind::Success, msg, unix_now);
                     }
                 }
                 WorkerEvent::ModeMigrated { new_mode } => {
                     self.state.stage = VaultStage::Unlocked { mode: new_mode };
                     self.state.settings_form.busy = false;
                     self.state.settings_form.clear_secrets();
-                    self.state.settings_form.feedback = Some(StatusNotice::success(format!(
-                        "Vault protection updated to {}.",
+                    let msg = format!(
+                        "Account lock updated to {}.",
                         protector_mode_label(new_mode)
-                    )));
+                    );
+                    self.state.settings_form.feedback = Some(StatusNotice::success(msg.clone()));
+                    self.state.log_activity(NoticeKind::Success, msg, unix_now);
                 }
                 WorkerEvent::ModeMigrationFailed { error } => {
                     self.state.settings_form.busy = false;
@@ -250,10 +274,9 @@ impl RamApp {
                 WorkerEvent::BackupExported { path } => {
                     self.state.settings_form.busy = false;
                     self.state.settings_form.clear_secrets();
-                    self.state.settings_form.feedback = Some(StatusNotice::success(format!(
-                        "Backup exported to {}.",
-                        path.display()
-                    )));
+                    let msg = format!("Backup exported to {}.", path.display());
+                    self.state.settings_form.feedback = Some(StatusNotice::success(msg.clone()));
+                    self.state.log_activity(NoticeKind::Success, msg, unix_now);
                 }
                 WorkerEvent::BackupExportFailed { error } => {
                     self.state.settings_form.busy = false;
@@ -267,7 +290,7 @@ impl RamApp {
                         let count = payload.accounts.len();
                         self.state.replace_backup_payload(payload);
                         self.state.settings_form.feedback = Some(StatusNotice::success(format!(
-                            "Replaced vault with backup ({count} accounts)."
+                            "Replaced account list with backup ({count} accounts)."
                         )));
                     } else {
                         let (added, updated) = self.state.merge_backup_payload(payload);
@@ -340,7 +363,6 @@ impl RamApp {
                 .idle
                 .remaining(now, payload.settings.auto_lock_minutes)
         {
-            // Schedule a gentle wakeup so idle auto-lock triggers even without pointer input.
             let wakeup = remaining
                 .min(Duration::from_secs(15))
                 .max(Duration::from_secs(1));
@@ -389,6 +411,397 @@ impl RamApp {
             ctx.request_repaint_after(wait);
         }
     }
+
+    fn show_sidebar(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) -> bool {
+        let mut lock_clicked = false;
+        let sidebar_frame = Frame::new()
+            .fill(palette.bg_canvas)
+            .inner_margin(Margin::symmetric(10, 12))
+            .stroke(Stroke::new(1.0, palette.border_subtle));
+
+        Panel::left("ram_sidebar")
+            .exact_size(182.0)
+            .resizable(false)
+            .frame(sidebar_frame)
+            .show(ui, |ui| {
+                let nav_items = [
+                    (NavTab::Accounts, "Accounts"),
+                    (NavTab::MultiRoblox, "Multi Roblox"),
+                    (NavTab::Tiling, "Window Tiling"),
+                    (NavTab::Settings, "Settings"),
+                    (NavTab::Console, "Console"),
+                ];
+
+                for (tab, label) in nav_items {
+                    let active = self.state.active_tab == tab;
+                    let fill = if active {
+                        palette.bg_elevated
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let stroke = if active {
+                        Stroke::new(1.0, palette.accent.gamma_multiply(0.5))
+                    } else {
+                        Stroke::NONE
+                    };
+                    let text_color = if active {
+                        palette.accent
+                    } else {
+                        palette.text_secondary
+                    };
+
+                    let btn =
+                        Button::new(RichText::new(label).color(text_color).strong().size(13.5))
+                            .fill(fill)
+                            .stroke(stroke)
+                            .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+
+                    let resp = ui.add_sized([ui.available_width(), 36.0], btn);
+                    if resp.clicked() {
+                        self.state.active_tab = tab;
+                        if tab == NavTab::Tiling {
+                            self.worker.send(WorkerCommand::RefreshRobloxWindows);
+                        }
+                    }
+                    ui.add_space(4.0);
+                }
+
+                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                    ui.label(
+                        RichText::new(format!("Version : {}", env!("CARGO_PKG_VERSION")))
+                            .color(palette.text_muted)
+                            .small(),
+                    );
+                    ui.add_space(6.0);
+                    let lock_btn = Button::new(
+                        RichText::new("Lock Vault")
+                            .color(palette.text_secondary)
+                            .size(12.5),
+                    )
+                    .fill(palette.bg_surface)
+                    .stroke(Stroke::new(1.0, palette.border_subtle))
+                    .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+                    if ui
+                        .add_sized([ui.available_width(), 34.0], lock_btn)
+                        .clicked()
+                    {
+                        lock_clicked = true;
+                    }
+                });
+            });
+
+        lock_clicked
+    }
+
+    fn show_actions_panel(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) {
+        let panel_frame = Frame::new()
+            .fill(palette.bg_canvas)
+            .inner_margin(Margin::symmetric(14, 12))
+            .stroke(Stroke::new(1.0, palette.border_subtle));
+
+        let mut save_requested = false;
+        let mut launch_cmds: Vec<WorkerCommand> = Vec::new();
+        let mut refresh_clicked = false;
+        let mut edit_note_clicked = false;
+        let mut open_home_clicked = false;
+        let mut open_advanced_launch = false;
+
+        Panel::right("ram_actions_panel")
+            .exact_size(268.0)
+            .resizable(false)
+            .frame(panel_frame)
+            .show(ui, |ui| {
+                ui.heading(
+                    RichText::new("Actions")
+                        .strong()
+                        .size(18.0)
+                        .color(palette.text_primary),
+                );
+                ui.add_space(6.0);
+
+                // Current account / status summary
+                let selected_count = self.state.selected.len();
+                let current_text = if selected_count == 0 {
+                    "Current: None selected".to_owned()
+                } else if selected_count == 1 {
+                    let name = self
+                        .state
+                        .primary_selected_account()
+                        .map_or("—", |a| a.username.as_str());
+                    format!("Current: {name}")
+                } else {
+                    format!("Current: {selected_count} accounts selected")
+                };
+                ui.label(
+                    RichText::new(current_text)
+                        .color(palette.text_secondary)
+                        .small(),
+                );
+
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new("Place ID")
+                        .color(palette.text_secondary)
+                        .small(),
+                );
+                ui.add_sized(
+                    [ui.available_width(), 32.0],
+                    TextEdit::singleline(&mut self.state.quick_join.place_id_input)
+                        .margin(Margin::symmetric(8, 6))
+                        .hint_text("e.g. 2753915549"),
+                );
+
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("Private Server Link (Optional)")
+                        .color(palette.text_secondary)
+                        .small(),
+                );
+                ui.add_sized(
+                    [ui.available_width(), 32.0],
+                    TextEdit::singleline(&mut self.state.quick_join.private_link_input)
+                        .password(true)
+                        .margin(Margin::symmetric(8, 6))
+                        .hint_text("VIP Link or Link Code"),
+                );
+
+                if let Some(err) = &self.state.quick_join.error {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(err).color(palette.status_error).small());
+                }
+
+                ui.add_space(10.0);
+
+                // Primary "→ Join Place ID" button + small "v" dropdown for Job ID / advanced launch
+                let row_w = ui.available_width();
+                let drop_w = 28.0;
+                let gap = 4.0;
+                let join_w = (row_w - drop_w - gap).max(120.0);
+
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    let join_btn = Button::new(
+                        RichText::new("→ Join Place ID")
+                            .strong()
+                            .color(palette.on_accent())
+                            .size(13.0),
+                    )
+                    .fill(palette.accent)
+                    .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+                    if ui
+                        .add_enabled_ui(!self.state.quick_join.submitting, |ui| {
+                            ui.add_sized([join_w, 38.0], join_btn)
+                        })
+                        .inner
+                        .clicked()
+                    {
+                        let targets = self.state.selected_launch_refs();
+                        if targets.is_empty() {
+                            self.state.quick_join.error =
+                                Some("Select an account in the list first.".to_owned());
+                        } else {
+                            match self.state.quick_join.build_target() {
+                                Ok((target, maybe_place_id)) => {
+                                    self.state.quick_join.clear_sensitive();
+                                    self.state.quick_join.error = None;
+                                    self.state.quick_join.submitting = true;
+                                    if let Some(pid) = maybe_place_id {
+                                        self.state.record_recent_place(pid, None);
+                                        save_requested = true;
+                                    }
+                                    launch_cmds.push(WorkerCommand::LaunchAccounts {
+                                        accounts: targets,
+                                        target,
+                                    });
+                                }
+                                Err(msg) => {
+                                    self.state.quick_join.error = Some(msg);
+                                }
+                            }
+                        }
+                    }
+
+                    let drop_btn = Button::new(RichText::new("v").color(palette.text_secondary))
+                        .fill(palette.bg_elevated)
+                        .stroke(Stroke::new(1.0, palette.border_subtle))
+                        .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+                    if ui
+                        .add_sized([drop_w, 38.0], drop_btn)
+                        .on_hover_text("Advanced launch (Job ID)")
+                        .clicked()
+                    {
+                        open_advanced_launch = true;
+                    }
+                });
+
+                ui.add_space(12.0);
+                ui.label(
+                    RichText::new("Recent games")
+                        .color(palette.text_secondary)
+                        .small(),
+                );
+                ui.add_space(4.0);
+
+                let recent_places = self
+                    .state
+                    .payload
+                    .as_ref()
+                    .map(|p| p.settings.recent_places.clone())
+                    .unwrap_or_default();
+
+                let recent_frame = Frame::new()
+                    .fill(palette.bg_surface)
+                    .stroke(Stroke::new(1.0, palette.border_subtle))
+                    .corner_radius(CornerRadius::same(ROUNDING_CONTROL))
+                    .inner_margin(Margin::same(6));
+                let recent_h = (ui.available_height() - 138.0).clamp(90.0, 220.0);
+
+                recent_frame.show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_min_height(recent_h);
+                    ui.set_max_height(recent_h);
+
+                    if recent_places.is_empty() {
+                        ui.label(
+                            RichText::new("Launched games will appear here.")
+                                .color(palette.text_muted)
+                                .small(),
+                        );
+                    } else {
+                        ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                for place in &recent_places {
+                                    let text = match &place.label {
+                                        Some(label) if !label.trim().is_empty() => {
+                                            format!("{label} ({})", place.place_id)
+                                        }
+                                        _ => format!("Place {}", place.place_id),
+                                    };
+                                    if ui
+                                        .selectable_label(false, RichText::new(text).small())
+                                        .clicked()
+                                    {
+                                        self.state.quick_join.place_id_input =
+                                            place.place_id.to_string();
+                                        self.state.quick_join.error = None;
+                                    }
+                                }
+                            });
+                    }
+                });
+
+                // Bottom stacked action buttons
+                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                    let home_btn = Button::new(
+                        RichText::new("Launch Roblox Home")
+                            .color(palette.text_primary)
+                            .size(12.5),
+                    )
+                    .fill(palette.bg_surface)
+                    .stroke(Stroke::new(1.0, palette.border_subtle))
+                    .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+                    if ui
+                        .add_sized([ui.available_width(), 34.0], home_btn)
+                        .clicked()
+                    {
+                        open_home_clicked = true;
+                    }
+
+                    ui.add_space(6.0);
+
+                    let total_accounts =
+                        self.state.payload.as_ref().map_or(0, |p| p.accounts.len());
+                    let refresh_label = if self.state.presence.refreshing {
+                        "Refreshing..."
+                    } else {
+                        "Refresh List"
+                    };
+                    let refresh_btn = Button::new(
+                        RichText::new(refresh_label)
+                            .color(palette.text_primary)
+                            .size(12.5),
+                    )
+                    .fill(palette.bg_surface)
+                    .stroke(Stroke::new(1.0, palette.border_subtle))
+                    .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+                    if ui
+                        .add_enabled_ui(
+                            !self.state.presence.refreshing && total_accounts > 0,
+                            |ui| ui.add_sized([ui.available_width(), 34.0], refresh_btn),
+                        )
+                        .inner
+                        .clicked()
+                    {
+                        refresh_clicked = true;
+                    }
+
+                    ui.add_space(6.0);
+
+                    let has_single = selected_count == 1;
+                    let edit_btn = Button::new(
+                        RichText::new("Edit Note")
+                            .color(if has_single {
+                                palette.text_primary
+                            } else {
+                                palette.text_muted
+                            })
+                            .size(12.5),
+                    )
+                    .fill(palette.bg_surface)
+                    .stroke(Stroke::new(1.0, palette.border_subtle))
+                    .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
+                    if ui
+                        .add_enabled_ui(has_single, |ui| {
+                            ui.add_sized([ui.available_width(), 34.0], edit_btn)
+                        })
+                        .inner
+                        .clicked()
+                    {
+                        edit_note_clicked = true;
+                    }
+                });
+            });
+
+        if save_requested {
+            self.request_save();
+        }
+        for cmd in launch_cmds {
+            self.worker.send(cmd);
+        }
+        if refresh_clicked {
+            let user_ids = self.state.all_user_ids();
+            self.state.presence.refreshing = true;
+            self.worker.send(WorkerCommand::RefreshPresence {
+                user_ids,
+                include_headshots: true,
+            });
+        }
+        if edit_note_clicked && let Some(acc) = self.state.primary_selected_account() {
+            self.state.active_modal = ActiveModal::EditAccount(EditAccountForm::from_account(acc));
+        }
+        if open_home_clicked {
+            match launch_roblox_home() {
+                Ok(()) => {
+                    let msg = "Opened Roblox Home (roblox://).";
+                    self.state.notice = Some(StatusNotice::info(msg));
+                    self.state
+                        .log_activity(NoticeKind::Info, msg, now_unix_secs());
+                }
+                Err(err) => {
+                    self.state.notice = Some(StatusNotice::warning(err.clone()));
+                    self.state
+                        .log_activity(NoticeKind::Warning, err, now_unix_secs());
+                }
+            }
+        }
+        if open_advanced_launch {
+            let refs = self.state.selected_launch_refs();
+            self.state.launch_form.open_for(refs);
+            self.state.launch_form.place_id_input = self.state.quick_join.place_id_input.clone();
+            self.state.active_modal = ActiveModal::Launch;
+        }
+    }
 }
 
 impl eframe::App for RamApp {
@@ -398,83 +811,32 @@ impl eframe::App for RamApp {
         self.track_idle(ctx, now);
         self.track_presence_poll(ctx, now);
         self.sync_theme(ctx);
+
+        // Ctrl+F focuses the account search box
+        if matches!(self.state.stage, VaultStage::Unlocked { .. })
+            && ctx.input(|i| i.modifiers.command && i.key_pressed(Key::F))
+        {
+            self.state.active_tab = NavTab::Accounts;
+            self.state.focus_search_requested = true;
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let palette = ThemePalette::for_theme(self.state.current_theme());
 
         if matches!(self.state.stage, VaultStage::Unlocked { .. }) {
-            let mut lock_clicked = false;
-            let mut import_clicked = false;
-            let mut settings_clicked = false;
+            let lock_clicked = self.show_sidebar(ui, &palette);
+
+            if self.state.active_tab == NavTab::Accounts {
+                self.show_actions_panel(ui, &palette);
+            }
+
             let mut dismiss_notice = false;
-
-            let top_frame = Frame::new()
-                .fill(palette.bg_surface)
-                .inner_margin(Margin::symmetric(WINDOW_MARGIN, 8))
-                .stroke(egui::Stroke::new(1.0, palette.border_subtle));
-            Panel::top("ram_top_bar").frame(top_frame).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Roblox Account Manager")
-                            .strong()
-                            .color(palette.text_primary),
-                    );
-                    if let VaultStage::Unlocked { mode } = self.state.stage {
-                        palette.pill_frame(palette.text_secondary).show(ui, |ui| {
-                            ui.label(
-                                RichText::new(protector_mode_label(mode))
-                                    .color(palette.text_secondary)
-                                    .small(),
-                            );
-                        });
-                    }
-                    let multi_color = match self.state.multi_instance_status {
-                        MultiInstanceStatus::Active => palette.status_online,
-                        MultiInstanceStatus::AlreadyRunning => palette.status_warning,
-                        MultiInstanceStatus::Unavailable(_) => palette.status_error,
-                        MultiInstanceStatus::Acquiring => palette.accent,
-                        MultiInstanceStatus::Disabled => palette.text_muted,
-                    };
-                    palette.pill_frame(multi_color).show(ui, |ui| {
-                        ui.label(
-                            RichText::new(self.state.multi_instance_status.label())
-                                .color(multi_color)
-                                .small(),
-                        );
-                    });
-                    if self.state.saving {
-                        ui.label(RichText::new("Saving...").color(palette.text_muted).small());
-                    } else if self.state.dirty {
-                        ui.label(
-                            RichText::new("Unsaved changes")
-                                .color(palette.status_warning)
-                                .small(),
-                        );
-                    }
-
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("Lock").clicked() {
-                            lock_clicked = true;
-                        }
-                        if ui.button("Settings").clicked() {
-                            settings_clicked = true;
-                        }
-                        let import_btn =
-                            Button::new(RichText::new("+ Import").color(palette.on_accent()))
-                                .fill(palette.accent);
-                        if ui.add(import_btn).clicked() {
-                            import_clicked = true;
-                        }
-                    });
-                });
-            });
-
             if let Some(notice) = self.state.notice.clone() {
                 let notice_frame = Frame::new()
                     .fill(palette.bg_elevated)
                     .inner_margin(Margin::symmetric(WINDOW_MARGIN, 4))
-                    .stroke(egui::Stroke::new(1.0, palette.border_subtle));
+                    .stroke(Stroke::new(1.0, palette.border_subtle));
                 Panel::bottom("ram_status_bar")
                     .frame(notice_frame)
                     .show(ui, |ui| {
@@ -497,50 +859,71 @@ impl eframe::App for RamApp {
                 .fill(palette.bg_canvas)
                 .inner_margin(Margin::same(WINDOW_MARGIN));
             CentralPanel::default().frame(central_frame).show(ui, |ui| {
-                let acct_actions = views::accounts::show(ui, &mut self.state, &palette);
-                if let Some(text) = acct_actions.copy_text {
-                    ui.ctx().copy_text(text);
-                    self.state.notice = Some(StatusNotice::info("Copied User ID to clipboard."));
-                }
-                for cmd in acct_actions.commands {
-                    self.worker.send(cmd);
-                }
-                if acct_actions.save_requested {
-                    self.request_save();
+                match self.state.active_tab {
+                    NavTab::Accounts => {
+                        let acct_actions = views::accounts::show(ui, &mut self.state, &palette);
+                        if let Some(text) = acct_actions.copy_text {
+                            ui.ctx().copy_text(text);
+                            self.state.notice =
+                                Some(StatusNotice::info("Copied User ID to clipboard."));
+                        }
+                        for cmd in acct_actions.commands {
+                            self.worker.send(cmd);
+                        }
+                        if acct_actions.save_requested {
+                            self.request_save();
+                        }
+                    }
+                    NavTab::MultiRoblox => {
+                        let actions =
+                            views::accounts::show_multi_roblox_tab(ui, &mut self.state, &palette);
+                        for cmd in actions.commands {
+                            self.worker.send(cmd);
+                        }
+                        if actions.save_requested {
+                            self.request_save();
+                        }
+                    }
+                    NavTab::Tiling => {
+                        let actions =
+                            views::accounts::show_tiling_tab(ui, &mut self.state, &palette);
+                        for cmd in actions.commands {
+                            self.worker.send(cmd);
+                        }
+                        if actions.save_requested {
+                            self.request_save();
+                        }
+                    }
+                    NavTab::Settings => {
+                        let actions = views::settings::show(ui, &mut self.state, &palette);
+                        if let Some(text) = actions.copy_text {
+                            ui.ctx().copy_text(text);
+                        }
+                        for cmd in actions.commands {
+                            self.worker.send(cmd);
+                        }
+                        if actions.save_requested {
+                            self.request_save();
+                        }
+                    }
+                    NavTab::Console => {
+                        views::accounts::show_console_tab(ui, &mut self.state, &palette);
+                    }
                 }
 
+                // Shared modals
                 let import_cmds = views::import::show(ui, &mut self.state, &palette);
                 for cmd in import_cmds {
                     self.worker.send(cmd);
                 }
-
                 let launch_cmds = views::launch::show(ui, &mut self.state, &palette);
                 for cmd in launch_cmds {
                     self.worker.send(cmd);
-                }
-
-                let settings_actions = views::settings::show(ui, &mut self.state, &palette);
-                if let Some(text) = settings_actions.copy_text {
-                    ui.ctx().copy_text(text);
-                }
-                for cmd in settings_actions.commands {
-                    self.worker.send(cmd);
-                }
-                if settings_actions.save_requested {
-                    self.request_save();
                 }
             });
 
             if dismiss_notice {
                 self.state.notice = None;
-            }
-            if import_clicked {
-                self.state.import_form.outcomes.clear();
-                self.state.active_modal = ActiveModal::Import;
-            }
-            if settings_clicked {
-                self.state.settings_form.feedback = None;
-                self.state.active_modal = ActiveModal::Settings;
             }
             if lock_clicked {
                 self.lock_now();

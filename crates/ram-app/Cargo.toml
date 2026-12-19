@@ -14,7 +14,6 @@ ram-roblox.workspace = true
 ram-win32.workspace = true
 eframe.workspace = true
 egui.workspace = true
-egui_extras.workspace = true
 tokio = { version = "1", default-features = false, features = ["net", "rt", "time"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true

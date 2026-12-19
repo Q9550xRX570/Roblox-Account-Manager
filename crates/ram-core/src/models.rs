@@ -142,6 +142,14 @@ pub enum TileLayout {
     Cascade,
 }
 
+/// Previously launched Roblox experience shown in the Actions panel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentPlace {
+    pub place_id: u64,
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
 /// User-configurable application settings stored inside the encrypted vault.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -152,6 +160,8 @@ pub struct AppSettings {
     pub default_tile_layout: TileLayout,
     pub tile_gap_px: i32,
     pub presence_poll_seconds: u64,
+    #[serde(default)]
+    pub recent_places: Vec<RecentPlace>,
 }
 
 impl Default for AppSettings {
@@ -163,6 +173,7 @@ impl Default for AppSettings {
             default_tile_layout: TileLayout::Grid,
             tile_gap_px: 4,
             presence_poll_seconds: 60,
+            recent_places: Vec::new(),
         }
     }
 }

@@ -1,31 +1,38 @@
-//! First-run vault creation, unlock screen, and restore-from-backup modal.
+//! Friendly, plain-language first-run vault creation, unlock screen, and restore-from-backup modal.
 
-use egui::{Align, Button, Color32, Key, Layout, RichText, TextEdit, Ui, Window};
+use egui::{
+    Align, Button, Color32, CornerRadius, Frame, Key, Layout, Margin, RichText, Stroke, TextEdit,
+    Ui, Window,
+};
 use ram_core::{ProtectorMode, SecretString, VaultPayload};
 use zeroize::Zeroize;
 
 use crate::state::{
     ActiveModal, AppState, RestoreBackupForm, VaultStage, protector_mode_label,
-    validate_new_password,
+    protector_mode_summary, validate_new_password,
 };
-use crate::theme::{ALL_THEMES, ThemePalette, theme_label};
+use crate::theme::{ALL_THEMES, ROUNDING_CONTROL, ThemePalette, theme_label};
 use crate::worker::WorkerCommand;
 
-/// Render the inspecting / first-run / locked vault screen centered inside the panel.
+/// Render the inspecting / first-run / locked vault screen centered inside the window.
 pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<WorkerCommand> {
     let mut commands = Vec::new();
 
     ui.with_layout(Layout::top_down(Align::Center), |ui| {
-        ui.add_space(48.0);
+        ui.add_space(40.0);
 
         palette.card_frame().show(ui, |ui| {
-            ui.set_width(440.0);
+            ui.set_width(470.0);
 
             ui.horizontal(|ui| {
-                ui.heading(RichText::new("Roblox Account Manager").color(palette.text_primary));
+                ui.heading(
+                    RichText::new("Roblox Account Manager")
+                        .strong()
+                        .color(palette.text_primary),
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     egui::ComboBox::from_id_salt("unlock_theme_combo")
-                        .width(120.0)
+                        .width(126.0)
                         .selected_text(theme_label(state.current_theme()))
                         .show_ui(ui, |ui| {
                             for theme in ALL_THEMES {
@@ -43,20 +50,20 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
                 });
             });
 
-            ui.add_space(4.0);
+            ui.add_space(2.0);
             ui.label(
-                RichText::new("Encrypted local account vault (XChaCha20-Poly1305 / RAMV1)")
-                    .color(palette.text_muted)
+                RichText::new("Your saved accounts stay encrypted on this PC only.")
+                    .color(palette.text_secondary)
                     .small(),
             );
             ui.separator();
-            ui.add_space(6.0);
+            ui.add_space(8.0);
 
             match state.stage {
                 VaultStage::Inspecting => {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Checking local vault...");
+                        ui.label("Checking saved vault...");
                     });
                 }
                 VaultStage::FirstRun => {
@@ -84,48 +91,113 @@ fn show_first_run(
     commands: &mut Vec<WorkerCommand>,
 ) {
     ui.label(
-        RichText::new("Create your encrypted vault")
+        RichText::new("Choose how to lock your saved accounts")
             .strong()
+            .size(15.0)
             .color(palette.text_primary),
     );
     ui.label(
-        RichText::new("Choose how to wrap your vault key. You can switch modes later in Settings.")
-            .color(palette.text_secondary)
+        RichText::new("You can change this anytime in Settings.")
+            .color(palette.text_muted)
             .small(),
     );
-    ui.add_space(8.0);
+    ui.add_space(10.0);
 
-    ui.horizontal(|ui| {
-        let dpapi_enabled = state.dpapi_available;
-        ui.add_enabled_ui(dpapi_enabled, |ui| {
-            let resp = ui.radio_value(
-                &mut state.unlock_form.selected_mode,
-                ProtectorMode::Dpapi,
-                "Windows DPAPI (default)",
-            );
-            if resp.clicked() {
-                state.unlock_form.error = None;
-                state.unlock_form.clear_secrets();
-            }
-        });
-        let resp = ui.radio_value(
-            &mut state.unlock_form.selected_mode,
-            ProtectorMode::Password,
-            "Master Password (Argon2id)",
-        );
-        if resp.clicked() {
-            state.unlock_form.error = None;
-        }
-    });
+    // Option 1: Windows Account Lock (DPAPI)
+    let dpapi_selected = state.unlock_form.selected_mode == ProtectorMode::Dpapi;
+    let dpapi_card = Frame::new()
+        .fill(if dpapi_selected {
+            palette.bg_elevated
+        } else {
+            palette.bg_canvas
+        })
+        .stroke(Stroke::new(
+            if dpapi_selected { 1.5 } else { 1.0 },
+            if dpapi_selected {
+                palette.status_online
+            } else {
+                palette.border_subtle
+            },
+        ))
+        .corner_radius(CornerRadius::same(ROUNDING_CONTROL))
+        .inner_margin(Margin::same(10));
+
+    let dpapi_resp = ui
+        .add_enabled_ui(state.dpapi_available, |ui| {
+            dpapi_card
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.radio_value(
+                            &mut state.unlock_form.selected_mode,
+                            ProtectorMode::Dpapi,
+                            RichText::new("Windows Account Lock (Recommended)").strong(),
+                        );
+                    });
+                    ui.label(
+                        RichText::new(protector_mode_summary(ProtectorMode::Dpapi))
+                            .color(palette.text_secondary)
+                            .small(),
+                    );
+                })
+                .response
+                .interact(egui::Sense::click())
+        })
+        .inner;
+    if dpapi_resp.clicked() && state.dpapi_available {
+        state.unlock_form.selected_mode = ProtectorMode::Dpapi;
+        state.unlock_form.error = None;
+        state.unlock_form.clear_secrets();
+    }
 
     if !state.dpapi_available {
         ui.label(
-            RichText::new(
-                "Windows DPAPI is unavailable on this OS/build; Master Password mode is selected.",
-            )
-            .color(palette.text_muted)
-            .small(),
+            RichText::new("Not available on this OS — Custom Password is selected.")
+                .color(palette.text_muted)
+                .small(),
         );
+    }
+
+    ui.add_space(8.0);
+
+    // Option 2: Custom Password
+    let pw_selected = state.unlock_form.selected_mode == ProtectorMode::Password;
+    let pw_card = Frame::new()
+        .fill(if pw_selected {
+            palette.bg_elevated
+        } else {
+            palette.bg_canvas
+        })
+        .stroke(Stroke::new(
+            if pw_selected { 1.5 } else { 1.0 },
+            if pw_selected {
+                palette.accent
+            } else {
+                palette.border_subtle
+            },
+        ))
+        .corner_radius(CornerRadius::same(ROUNDING_CONTROL))
+        .inner_margin(Margin::same(10));
+
+    let pw_resp = pw_card
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.radio_value(
+                &mut state.unlock_form.selected_mode,
+                ProtectorMode::Password,
+                RichText::new("Custom Password").strong(),
+            );
+            ui.label(
+                RichText::new(protector_mode_summary(ProtectorMode::Password))
+                    .color(palette.text_secondary)
+                    .small(),
+            );
+        })
+        .response
+        .interact(egui::Sense::click());
+    if pw_resp.clicked() {
+        state.unlock_form.selected_mode = ProtectorMode::Password;
+        state.unlock_form.error = None;
     }
 
     ui.add_space(8.0);
@@ -133,35 +205,28 @@ fn show_first_run(
 
     if state.unlock_form.selected_mode == ProtectorMode::Password {
         ui.label(
-            RichText::new("Master password (min. 8 characters)").color(palette.text_secondary),
+            RichText::new("Choose a password (at least 8 characters)")
+                .color(palette.text_secondary),
         );
-        let pw_resp = ui.add_sized(
-            [ui.available_width(), 26.0],
+        let pw_input = ui.add_sized(
+            [ui.available_width(), 28.0],
             TextEdit::singleline(&mut state.unlock_form.password)
                 .password(true)
-                .hint_text("Enter master password"),
+                .hint_text("Enter password"),
         );
         ui.add_space(4.0);
-        ui.label(RichText::new("Confirm master password").color(palette.text_secondary));
-        let confirm_resp = ui.add_sized(
-            [ui.available_width(), 26.0],
+        ui.label(RichText::new("Repeat password").color(palette.text_secondary));
+        let confirm_input = ui.add_sized(
+            [ui.available_width(), 28.0],
             TextEdit::singleline(&mut state.unlock_form.confirm_password)
                 .password(true)
-                .hint_text("Re-enter master password"),
+                .hint_text("Repeat password"),
         );
-        if (pw_resp.lost_focus() || confirm_resp.lost_focus())
+        if (pw_input.lost_focus() || confirm_input.lost_focus())
             && ui.input(|i| i.key_pressed(Key::Enter))
         {
             submit = true;
         }
-    } else {
-        ui.label(
-            RichText::new(
-                "Your vault key will be protected by your Windows user account via DPAPI. No password is required on unlock.",
-            )
-            .color(palette.text_secondary)
-            .small(),
-        );
     }
 
     if let Some(err) = &state.unlock_form.error {
@@ -169,10 +234,15 @@ fn show_first_run(
         ui.label(RichText::new(err).color(palette.status_error));
     }
 
-    ui.add_space(10.0);
+    ui.add_space(12.0);
     ui.horizontal(|ui| {
-        let btn = Button::new(RichText::new("Create Vault").color(palette.on_accent()))
-            .fill(palette.accent);
+        let btn = Button::new(
+            RichText::new("Get Started")
+                .strong()
+                .color(palette.on_accent()),
+        )
+        .fill(palette.accent)
+        .min_size(egui::vec2(120.0, 32.0));
         if ui.add_enabled(!state.unlock_form.submitting, btn).clicked() {
             submit = true;
         }
@@ -180,7 +250,7 @@ fn show_first_run(
             ui.spinner();
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.button("Restore from backup...").clicked() {
+            if ui.button("Restore backup...").clicked() {
                 state.active_modal =
                     ActiveModal::RestoreBackup(RestoreBackupForm::new(state.dpapi_available));
             }
@@ -192,7 +262,7 @@ fn show_first_run(
             ProtectorMode::Dpapi => {
                 if !state.dpapi_available {
                     state.unlock_form.error =
-                        Some("Windows DPAPI is unavailable on this platform.".to_owned());
+                        Some("Windows Account Lock is unavailable on this OS.".to_owned());
                 } else {
                     state.unlock_form.error = None;
                     state.unlock_form.submitting = true;
@@ -231,12 +301,29 @@ fn show_first_run(
         }
     }
 
-    ui.add_space(6.0);
-    ui.label(
-        RichText::new(format!("Vault path: {}", state.vault_path.display()))
+    ui.add_space(8.0);
+    let details_label = if state.show_crypto_details {
+        "Hide technical details"
+    } else {
+        "Technical details"
+    };
+    if ui
+        .small_button(RichText::new(details_label).color(palette.text_muted))
+        .clicked()
+    {
+        state.show_crypto_details = !state.show_crypto_details;
+    }
+    if state.show_crypto_details {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(format!(
+                "Encryption: XChaCha20-Poly1305 (RAMV1). Key protection: Windows DPAPI or Argon2id.\nFile: {}",
+                state.vault_path.display()
+            ))
             .color(palette.text_muted)
             .small(),
-    );
+        );
+    }
 }
 
 fn show_locked(
@@ -250,6 +337,7 @@ fn show_locked(
         ui.label(
             RichText::new("Vault locked")
                 .strong()
+                .size(15.0)
                 .color(palette.text_primary),
         );
         palette.pill_frame(palette.accent).show(ui, |ui| {
@@ -260,33 +348,33 @@ fn show_locked(
             );
         });
     });
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new(protector_mode_summary(mode))
+            .color(palette.text_secondary)
+            .small(),
+    );
     ui.add_space(8.0);
 
     let mut submit = false;
     match mode {
         ProtectorMode::Password => {
-            ui.label(RichText::new("Master password").color(palette.text_secondary));
+            ui.label(RichText::new("Password").color(palette.text_secondary));
             let pw_resp = ui.add_sized(
-                [ui.available_width(), 26.0],
+                [ui.available_width(), 28.0],
                 TextEdit::singleline(&mut state.unlock_form.password)
                     .password(true)
-                    .hint_text("Enter master password to unlock"),
+                    .hint_text("Enter your password to unlock"),
             );
             if pw_resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                 submit = true;
             }
         }
         ProtectorMode::Dpapi => {
-            if state.dpapi_available {
-                ui.label(
-                    RichText::new("Click below to unlock with your Windows DPAPI credentials.")
-                        .color(palette.text_secondary)
-                        .small(),
-                );
-            } else {
+            if !state.dpapi_available {
                 ui.label(
                     RichText::new(
-                        "This vault uses Windows DPAPI, which is unavailable on this OS/build.",
+                        "This vault is locked to a Windows user account, which is unavailable on this OS.",
                     )
                     .color(palette.status_warning)
                     .small(),
@@ -306,9 +394,11 @@ fn show_locked(
             && (mode == ProtectorMode::Password || state.dpapi_available);
         let label = match mode {
             ProtectorMode::Password => "Unlock",
-            ProtectorMode::Dpapi => "Unlock with DPAPI",
+            ProtectorMode::Dpapi => "Unlock with Windows",
         };
-        let btn = Button::new(RichText::new(label).color(palette.on_accent())).fill(palette.accent);
+        let btn = Button::new(RichText::new(label).strong().color(palette.on_accent()))
+            .fill(palette.accent)
+            .min_size(egui::vec2(120.0, 32.0));
         if ui.add_enabled(can_unlock, btn).clicked() {
             submit = true;
         }
@@ -366,7 +456,7 @@ fn show_restore_modal(
     let mut close_now = false;
     let dpapi_available = state.dpapi_available;
 
-    Window::new("Restore Encrypted Backup")
+    Window::new("Restore Backup")
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -382,49 +472,53 @@ fn show_restore_modal(
                     .small(),
             );
             ui.add_sized(
-                [ui.available_width(), 24.0],
-                TextEdit::singleline(&mut form.path).hint_text("/path/to/ram-backup.ramv1"),
+                [ui.available_width(), 26.0],
+                TextEdit::singleline(&mut form.path).hint_text("C:\\path\\to\\backup.ramv1"),
             );
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Backup passphrase")
+                RichText::new("Backup password")
                     .color(palette.text_secondary)
                     .small(),
             );
             ui.add_sized(
-                [ui.available_width(), 24.0],
+                [ui.available_width(), 26.0],
                 TextEdit::singleline(&mut form.backup_password)
                     .password(true)
-                    .hint_text("Enter backup passphrase"),
+                    .hint_text("Password used when exporting the backup"),
             );
             ui.add_space(6.0);
             ui.label(
-                RichText::new("Protection mode for restored vault")
+                RichText::new("Lock restored accounts with")
                     .color(palette.text_secondary)
                     .small(),
             );
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(dpapi_available, |ui| {
-                    ui.radio_value(&mut form.target_mode, ProtectorMode::Dpapi, "Windows DPAPI");
+                    ui.radio_value(
+                        &mut form.target_mode,
+                        ProtectorMode::Dpapi,
+                        "Windows Account Lock",
+                    );
                 });
                 ui.radio_value(
                     &mut form.target_mode,
                     ProtectorMode::Password,
-                    "Master Password",
+                    "Custom Password",
                 );
             });
             if form.target_mode == ProtectorMode::Password {
                 ui.add_sized(
-                    [ui.available_width(), 24.0],
+                    [ui.available_width(), 26.0],
                     TextEdit::singleline(&mut form.vault_password)
                         .password(true)
-                        .hint_text("New vault master password"),
+                        .hint_text("New password (min. 8 characters)"),
                 );
                 ui.add_sized(
-                    [ui.available_width(), 24.0],
+                    [ui.available_width(), 26.0],
                     TextEdit::singleline(&mut form.vault_password_confirm)
                         .password(true)
-                        .hint_text("Confirm new vault master password"),
+                        .hint_text("Repeat new password"),
                 );
             }
             if let Some(err) = &form.error {
@@ -439,7 +533,7 @@ fn show_restore_modal(
                     if path.is_empty() {
                         form.error = Some("Backup file path is required.".to_owned());
                     } else if form.backup_password.is_empty() {
-                        form.error = Some("Backup passphrase is required.".to_owned());
+                        form.error = Some("Backup password is required.".to_owned());
                     } else if form.target_mode == ProtectorMode::Password {
                         if let Err(msg) = validate_new_password(
                             &form.vault_password,
