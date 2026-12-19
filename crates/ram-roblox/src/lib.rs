@@ -1,17 +1,17 @@
 //! Pure-Rust async Roblox API client (`reqwest` + `rustls-tls`) and launch URI builder.
 
-/// Placeholder crate marker until Milestone 2 API client lands.
+pub mod client;
+pub mod error;
+pub mod launch;
+pub mod models;
+
+/// Crate identifier retained for workspace smoke checks.
 pub const CRATE_NAME: &str = "ram-roblox";
-/// Linked core crate identifier (keeps workspace dependency graph active).
-pub const CORE_CRATE: &str = ram_core::CRATE_NAME;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn smoke() {
-        assert_eq!(CRATE_NAME, "ram-roblox");
-        assert_eq!(ram_core::CRATE_NAME, "ram-core");
-    }
-}
+pub use client::RobloxClient;
+pub use error::RobloxError;
+pub use launch::{build_launch_uri, build_launch_uri_at, parse_private_server_link};
+pub use models::{
+    AuthenticatedUser, AvatarHeadshot, ClientConfig, HeadshotSize, PlaceDetails, RobloxEndpoints,
+    UserPresence,
+};
