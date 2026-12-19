@@ -138,6 +138,14 @@ pub fn reveal_data_folder(path: &Path) -> Result<(), String> {
 /// Official Roblox web login URL opened in the user's default browser.
 pub const ROBLOX_LOGIN_URL: &str = "https://www.roblox.com/login";
 
+/// Browser mode for opening the official Roblox login page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserKind {
+    Default,
+    Chrome,
+    Firefox,
+}
+
 /// Open the official Roblox login page in the user's default system browser.
 ///
 /// The app never extracts or scrapes cookies from external browsers.
@@ -154,6 +162,141 @@ pub fn open_roblox_login_browser() -> Result<(), String> {
     match status {
         Ok(_child) => Ok(()),
         Err(err) => Err(format!("Could not open default browser: {err}")),
+    }
+}
+
+/// Open Roblox login in either the default browser or an **isolated** Chrome/Firefox profile.
+///
+/// Isolated profiles live under `<data_dir>/browser-profiles/<browser>-<timestamp>` and never
+/// read, modify, delete, or contact your main browser profile or its cookies.
+pub fn open_browser_login(kind: BrowserKind, data_dir: &Path) -> Result<String, String> {
+    match kind {
+        BrowserKind::Default => {
+            open_roblox_login_browser()?;
+            Ok("Opened Roblox login in your default browser.".to_owned())
+        }
+        BrowserKind::Chrome => {
+            let bin = find_chrome_executable().ok_or_else(|| {
+                "Google Chrome was not found on this PC. Install Chrome or use the default browser."
+                    .to_owned()
+            })?;
+            let profile_dir = create_isolated_profile_dir(data_dir, "chrome")?;
+            let mut arg = std::ffi::OsString::from("--user-data-dir=");
+            arg.push(&profile_dir);
+            Command::new(&bin)
+                .arg(arg)
+                .arg("--no-first-run")
+                .arg("--no-default-browser-check")
+                .arg("--new-window")
+                .arg(ROBLOX_LOGIN_URL)
+                .spawn()
+                .map_err(|err| format!("Could not launch isolated Chrome: {err}"))?;
+            Ok(format!(
+                "Opened isolated Chrome profile (main Chrome untouched): {}",
+                profile_dir.display()
+            ))
+        }
+        BrowserKind::Firefox => {
+            let bin = find_firefox_executable().ok_or_else(|| {
+                "Mozilla Firefox was not found on this PC. Install Firefox or use the default browser."
+                    .to_owned()
+            })?;
+            let profile_dir = create_isolated_profile_dir(data_dir, "firefox")?;
+            Command::new(&bin)
+                .arg("-no-remote")
+                .arg("-profile")
+                .arg(&profile_dir)
+                .arg("-new-window")
+                .arg(ROBLOX_LOGIN_URL)
+                .spawn()
+                .map_err(|err| format!("Could not launch isolated Firefox: {err}"))?;
+            Ok(format!(
+                "Opened isolated Firefox profile (main Firefox untouched): {}",
+                profile_dir.display()
+            ))
+        }
+    }
+}
+
+fn create_isolated_profile_dir(data_dir: &Path, browser: &str) -> Result<PathBuf, String> {
+    let ts = now_unix_secs();
+    let dir = data_dir
+        .join("browser-profiles")
+        .join(format!("{browser}-{ts}"));
+    std::fs::create_dir_all(&dir)
+        .map_err(|err| format!("Could not create isolated browser profile folder: {err}"))?;
+    Ok(dir)
+}
+
+fn find_chrome_executable() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let mut candidates = Vec::new();
+        for env_key in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+            if let Some(base) = std::env::var_os(env_key) {
+                candidates.push(
+                    PathBuf::from(base)
+                        .join("Google")
+                        .join("Chrome")
+                        .join("Application")
+                        .join("chrome.exe"),
+                );
+            }
+        }
+        candidates.into_iter().find(|p| p.is_file())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let p = PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+        p.is_file().then_some(p)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        for name in ["google-chrome", "chromium", "chromium-browser"] {
+            if let Ok(out) = Command::new("which").arg(name).output()
+                && out.status.success()
+            {
+                let path = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                if !path.is_empty() {
+                    return Some(PathBuf::from(path));
+                }
+            }
+        }
+        None
+    }
+}
+
+fn find_firefox_executable() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let mut candidates = Vec::new();
+        for env_key in ["ProgramFiles", "ProgramFiles(x86)"] {
+            if let Some(base) = std::env::var_os(env_key) {
+                candidates.push(
+                    PathBuf::from(base)
+                        .join("Mozilla Firefox")
+                        .join("firefox.exe"),
+                );
+            }
+        }
+        candidates.into_iter().find(|p| p.is_file())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let p = PathBuf::from("/Applications/Firefox.app/Contents/MacOS/firefox");
+        p.is_file().then_some(p)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Ok(out) = Command::new("which").arg("firefox").output()
+            && out.status.success()
+        {
+            let path = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+            if !path.is_empty() {
+                return Some(PathBuf::from(path));
+            }
+        }
+        None
     }
 }
 

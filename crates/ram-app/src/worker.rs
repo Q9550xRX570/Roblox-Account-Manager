@@ -108,6 +108,14 @@ pub enum WorkerCommand {
         accounts: Vec<LaunchAccountRef>,
         target: LaunchTarget,
     },
+    LaunchSmallServer {
+        accounts: Vec<LaunchAccountRef>,
+        place_id: u64,
+    },
+    LaunchJoinUser {
+        accounts: Vec<LaunchAccountRef>,
+        target_user_id: u64,
+    },
     RefreshPresence {
         user_ids: Vec<u64>,
         include_headshots: bool,
@@ -196,6 +204,19 @@ impl fmt::Debug for WorkerCommand {
                 .debug_struct("LaunchAccounts")
                 .field("count", &accounts.len())
                 .field("target", &RedactedLaunchTarget(target))
+                .finish(),
+            Self::LaunchSmallServer { accounts, place_id } => f
+                .debug_struct("LaunchSmallServer")
+                .field("count", &accounts.len())
+                .field("place_id", place_id)
+                .finish(),
+            Self::LaunchJoinUser {
+                accounts,
+                target_user_id,
+            } => f
+                .debug_struct("LaunchJoinUser")
+                .field("count", &accounts.len())
+                .field("target_user_id", target_user_id)
                 .finish(),
             Self::RefreshPresence {
                 user_ids,
@@ -834,6 +855,9 @@ fn handle_command<P: PlatformBackend>(
             }]
         }
         WorkerCommand::LaunchAccounts { accounts, target } => {
+            launch_accounts_with_target(accounts, target, state, client, runtime, platform)
+        }
+        WorkerCommand::LaunchSmallServer { accounts, place_id } => {
             let Some(roblox) = client else {
                 let outcomes = accounts
                     .into_iter()
@@ -847,87 +871,138 @@ fn handle_command<P: PlatformBackend>(
                 return vec![WorkerEvent::LaunchFinished { outcomes }];
             };
 
-            let mut outcomes = Vec::with_capacity(accounts.len());
-            runtime.block_on(async {
-                for acct in accounts {
-                    let Some(mut cookie) = state.cookie_cache.get(&acct.user_id).cloned() else {
-                        outcomes.push(LaunchOutcome {
+            let server_res = runtime.block_on(roblox.find_small_public_server(place_id));
+            match server_res {
+                Ok(Some(server)) => {
+                    tracing::info!(
+                        place_id,
+                        playing = server.playing,
+                        max_players = server.max_players,
+                        "Selected small public server"
+                    );
+                    let target = LaunchTarget::PlaceJob {
+                        place_id,
+                        job_id: server.id,
+                    };
+                    launch_accounts_with_target(accounts, target, state, client, runtime, platform)
+                }
+                Ok(None) => {
+                    let outcomes = accounts
+                        .into_iter()
+                        .map(|acct| LaunchOutcome {
                             account_id: acct.account_id,
                             user_id: acct.user_id,
                             username: acct.username,
                             result: Err(
-                                "Account cookie is unavailable; unlock the vault and try again."
-                                    .to_owned(),
+                                "No open public servers found for this Place ID.".to_owned()
                             ),
-                        });
-                        continue;
-                    };
+                        })
+                        .collect();
+                    vec![WorkerEvent::LaunchFinished { outcomes }]
+                }
+                Err(err) => {
+                    let outcomes = accounts
+                        .into_iter()
+                        .map(|acct| LaunchOutcome {
+                            account_id: acct.account_id,
+                            user_id: acct.user_id,
+                            username: acct.username,
+                            result: Err(format!("Small server lookup failed: {err}")),
+                        })
+                        .collect();
+                    vec![WorkerEvent::LaunchFinished { outcomes }]
+                }
+            }
+        }
+        WorkerCommand::LaunchJoinUser {
+            accounts,
+            target_user_id,
+        } => {
+            let Some(roblox) = client else {
+                let outcomes = accounts
+                    .into_iter()
+                    .map(|acct| LaunchOutcome {
+                        account_id: acct.account_id,
+                        user_id: acct.user_id,
+                        username: acct.username,
+                        result: Err("Roblox HTTP client is unavailable.".to_owned()),
+                    })
+                    .collect();
+                return vec![WorkerEvent::LaunchFinished { outcomes }];
+            };
 
-                    let ticket_res = roblox.fetch_auth_ticket(&cookie).await;
-                    cookie.clear();
-                    drop(cookie);
+            let Some(query_cookie) = accounts
+                .first()
+                .and_then(|a| state.cookie_cache.get(&a.user_id).cloned())
+            else {
+                let outcomes = accounts
+                    .into_iter()
+                    .map(|acct| LaunchOutcome {
+                        account_id: acct.account_id,
+                        user_id: acct.user_id,
+                        username: acct.username,
+                        result: Err(
+                            "Unlock the vault with at least one selected account first.".to_owned()
+                        ),
+                    })
+                    .collect();
+                return vec![WorkerEvent::LaunchFinished { outcomes }];
+            };
 
-                    let mut ticket = match ticket_res {
-                        Ok(t) => t,
-                        Err(err) => {
-                            tracing::warn!(
-                                user_id = acct.user_id,
-                                error = %err,
-                                "Auth ticket exchange failed"
-                            );
-                            outcomes.push(LaunchOutcome {
+            let mut cookie = query_cookie;
+            let presence_res = runtime.block_on(roblox.get_presences(&cookie, &[target_user_id]));
+            cookie.clear();
+            drop(cookie);
+
+            match presence_res {
+                Ok(list) => {
+                    let target_opt = list.into_iter().find_map(|p| match p.presence {
+                        ram_core::PresenceState::InGame {
+                            place_id: Some(place_id),
+                            job_id: Some(job_id),
+                            ..
+                        } if !job_id.trim().is_empty() => {
+                            Some(LaunchTarget::PlaceJob { place_id, job_id })
+                        }
+                        ram_core::PresenceState::InGame {
+                            place_id: Some(place_id),
+                            ..
+                        } => Some(LaunchTarget::PlaceId { place_id }),
+                        _ => None,
+                    });
+                    if let Some(target) = target_opt {
+                        launch_accounts_with_target(
+                            accounts, target, state, client, runtime, platform,
+                        )
+                    } else {
+                        let outcomes = accounts
+                            .into_iter()
+                            .map(|acct| LaunchOutcome {
                                 account_id: acct.account_id,
                                 user_id: acct.user_id,
                                 username: acct.username,
-                                result: Err(err.to_string()),
-                            });
-                            continue;
-                        }
-                    };
-
-                    let tracker_id = state.next_browser_tracker_id(acct.user_id);
-                    let mut launch_uri = ram_roblox::build_launch_uri(&target, &ticket, tracker_id);
-                    // Zeroize the short-lived authentication ticket immediately after URI build.
-                    ticket.clear();
-                    drop(ticket);
-
-                    let launch_res = platform.launch_uri(&launch_uri);
-                    // Zeroize the launch URI immediately after handing it off to the OS launcher.
-                    launch_uri.clear();
-                    drop(launch_uri);
-
-                    match launch_res {
-                        Ok(()) => {
-                            tracing::info!(
-                                user_id = acct.user_id,
-                                target = ?RedactedLaunchTarget(&target),
-                                "Launched Roblox client"
-                            );
-                            outcomes.push(LaunchOutcome {
-                                account_id: acct.account_id,
-                                user_id: acct.user_id,
-                                username: acct.username,
-                                result: Ok(()),
-                            });
-                        }
-                        Err(err) => {
-                            tracing::warn!(
-                                user_id = acct.user_id,
-                                error = %err,
-                                "Failed to launch Roblox URI"
-                            );
-                            outcomes.push(LaunchOutcome {
-                                account_id: acct.account_id,
-                                user_id: acct.user_id,
-                                username: acct.username,
-                                result: Err(err.to_string()),
-                            });
-                        }
+                                result: Err(
+                                    "That user is not currently in a joinable game (or joins are restricted)."
+                                        .to_owned(),
+                                ),
+                            })
+                            .collect();
+                        vec![WorkerEvent::LaunchFinished { outcomes }]
                     }
                 }
-            });
-
-            vec![WorkerEvent::LaunchFinished { outcomes }]
+                Err(err) => {
+                    let outcomes = accounts
+                        .into_iter()
+                        .map(|acct| LaunchOutcome {
+                            account_id: acct.account_id,
+                            user_id: acct.user_id,
+                            username: acct.username,
+                            result: Err(format!("User presence lookup failed: {err}")),
+                        })
+                        .collect();
+                    vec![WorkerEvent::LaunchFinished { outcomes }]
+                }
+            }
         }
         WorkerCommand::RefreshPresence {
             user_ids,
@@ -1265,4 +1340,105 @@ fn handle_command<P: PlatformBackend>(
             vec![WorkerEvent::ShutdownComplete]
         }
     }
+}
+
+fn launch_accounts_with_target<G, P: PlatformBackend>(
+    accounts: Vec<LaunchAccountRef>,
+    target: LaunchTarget,
+    state: &mut WorkerState<G>,
+    client: Option<&RobloxClient>,
+    runtime: &tokio::runtime::Runtime,
+    platform: &P,
+) -> Vec<WorkerEvent> {
+    let Some(roblox) = client else {
+        let outcomes = accounts
+            .into_iter()
+            .map(|acct| LaunchOutcome {
+                account_id: acct.account_id,
+                user_id: acct.user_id,
+                username: acct.username,
+                result: Err("Roblox HTTP client is unavailable.".to_owned()),
+            })
+            .collect();
+        return vec![WorkerEvent::LaunchFinished { outcomes }];
+    };
+
+    let mut outcomes = Vec::with_capacity(accounts.len());
+    runtime.block_on(async {
+        for acct in accounts {
+            let Some(mut cookie) = state.cookie_cache.get(&acct.user_id).cloned() else {
+                outcomes.push(LaunchOutcome {
+                    account_id: acct.account_id,
+                    user_id: acct.user_id,
+                    username: acct.username,
+                    result: Err(
+                        "Account cookie is unavailable; unlock the vault and try again.".to_owned(),
+                    ),
+                });
+                continue;
+            };
+
+            let ticket_res = roblox.fetch_auth_ticket(&cookie).await;
+            cookie.clear();
+            drop(cookie);
+
+            let mut ticket = match ticket_res {
+                Ok(t) => t,
+                Err(err) => {
+                    tracing::warn!(
+                        user_id = acct.user_id,
+                        error = %err,
+                        "Auth ticket exchange failed"
+                    );
+                    outcomes.push(LaunchOutcome {
+                        account_id: acct.account_id,
+                        user_id: acct.user_id,
+                        username: acct.username,
+                        result: Err(err.to_string()),
+                    });
+                    continue;
+                }
+            };
+
+            let tracker_id = state.next_browser_tracker_id(acct.user_id);
+            let mut launch_uri = ram_roblox::build_launch_uri(&target, &ticket, tracker_id);
+            ticket.clear();
+            drop(ticket);
+
+            let launch_res = platform.launch_uri(&launch_uri);
+            launch_uri.clear();
+            drop(launch_uri);
+
+            match launch_res {
+                Ok(()) => {
+                    tracing::info!(
+                        user_id = acct.user_id,
+                        target = ?RedactedLaunchTarget(&target),
+                        "Launched Roblox client"
+                    );
+                    outcomes.push(LaunchOutcome {
+                        account_id: acct.account_id,
+                        user_id: acct.user_id,
+                        username: acct.username,
+                        result: Ok(()),
+                    });
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        user_id = acct.user_id,
+                        error = %err,
+                        "Failed to launch Roblox URI"
+                    );
+                    outcomes.push(LaunchOutcome {
+                        account_id: acct.account_id,
+                        user_id: acct.user_id,
+                        username: acct.username,
+                        result: Err(err.to_string()),
+                    });
+                }
+            }
+        }
+    });
+
+    vec![WorkerEvent::LaunchFinished { outcomes }]
 }

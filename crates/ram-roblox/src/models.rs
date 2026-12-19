@@ -289,3 +289,36 @@ impl From<PlaceDetailsDto> for PlaceDetails {
         }
     }
 }
+
+/// Public Roblox game server summary returned by `GET /v1/games/{placeId}/servers/Public`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicServer {
+    pub id: String,
+    pub playing: u32,
+    pub max_players: u32,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct PublicServersResponseDto {
+    #[serde(default)]
+    pub(crate) data: Vec<PublicServerDto>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct PublicServerDto {
+    pub(crate) id: String,
+    #[serde(default)]
+    pub(crate) playing: u32,
+    #[serde(rename = "maxPlayers", default)]
+    pub(crate) max_players: u32,
+}
+
+impl From<PublicServerDto> for PublicServer {
+    fn from(dto: PublicServerDto) -> Self {
+        Self {
+            id: dto.id,
+            playing: dto.playing,
+            max_players: dto.max_players,
+        }
+    }
+}

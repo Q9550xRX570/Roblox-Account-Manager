@@ -621,17 +621,75 @@ impl RamApp {
                         }
                     }
 
-                    let drop_btn = Button::new(RichText::new("v").color(palette.text_secondary))
-                        .fill(palette.bg_elevated)
-                        .stroke(Stroke::new(1.0, palette.border_subtle))
-                        .corner_radius(CornerRadius::same(ROUNDING_CONTROL));
-                    if ui
-                        .add_sized([drop_w, 38.0], drop_btn)
-                        .on_hover_text("Advanced launch (Job ID)")
-                        .clicked()
-                    {
-                        open_advanced_launch = true;
-                    }
+                    let drop_resp = ui.add_sized(
+                        [drop_w, 38.0],
+                        Button::new(RichText::new("v").color(palette.text_secondary))
+                            .fill(palette.bg_elevated)
+                            .stroke(Stroke::new(1.0, palette.border_subtle))
+                            .corner_radius(CornerRadius::same(ROUNDING_CONTROL)),
+                    );
+                    egui::Popup::menu(&drop_resp).show(|ui| {
+                        ui.set_min_width(150.0);
+                        if ui.button("Join User").clicked() {
+                            self.state.active_modal = ActiveModal::JoinUser {
+                                user_id_input: String::new(),
+                                error: None,
+                            };
+                            ui.close();
+                        }
+                        if ui.button("Job ID").clicked() {
+                            open_advanced_launch = true;
+                            ui.close();
+                        }
+                        if ui.button("Small Server").clicked() {
+                            let targets = self.state.selected_launch_refs();
+                            if targets.is_empty() {
+                                self.state.quick_join.error =
+                                    Some("Select an account in the list first.".to_owned());
+                            } else {
+                                match self.state.quick_join.place_id_input.trim().parse::<u64>() {
+                                    Ok(place_id) if place_id > 0 => {
+                                        self.state.quick_join.error = None;
+                                        self.state.quick_join.submitting = true;
+                                        self.state.record_recent_place(place_id, None);
+                                        save_requested = true;
+                                        launch_cmds.push(WorkerCommand::LaunchSmallServer {
+                                            accounts: targets,
+                                            place_id,
+                                        });
+                                    }
+                                    _ => {
+                                        self.state.quick_join.error = Some(
+                                            "Enter a valid numeric Place ID first.".to_owned(),
+                                        );
+                                    }
+                                }
+                            }
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui.button("Save Current Game").clicked() {
+                            match self.state.quick_join.place_id_input.trim().parse::<u64>() {
+                                Ok(place_id) if place_id > 0 => {
+                                    self.state.quick_join.error = None;
+                                    self.state.record_recent_place(place_id, None);
+                                    save_requested = true;
+                                    let msg = format!("Saved Place {place_id} to Recent games.");
+                                    self.state.notice = Some(StatusNotice::success(msg.clone()));
+                                    self.state.log_activity(
+                                        NoticeKind::Success,
+                                        msg,
+                                        now_unix_secs(),
+                                    );
+                                }
+                                _ => {
+                                    self.state.quick_join.error =
+                                        Some("Enter a valid numeric Place ID to save.".to_owned());
+                                }
+                            }
+                            ui.close();
+                        }
+                    });
                 });
 
                 ui.add_space(12.0);
@@ -920,6 +978,9 @@ impl eframe::App for RamApp {
                 for cmd in launch_cmds {
                     self.worker.send(cmd);
                 }
+                if let Some(cmd) = show_join_user_modal(ui, &mut self.state, &palette) {
+                    self.worker.send(cmd);
+                }
             });
 
             if dismiss_notice {
@@ -946,4 +1007,89 @@ impl eframe::App for RamApp {
         self.state.multi_instance_status = MultiInstanceStatus::Disabled;
         self.worker.send(WorkerCommand::Shutdown);
     }
+}
+
+fn show_join_user_modal(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    palette: &ThemePalette,
+) -> Option<WorkerCommand> {
+    if !matches!(state.active_modal, ActiveModal::JoinUser { .. }) {
+        return None;
+    }
+
+    let targets = state.selected_launch_refs();
+    let mut open = true;
+    let mut close_now = false;
+    let mut submitted_user_id: Option<u64> = None;
+
+    egui::Window::new("Join User")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ui.ctx(), |ui| {
+            let ActiveModal::JoinUser {
+                user_id_input,
+                error,
+            } = &mut state.active_modal
+            else {
+                return;
+            };
+            ui.set_width(340.0);
+            ui.label(
+                RichText::new("Enter the Roblox User ID to join their current server:")
+                    .color(palette.text_secondary)
+                    .small(),
+            );
+            ui.add_space(4.0);
+            ui.add_sized(
+                [ui.available_width(), 26.0],
+                TextEdit::singleline(user_id_input).hint_text("e.g. 123456789"),
+            );
+            if let Some(err) = error {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(err.as_str())
+                        .color(palette.status_error)
+                        .small(),
+                );
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let join_btn = Button::new(RichText::new("Join").color(palette.on_accent()))
+                    .fill(palette.accent);
+                if ui.add(join_btn).clicked() {
+                    if targets.is_empty() {
+                        *error = Some("Select an account in the list first.".to_owned());
+                    } else {
+                        match user_id_input.trim().parse::<u64>() {
+                            Ok(uid) if uid > 0 => {
+                                submitted_user_id = Some(uid);
+                            }
+                            _ => {
+                                *error = Some("Enter a valid numeric Roblox User ID.".to_owned());
+                            }
+                        }
+                    }
+                }
+                if ui.button("Cancel").clicked() {
+                    close_now = true;
+                }
+            });
+        });
+
+    if let Some(target_user_id) = submitted_user_id {
+        state.quick_join.submitting = true;
+        state.quick_join.error = None;
+        state.active_modal = ActiveModal::None;
+        return Some(WorkerCommand::LaunchJoinUser {
+            accounts: targets,
+            target_user_id,
+        });
+    }
+    if !open || close_now {
+        state.active_modal = ActiveModal::None;
+    }
+    None
 }

@@ -433,10 +433,40 @@ fn show_bottom_bar(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) {
                 .corner_radius(CornerRadius::same(ROUNDING_CONTROL)),
         );
         egui::Popup::menu(&menu_resp).show(|ui| {
-            if ui.button("Open Browser Login").clicked() {
-                let _ = open_roblox_login_browser();
-                ui.close();
+            for (kind, label) in [
+                (crate::platform::BrowserKind::Chrome, "Open Isolated Chrome"),
+                (
+                    crate::platform::BrowserKind::Firefox,
+                    "Open Isolated Firefox",
+                ),
+                (
+                    crate::platform::BrowserKind::Default,
+                    "Open Default Browser",
+                ),
+            ] {
+                if ui.button(label).clicked() {
+                    match crate::platform::open_browser_login(kind, &state.data_dir) {
+                        Ok(msg) => {
+                            state.notice = Some(StatusNotice::info(msg.clone()));
+                            state.log_activity(
+                                crate::state::NoticeKind::Info,
+                                msg,
+                                now_unix_secs(),
+                            );
+                        }
+                        Err(err) => {
+                            state.notice = Some(StatusNotice::warning(err.clone()));
+                            state.log_activity(
+                                crate::state::NoticeKind::Warning,
+                                err,
+                                now_unix_secs(),
+                            );
+                        }
+                    }
+                    ui.close();
+                }
             }
+            ui.separator();
             if ui.button("Paste Single Cookie").clicked() {
                 state.import_form.mode = ImportMode::Single;
                 state.import_form.outcomes.clear();

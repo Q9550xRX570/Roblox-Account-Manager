@@ -21,7 +21,8 @@ use zeroize::Zeroizing;
 use crate::RobloxError;
 use crate::models::{
     AuthenticatedUser, AvatarHeadshot, ClientConfig, HeadshotSize, PlaceDetails, PlaceDetailsDto,
-    PresenceRequest, PresenceResponseDto, ThumbnailResponseDto, UserPresence,
+    PresenceRequest, PresenceResponseDto, PublicServer, PublicServersResponseDto,
+    ThumbnailResponseDto, UserPresence,
 };
 
 const ROBLOX_REFERER: &str = "https://www.roblox.com/";
@@ -275,6 +276,37 @@ impl RobloxClient {
         }
 
         Ok(results)
+    }
+
+    /// Find the lowest-population non-full public server for `place_id`.
+    ///
+    /// Endpoint: `GET /v1/games/{placeId}/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=10`
+    pub async fn find_small_public_server(
+        &self,
+        place_id: u64,
+    ) -> Result<Option<PublicServer>, RobloxError> {
+        let url = format!(
+            "{}/v1/games/{place_id}/servers/Public",
+            self.config.endpoints.games_base
+        );
+        let response = self
+            .send_with_retry(Method::GET, |_| {
+                Ok(self.http.get(&url).query(&[
+                    ("sortOrder", "Asc"),
+                    ("excludeFullGames", "true"),
+                    ("limit", "10"),
+                ]))
+            })
+            .await?;
+
+        let parsed: PublicServersResponseDto = decode_json(response).await?;
+        let best = parsed
+            .data
+            .into_iter()
+            .filter(|s| !s.id.trim().is_empty() && s.playing < s.max_players)
+            .min_by_key(|s| s.playing)
+            .map(PublicServer::from);
+        Ok(best)
     }
 
     async fn send_with_retry<F>(

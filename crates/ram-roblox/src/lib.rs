@@ -12,6 +12,6 @@ pub use client::RobloxClient;
 pub use error::RobloxError;
 pub use launch::{build_launch_uri, build_launch_uri_at, parse_private_server_link};
 pub use models::{
-    AuthenticatedUser, AvatarHeadshot, ClientConfig, HeadshotSize, PlaceDetails, RobloxEndpoints,
-    UserPresence,
+    AuthenticatedUser, AvatarHeadshot, ClientConfig, HeadshotSize, PlaceDetails, PublicServer,
+    RobloxEndpoints, UserPresence,
 };

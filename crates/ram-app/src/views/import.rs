@@ -9,7 +9,7 @@ use egui::{
     Button, CornerRadius, Frame, Margin, RichText, ScrollArea, Stroke, TextEdit, Ui, Window,
 };
 
-use crate::platform::{now_unix_secs, open_roblox_login_browser};
+use crate::platform::now_unix_secs;
 use crate::state::{ActiveModal, AppState, ImportMode, NoticeKind, StatusNotice, parse_tags};
 use crate::theme::{ROUNDING_CONTROL, ThemePalette};
 use crate::worker::WorkerCommand;
@@ -60,22 +60,37 @@ pub fn show(ui: &mut Ui, state: &mut AppState, palette: &ThemePalette) -> Vec<Wo
                     .small(),
                 );
                 ui.add_space(6.0);
-                if ui.button("Open Roblox Login in Browser").clicked() {
-                    match open_roblox_login_browser() {
-                        Ok(()) => {
-                            let msg = "Opened https://www.roblox.com/login in your default browser.";
-                            state.notice = Some(StatusNotice::info(msg));
-                            state.log_activity(NoticeKind::Info, msg, now_unix_secs());
-                        }
-                        Err(err) => {
-                            state.import_form.error = Some(err);
+                ui.horizontal_wrapped(|ui| {
+                    for (kind, label) in [
+                        (crate::platform::BrowserKind::Chrome, "Isolated Chrome"),
+                        (crate::platform::BrowserKind::Firefox, "Isolated Firefox"),
+                        (crate::platform::BrowserKind::Default, "Default Browser"),
+                    ] {
+                        if ui.button(label).clicked() {
+                            match crate::platform::open_browser_login(kind, &state.data_dir) {
+                                Ok(msg) => {
+                                    state.notice = Some(StatusNotice::info(msg.clone()));
+                                    state.log_activity(NoticeKind::Info, msg, now_unix_secs());
+                                }
+                                Err(err) => {
+                                    state.import_form.error = Some(err);
+                                }
+                            }
                         }
                     }
-                }
+                });
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(
-                        "Optional: To save the account here for one-click launching, copy its .ROBLOSECURITY cookie from browser DevTools (F12 → Application → Cookies → roblox.com) and paste it below.",
+                        "Isolated Chrome / Firefox opens a brand-new separate profile under app data. It never touches, reads, or deletes your main browser accounts (bypasses Roblox's 5-account limit).",
+                    )
+                    .color(palette.text_muted)
+                    .small(),
+                );
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(
+                        "Optional: To save the account here for one-click launching, copy its .ROBLOSECURITY cookie from DevTools (F12 → Application → Cookies → roblox.com) and paste it below.",
                     )
                     .color(palette.text_muted)
                     .small(),

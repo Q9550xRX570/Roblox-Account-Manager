@@ -1144,6 +1144,10 @@ pub enum ActiveModal {
         name: String,
         error: Option<String>,
     },
+    JoinUser {
+        user_id_input: String,
+        error: Option<String>,
+    },
     RestoreBackup(RestoreBackupForm),
 }
 
