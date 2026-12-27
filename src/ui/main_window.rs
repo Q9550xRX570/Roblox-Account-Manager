@@ -46,6 +46,7 @@ pub struct MainWindow {
     opened_at: Option<f64>,
     size: Vec2,
     pub visible: bool,
+    pub minimized: bool,
     categories: Categories,
     detached: Vec<Detached>,
     press: Option<Press>,
@@ -68,6 +69,7 @@ impl MainWindow {
             opened_at: Some(f64::MIN),
             size: saved_size(&core.settings),
             visible: true,
+            minimized: false,
             categories: Categories::load(&core.settings.load()),
             detached: Vec::new(),
             press: None,
@@ -433,12 +435,14 @@ impl App {
             (WindowKey::Page(page), WindowNews::CloseRequested) => self.reattach(page),
             (WindowKey::Main, WindowNews::Resized(size)) => {
                 self.main.size = size;
+                self.main.minimized = false;
                 self.core.restart_timer("window size", Duration::from_millis(400), |app| {
                     let size = app.main.size;
                     let size = json!([size.x.round() as i64, size.y.round() as i64]);
                     app.core.save_setting("main_window_size", size);
                 });
             }
+            (WindowKey::Main, WindowNews::Minimized(minimized)) => self.main.minimized = minimized,
             (WindowKey::Page(page), WindowNews::Resized(size)) => {
                 if let Some(window) = self.main.detached.iter_mut().find(|window| window.page == page) {
                     window.size = size;

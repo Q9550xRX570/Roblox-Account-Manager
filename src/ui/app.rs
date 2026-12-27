@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use egui::Ui;
 use serde_json::Value;
 
+use super::appearance::Appearance;
 use super::dialogs::{Dialog, Dialogs, Message};
 use super::host::Shell;
 use super::main_window::MainWindow;
@@ -41,6 +42,7 @@ use crate::features::roblox_settings::RobloxSettings;
 use crate::features::shortcuts::Shortcuts;
 use crate::platform::keys::GlobalShortcut;
 use crate::say;
+use crate::theme::Role;
 
 /// Work for the interface thread, sent by other threads.
 pub type Job = Box<dyn FnOnce(&mut App) + Send>;
@@ -97,6 +99,7 @@ pub struct Core {
     pub data_dir: PathBuf,
     pub store: Arc<AccountStore>,
     pub settings: Settings,
+    pub appearance: Appearance,
     pub groups: Arc<Groups>,
     pub recent: Arc<RecentGames>,
     pub favorites: Arc<Favorites>,
@@ -302,6 +305,7 @@ impl App {
             groups: Arc::new(Groups::open(data_dir)),
             recent: Arc::new(RecentGames::open(data_dir)),
             favorites: Arc::new(Favorites::open(data_dir)),
+            appearance: Appearance::new(data_dir, settings.clone(), &tasks),
             settings,
             tasks,
             dialogs: Dialogs::default(),
@@ -359,6 +363,12 @@ impl App {
         self.core.timers.iter().map(|timer| timer.at).min()
     }
 
+    pub(super) fn background_failed(&mut self, path: &str, text: String) {
+        if let Some(failure) = self.core.appearance.failed(path, text) {
+            self.core.show_failure(&failure);
+        }
+    }
+
     pub fn show_page(&mut self, page: Page, ui: &mut Ui, rect: egui::Rect) {
         self.pages.show(page, &mut self.core, ui, rect);
     }
@@ -378,6 +388,14 @@ impl Shell for App {
         let mut windows = self.main.windows(&self.core);
         windows.extend(self.core.dialogs.windows(ctx));
         windows.extend(self.pages.anti_afk.note().map(|(text, size)| mouse_note::window(ctx, text, size)));
+        let background = &mut self.core.appearance.background;
+        background.keep(|key| windows.iter().any(|window| window.key == key));
+        let is_seen = |window: &WindowSpec| match window.key {
+            WindowKey::Main => window.visible && !self.main.minimized,
+            WindowKey::Page(_) => window.visible,
+            _ => false,
+        };
+        background.pause(!windows.iter().any(is_seen));
         windows
     }
 
@@ -398,8 +416,12 @@ impl Shell for App {
         self.run_actions();
     }
 
-    fn backdrop(&mut self, _key: WindowKey, _size: [usize; 2]) -> Backdrop<'_> {
-        Backdrop::Color(style().solid_bg)
+    fn backdrop(&mut self, key: WindowKey, size: [usize; 2]) -> Backdrop<'_> {
+        let s = style();
+        let has_picture = s.media && !matches!(key, WindowKey::Splash | WindowKey::MouseNote);
+        let background = &mut self.core.appearance.background;
+        let picture = if has_picture { background.picture(key, size, s.palette[Role::Bg]) } else { None };
+        picture.map_or(Backdrop::Color(s.solid_bg), Backdrop::Picture)
     }
 
     fn key(&mut self, window: WindowKey, input: &KeyInput) -> bool {

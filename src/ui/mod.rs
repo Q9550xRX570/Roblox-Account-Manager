@@ -3,6 +3,8 @@
 mod account_row;
 mod actions;
 pub mod app;
+pub mod appearance;
+pub mod background;
 pub mod dialogs;
 pub mod fonts;
 pub mod glyphs;

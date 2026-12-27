@@ -4,8 +4,9 @@ use std::collections::HashMap;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use egui::epaint::ClippedShape;
 use egui::{
-    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase,
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase,
     Vec2, ViewportId, ViewportInfo, vec2,
 };
 
@@ -20,13 +21,14 @@ pub struct Headless {
     size: Vec2,
     scale: f32,
     time: f64,
+    shapes: Vec<ClippedShape>,
     pixels: Vec<u32>,
 }
 
 impl Headless {
     pub fn new(size: Vec2, scale: f32) -> Self {
         let (ctx, renderer) = super::new_context();
-        Self { ctx, renderer, size, scale, time: 0.0, pixels: Vec::new() }
+        Self { ctx, renderer, size, scale, time: 0.0, shapes: Vec::new(), pixels: Vec::new() }
     }
 
     pub fn resize(&mut self, size: Vec2) {
@@ -38,8 +40,8 @@ impl Headless {
         [(self.size.x * self.scale).round() as usize, (self.size.y * self.scale).round() as usize]
     }
 
-    /// Runs one pass and paints it.
-    pub fn frame(&mut self, events: Vec<Event>, background: Color32, run: impl FnMut(&mut egui::Ui)) {
+    /// Runs one pass. [`Self::paint`] draws it.
+    pub fn run(&mut self, events: Vec<Event>, run: impl FnMut(&mut egui::Ui)) {
         self.time += 1.0 / 60.0;
         let mut input = RawInput {
             screen_rect: Some(Rect::from_min_size(Default::default(), self.size)),
@@ -53,14 +55,18 @@ impl Headless {
             ViewportInfo { native_pixels_per_point: Some(self.scale), focused: Some(true), ..Default::default() },
         );
         let output = self.ctx.run_ui(input, run);
+        self.renderer.update_textures(output.textures_delta);
+        self.shapes = output.shapes;
+    }
+
+    pub fn paint(&mut self, backdrop: Backdrop) {
         let [width, height] = self.resolution();
         self.pixels.resize(width * height, 0);
-        self.renderer.update_textures(output.textures_delta);
         self.renderer.paint(
             &self.ctx,
             &mut Canvas { pixels: &mut self.pixels, width, height },
-            Backdrop::Color(background),
-            output.shapes,
+            backdrop,
+            std::mem::take(&mut self.shapes),
             self.scale,
         );
     }
@@ -100,12 +106,9 @@ impl Stage {
         for spec in specs {
             let window = self.windows.entry(spec.key).or_insert_with(|| Headless::new(spec.size, self.scale));
             window.resize(spec.size);
-            let color = match self.app.backdrop(spec.key, window.resolution()) {
-                Backdrop::Color(color) => color,
-                _ => Color32::BLACK,
-            };
             let events = if target == spec.key { events.to_vec() } else { Vec::new() };
-            window.frame(events, color, |ui| self.app.show(spec.key, ui));
+            window.run(events, |ui| self.app.show(spec.key, ui));
+            window.paint(self.app.backdrop(spec.key, window.resolution()));
         }
     }
 
