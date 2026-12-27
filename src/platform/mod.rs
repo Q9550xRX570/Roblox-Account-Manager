@@ -14,5 +14,5 @@ pub mod tray;
 #[cfg_attr(not(windows), path = "other/mod.rs")]
 mod system;
 pub use system::{
-    active_window, choose_file, machine, native_error, open_link, set_program_id, shows_animations, system_name,
+    Videos, active_window, choose_file, machine, native_error, open_link, set_program_id, shows_animations, system_name,
 };

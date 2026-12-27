@@ -17,6 +17,7 @@ use image::codecs::gif::GifDecoder;
 use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageReader, RgbaImage, imageops};
 
 use super::window::WindowKey;
+use crate::platform::Videos;
 use crate::theme::media::Kind;
 use crate::theme::{Background, Rgb};
 
@@ -219,16 +220,17 @@ fn play(path: &Path, shared: &Shared, refresh: &dyn Fn()) -> Result<(), String> 
     }
     match Kind::of(path) {
         Some(Kind::Picture(format)) => {
-            let picture = read_picture(path, format).map_err(|error| format!("The image could not be decoded: {error}"))?;
+            let picture =
+                read_picture(path, format).map_err(|error| format!("The image could not be decoded: {error}"))?;
             shared.publish(&picture, refresh);
             shared.wait(Some(&picture), None, refresh);
             Ok(())
         }
-        Some(Kind::Gif) => {
-            play_gif(path, shared, refresh)
-                .map_err(|_| "The GIF could not be decoded. Choose another background file.".into())
+        Some(Kind::Gif) => play_gif(path, shared, refresh)
+            .map_err(|_| "The GIF could not be decoded. Choose another background file.".into()),
+        Some(_) => {
+            play_video(path, shared, refresh).map_err(|error| format!("The media could not be decoded: {error}"))
         }
-        Some(_) => play_video(path, shared, refresh).map_err(|error| format!("The media could not be decoded: {error}")),
         None => Err("This media format is unsupported. Choose an image, GIF, or video.".into()),
     }
 }
@@ -292,8 +294,22 @@ fn play_gif(path: &Path, shared: &Shared, refresh: &dyn Fn()) -> Result<(), imag
     }
 }
 
-fn play_video(_path: &Path, _shared: &Shared, _refresh: &dyn Fn()) -> Result<(), String> {
-    Err("Videos are not supported on this system.".into())
+fn play_video(path: &Path, shared: &Shared, refresh: &dyn Fn()) -> Result<(), String> {
+    let videos = Videos::new()?;
+    let mut clock = Clock::new(shared, refresh);
+    loop {
+        let mut video = videos.open(path)?;
+        let mut any = false;
+        while let Some((picture, length)) = video.next()? {
+            any = true;
+            if !clock.show(picture, length) {
+                return Ok(());
+            }
+        }
+        if !any {
+            return Err("The video has no pictures.".into());
+        }
+    }
 }
 
 /// Multiplies the colors by the opacity and makes a picture smaller when it is too large.

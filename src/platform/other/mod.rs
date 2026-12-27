@@ -238,3 +238,24 @@ impl Tray {
         Err(TrayError::Unavailable)
     }
 }
+
+/// Videos need the decoders of Windows.
+pub struct Videos;
+
+pub enum Video {}
+
+impl Videos {
+    pub fn new() -> Result<Self, String> {
+        Err("Videos are not supported on this system.".into())
+    }
+
+    pub fn open(&self, _path: &Path) -> Result<Video, String> {
+        Err("Videos are not supported on this system.".into())
+    }
+}
+
+impl Video {
+    pub fn next(&mut self) -> Result<Option<(image::RgbaImage, Duration)>, String> {
+        match *self {}
+    }
+}

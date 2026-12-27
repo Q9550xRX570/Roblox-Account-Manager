@@ -16,14 +16,13 @@ or Selenium.
 - Auto-Rejoin, Anti-AFK with recorded keys, Multi Roblox and the Headless Manager
 - Window grid with a shortcut, window titles with account names, RAM limit, Roblox downloader
 - Editor for the settings of Roblox
-- Themes with an editor, pictures and GIFs behind the interface, import and export
+- Themes with an editor, pictures, GIFs and videos behind the interface, import and export
 - Encryption bound to the computer or to a password, backups with a password
 - WebSocket server for scripts
 
 ## What is missing
 
-- The icon in the system tray and the loading screen
-- Videos as a background
+- Tests with real Roblox accounts on Windows. Expect small problems and report them.
 
 ## Download
 

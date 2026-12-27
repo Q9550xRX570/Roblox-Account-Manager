@@ -22,6 +22,7 @@ mod processes;
 mod screen;
 mod security;
 mod tray;
+mod video;
 
 pub use color_pick::ColorPick;
 pub use files::{choose_file, create_shortcut};
@@ -34,6 +35,7 @@ pub use screen::{
 };
 pub use security::{FileLock, NamedMutex, TrustedProgram, is_admin, restart_as_admin, signer_of};
 pub use tray::Tray;
+pub use video::Videos;
 
 /// Hides the console window of a program that has one.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
