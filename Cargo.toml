@@ -38,6 +38,7 @@ sha1 = "0.11"
 sha2 = "0.11"
 skrifa = "0.49"
 softbuffer = { version = "0.4.8", default-features = false }
+tungstenite = "0.30"
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip", "win-system-proxy"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
