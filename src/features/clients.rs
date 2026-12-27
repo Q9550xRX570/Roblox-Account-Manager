@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
 use chrono::NaiveDateTime;
@@ -63,15 +63,15 @@ pub fn is_running(client: Identity) -> bool {
 }
 
 /// The web page encodes the sign in front of the number, as `%3A` or `%3D`.
-fn tracker_pattern() -> Regex {
-    Regex::new(r"(?i)browsertrackerid(?:%3[ad]|[^0-9]){0,32}(\d+)").expect("a valid pattern")
-}
+static TRACKER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)browsertrackerid(?:%3[ad]|[^0-9]){0,32}(\d+)").expect("a valid pattern"));
+/// The time in the name of a log.
+static STAMP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d{8}T\d{6}Z").expect("a valid pattern"));
 
 /// The number in the command line that tells which launch started the client.
 pub fn tracker(pid: u32) -> Option<String> {
     let line = process::command_line(pid)?;
-    let numbers: HashSet<String> =
-        tracker_pattern().captures_iter(&line).map(|found| found[1].to_owned()).collect();
+    let numbers: HashSet<String> = TRACKER.captures_iter(&line).map(|found| found[1].to_owned()).collect();
     if numbers.len() == 1 { numbers.into_iter().next() } else { None }
 }
 
@@ -95,7 +95,7 @@ fn logs_folder() -> PathBuf {
 
 /// The time in a name like `0.650.1_20241119T110101Z_Player_12345_last.log`.
 fn log_time(name: &str) -> Option<i64> {
-    let stamp = Regex::new(r"\d{8}T\d{6}Z").expect("a valid pattern").find(name)?;
+    let stamp = STAMP.find(name)?;
     let time = NaiveDateTime::parse_from_str(stamp.as_str(), "%Y%m%dT%H%M%SZ").ok()?;
     Some(time.and_utc().timestamp())
 }
@@ -110,7 +110,7 @@ fn read_log(path: &Path, time: i64) -> Option<Log> {
     if user_id.is_empty() || !user_id.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    let tracker = tracker_pattern().captures(&text).map(|found| found[1].to_owned());
+    let tracker = TRACKER.captures(&text).map(|found| found[1].to_owned());
     Some(Log { path: path.to_owned(), time, user_id: user_id.to_owned(), tracker })
 }
 

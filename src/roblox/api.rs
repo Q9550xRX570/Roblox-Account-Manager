@@ -10,6 +10,9 @@ use crate::core::{Failure, Outcome};
 use crate::net::{NetError, Request};
 use crate::say;
 
+/// Longer than this nobody waits for a name, whatever Roblox asks for.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
 /// Waits between tries. Tests do not wait.
 pub(crate) fn pause(time: Duration) {
     if !cfg!(test) {
@@ -94,10 +97,15 @@ pub fn find_user_id(username: &str, tries: u32) -> Option<u64> {
                 return id;
             }
             Ok((None, reply)) if reply.status == 429 => {
+                if last {
+                    say!("[WARNING] Rate limited getting user ID for '{username}'. {step}");
+                    break;
+                }
                 let wait = reply
                     .header("retry-after")
                     .and_then(|seconds| seconds.trim().parse().ok())
-                    .map_or(backoff, Duration::from_secs);
+                    .map_or(backoff, Duration::from_secs)
+                    .min(LONGEST_WAIT);
                 say!(
                     "[WARNING] Rate limited getting user ID for '{username}'. Retrying in {}s... {step}",
                     wait.as_secs()
