@@ -8,6 +8,7 @@ pub mod keys;
 pub mod process;
 pub mod screen;
 pub mod security;
+pub mod tray;
 
 #[cfg_attr(windows, path = "windows/mod.rs")]
 #[cfg_attr(not(windows), path = "other/mod.rs")]

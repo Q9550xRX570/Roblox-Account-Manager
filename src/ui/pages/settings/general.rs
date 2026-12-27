@@ -3,6 +3,7 @@
 use super::form::{Form, Number};
 use crate::features::shortcuts::Place;
 use crate::say;
+use crate::ui::actions::tray;
 use crate::ui::app::{App, Core};
 
 /// A shortcut that is on or off.
@@ -41,7 +42,10 @@ impl General {
         }
         let hint = "Keep Evanovar RAM running in the system tray when the main window is closed.\n\
             Use the tray icon to show the window again or exit the application.";
-        form.setting("hide_to_system_tray", false, "Hide to System Tray", hint);
+        let on = form.core.settings.flag(tray::SETTING, false);
+        if let Some(on) = form.check_box("Hide to System Tray", on, true, hint) {
+            form.core.act(move |app| app.set_tray(on));
+        }
         let hint = "Fade between pages and highlight buttons when you point at or click them.\n\
             Turned off automatically when Windows animations are off. Takes effect on the next start.";
         form.setting("ui_animations", true, "Smooth Animations", hint);

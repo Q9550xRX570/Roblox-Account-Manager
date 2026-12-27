@@ -72,6 +72,10 @@ impl App {
         true
     }
 
+    pub(super) fn theme_is_changed(&mut self) -> bool {
+        self.themes().is_changed()
+    }
+
     /// Runs `then` once there are no unsaved changes. The user can also stay here.
     pub fn leave_theme(&mut self, then: impl FnOnce(&mut Self) + 'static) {
         if self.themes().busy {

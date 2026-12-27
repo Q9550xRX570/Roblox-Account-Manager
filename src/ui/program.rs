@@ -9,6 +9,7 @@ use super::dialogs::Message;
 use super::host::{Shell, Waker};
 use super::raster::Backdrop;
 use super::recorder::KeyInput;
+use super::splash::{self, Splash};
 use super::style::style;
 use super::unlock::{Unlock, Unlocked};
 use super::window::{WindowKey, WindowNews, WindowRequest, WindowSpec};
@@ -65,6 +66,10 @@ impl Program {
             app.core.after(Duration::from_millis(500), App::quit);
             self.app = Some(app);
             return;
+        }
+        if app.core.settings.flag("startup_splash", true) {
+            app.splash = Some(Splash::default());
+            app.core.after(Duration::from_secs_f32(splash::TIME), |app| app.splash = None);
         }
         app.start_services();
         updater::clean_up(app.core.program.clone());

@@ -9,8 +9,8 @@ use std::process::{Command, Stdio};
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TASKMODAL, MessageBoxW,
-    SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    GetForegroundWindow, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TASKMODAL, MessageBoxW, SPI_GETCLIENTAREAANIMATION,
+    SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
@@ -21,6 +21,7 @@ pub mod machine;
 mod processes;
 mod screen;
 mod security;
+mod tray;
 
 pub use color_pick::ColorPick;
 pub use files::{choose_file, create_shortcut};
@@ -32,6 +33,7 @@ pub use screen::{
     title_of, window_exists, windows_of, work_area,
 };
 pub use security::{FileLock, NamedMutex, TrustedProgram, is_admin, restart_as_admin, signer_of};
+pub use tray::Tray;
 
 /// Hides the console window of a program that has one.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;

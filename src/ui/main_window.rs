@@ -87,7 +87,7 @@ impl MainWindow {
 
     /// Whether the page can be seen, in this or its own window.
     pub fn shows(&self, page: Page) -> bool {
-        (self.visible && self.page == page) || self.is_detached(page)
+        self.visible && (self.page == page || self.is_detached(page))
     }
 
     pub(super) fn windows(&self, core: &Core) -> Vec<WindowSpec> {
@@ -460,8 +460,8 @@ impl App {
         self.core.request(WindowKey::Main, WindowRequest::Minimize);
     }
 
-    pub fn close_main(&mut self) {
-        self.quit();
+    pub(super) fn bring_to_front(&mut self) {
+        self.core.request(WindowKey::Main, WindowRequest::Focus);
     }
 }
 

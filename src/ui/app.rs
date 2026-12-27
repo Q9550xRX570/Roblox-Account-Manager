@@ -17,6 +17,7 @@ use super::mouse_note;
 use super::pages::{Page, Pages};
 use super::raster::Backdrop;
 use super::recorder::{KeyInput, Recorder};
+use super::splash::{self, Splash};
 use super::style::style;
 use super::widgets::{Menu, MenuResult, OpenMenu};
 use super::window::{WindowKey, WindowNews, WindowRequest, WindowSpec};
@@ -42,6 +43,7 @@ use crate::features::roblox_settings::RobloxSettings;
 use crate::features::shortcuts::Shortcuts;
 use crate::features::websocket::WebSocketServer;
 use crate::platform::keys::GlobalShortcut;
+use crate::platform::tray::Tray;
 use crate::say;
 use crate::theme::Role;
 
@@ -238,6 +240,9 @@ pub struct App {
     pub main: MainWindow,
     receiver: Receiver<Job>,
     quit: bool,
+    /// The icon next to the clock, while the windows can hide there.
+    pub(super) tray: Option<Tray>,
+    pub(super) splash: Option<Splash>,
     /// Whether the program has to be started again after its end.
     pub starts_again: bool,
     /// Whether the next start uses the folder from the settings again.
@@ -326,7 +331,18 @@ impl App {
         };
         let main = MainWindow::new(&core);
         let pages = Pages::new(&core);
-        Self { core, pages, main, receiver, quit: false, starts_again: false, forgets_data_dir: false, after_theme_save: None }
+        Self {
+            core,
+            pages,
+            main,
+            receiver,
+            quit: false,
+            tray: None,
+            splash: None,
+            starts_again: false,
+            forgets_data_dir: false,
+            after_theme_save: None,
+        }
     }
 
     pub fn quit(&mut self) {
@@ -395,6 +411,9 @@ impl App {
 
 impl Shell for App {
     fn windows(&mut self, ctx: &egui::Context) -> Vec<WindowSpec> {
+        if self.splash.is_some() {
+            return vec![splash::window()];
+        }
         let mut windows = self.main.windows(&self.core);
         windows.extend(self.core.dialogs.windows(ctx));
         windows.extend(self.pages.anti_afk.note().map(|(text, size)| mouse_note::window(ctx, text, size)));
@@ -420,7 +439,11 @@ impl Shell for App {
                     mouse_note::show(ui, text, size);
                 }
             }
-            WindowKey::Splash => {}
+            WindowKey::Splash => {
+                if let Some(splash) = &mut self.splash {
+                    splash.show(ui);
+                }
+            }
         }
         self.show_menu(key, ui);
         self.run_actions();

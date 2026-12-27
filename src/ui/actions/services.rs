@@ -3,6 +3,7 @@
 use crate::features::headless;
 use crate::roblox::launch;
 use crate::say;
+use crate::ui::actions::tray;
 use crate::ui::app::App;
 use crate::ui::dialogs::AutoHide;
 
@@ -34,10 +35,14 @@ impl App {
         self.apply_saved_roblox_settings();
         self.core.websocket.update();
         self.check_chromium();
+        if self.core.settings.flag(tray::SETTING, false) {
+            self.set_tray(true);
+        }
     }
 
     /// Stops everything and undoes changes that belong to the running program.
     pub fn stop_services(&mut self) {
+        self.tray = None;
         self.release_grid_keys();
         self.core.cookies.stop();
         self.core.websocket.stop();

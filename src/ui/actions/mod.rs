@@ -10,6 +10,7 @@ mod multi_roblox;
 mod roblox;
 mod services;
 mod themes;
+pub mod tray;
 
 use std::path::PathBuf;
 

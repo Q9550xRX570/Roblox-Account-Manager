@@ -11,6 +11,7 @@ use super::files::{self, FileRequest};
 use super::keys::{Press, Shortcut};
 use super::process::Running;
 use super::screen::{Handle, ScreenArea, Window, WindowPlacement};
+use super::tray::{TrayError, TrayEvent};
 
 pub mod machine;
 
@@ -223,4 +224,17 @@ pub fn set_program_id(_id: &str) {}
 
 pub fn shows_animations() -> bool {
     true
+}
+
+/// Other systems keep the window open instead.
+pub struct Tray;
+
+impl Tray {
+    pub fn new(
+        _title: &'static str,
+        _file: Option<PathBuf>,
+        _event: impl Fn(TrayEvent) + Send + 'static,
+    ) -> Result<Self, TrayError> {
+        Err(TrayError::Unavailable)
+    }
 }
