@@ -13,6 +13,7 @@ file was read. The user has decided about none of it yet. Remove what is done. O
 | 7 | `features/browser/session.rs` | During sign-in the browser has a debugging port on this computer. Other local programs could use it in that time | `--remote-debugging-pipe` for Chromium browsers |
 | 8 | `features/chromium.rs` | The download is only protected by HTTPS, and snapshots are test builds without automatic updates | Prefer installed browsers, warn when the build is old, or use Chrome for Testing |
 | 9 | `.github/workflows/build.yml` | Actions are used by tag (`@v4`), nobody checks the dependencies for known problems | Pin them by commit, add `cargo audit` and Dependabot |
+| 10 | `ask_token` in `roblox/api.rs` | The token for changes is taken from the refusal of the sign-out address. If Roblox ever did not refuse it, the account would be signed out | Send the wanted request without a token first, its refusal has one as well. Needs a try with a real account |
 
 Presences are asked for one account at a time on purpose: Roblox shows the game of an account to the account itself, but
 not always to others. One request for several accounts would close clients that are fine.

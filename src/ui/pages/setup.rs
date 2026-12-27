@@ -435,6 +435,37 @@ mod tests {
     }
 
     #[test]
+    fn the_password_can_be_set_with_the_keyboard_alone() {
+        use egui::{Event, Key, Modifiers};
+
+        for interface in Interface::ALL {
+            let folder = tempfile::tempdir().unwrap();
+            let mut stage = start(folder.path());
+            stage.app.set_interface(interface);
+            stage.app.pages.setup.step = Step::Password;
+            stage.settle();
+            let mut press = |key| {
+                let modifiers = Modifiers::NONE;
+                for pressed in [true, false] {
+                    let event = Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+                    stage.frame(WindowKey::Main, &[event]);
+                }
+                if key != Key::Enter {
+                    stage.frame(WindowKey::Main, &[Event::Text("12345678".into())]);
+                }
+                stage.app.pages.setup.passwords.clone()
+            };
+            // The first field already has the keyboard.
+            assert_eq!(press(Key::F1), ["12345678", ""]);
+            assert_eq!(press(Key::Tab), ["12345678", "12345678"]);
+            press(Key::Enter);
+            stage.settle();
+            assert_eq!(stage.app.core.store.encryption_method(), Method::Password, "{}", interface.name());
+            assert_eq!(stage.app.main.page(), Page::Accounts);
+        }
+    }
+
+    #[test]
     fn who_never_chose_an_interface_is_asked_once() {
         let folder = tempfile::tempdir().unwrap();
         let stage = start(folder.path());
