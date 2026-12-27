@@ -7,6 +7,7 @@ mod auto_rejoin;
 mod games;
 mod message;
 mod private_servers;
+mod update;
 
 use std::any::Any;
 
@@ -18,6 +19,7 @@ pub use auto_rejoin::RejoinSetup;
 pub use games::GamesSelector;
 pub use message::{Choice, Input, Message};
 pub use private_servers::PrivateServers;
+pub use update::Update;
 
 use super::app::Core;
 use super::style::style;

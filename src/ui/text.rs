@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use egui::{Align, Align2, Color32, Context, Galley, Painter, Pos2, Rect, Shape, Ui, Vec2, epaint::TextShape, pos2, vec2};
+use egui::epaint::TextShape;
+use egui::text::{LayoutJob, TextFormat};
+use egui::{Align, Align2, Color32, Context, Galley, Painter, Pos2, Rect, Shape, Ui, Vec2, pos2, vec2};
 
 use super::fonts::Font;
 
@@ -50,6 +52,14 @@ pub fn label(
     area
 }
 
+/// Paints a small headline with some room between its letters, from the left.
+pub fn spaced(painter: &Painter, rect: Rect, text: &str, font: Font, color: Color32) {
+    let format = TextFormat { font_id: font.id(), color, extra_letter_spacing: 0.5, ..Default::default() };
+    let galley = painter.layout_job(LayoutJob::single_section(text.to_owned(), format));
+    let pos = place(rect, Align2::LEFT_CENTER, galley.size().x, font);
+    paint_at(painter, pos.x, pos.y + font.ascent(), galley, color);
+}
+
 /// Like [`label`], shortened with "…" when it is wider than `rect`.
 pub fn elided(
     painter: &Painter,
@@ -69,11 +79,10 @@ fn place(rect: Rect, align: Align2, width: f32, font: Font) -> Pos2 {
         Align::Center => rect.min.x + (rect.width() - width) / 2.0,
         Align::Max => rect.max.x - width,
     };
-    let free = rect.height() - font.line_height();
     let y = match align.y() {
         Align::Min => rect.min.y,
-        Align::Center => rect.min.y + (free / 2.0).floor(),
-        Align::Max => rect.min.y + free,
+        Align::Center => rect.min.y + font.center_in(rect.height()),
+        Align::Max => rect.max.y - font.line_height(),
     };
     pos2(x, y)
 }

@@ -6,6 +6,7 @@ pub mod auto_rejoin;
 pub mod console;
 pub mod headless;
 pub mod multi_roblox;
+pub mod settings;
 
 use egui::{Rect, Ui};
 
@@ -73,6 +74,7 @@ pub struct Pages {
     pub anti_afk: anti_afk::AntiAfkPage,
     pub multi_roblox: multi_roblox::MultiRobloxPage,
     pub headless: headless::HeadlessPage,
+    pub settings: settings::SettingsPage,
     pub console: console::ConsolePage,
 }
 
@@ -84,6 +86,7 @@ impl Pages {
             anti_afk: anti_afk::AntiAfkPage::new(core),
             multi_roblox: multi_roblox::MultiRobloxPage::new(core),
             headless: headless::HeadlessPage::default(),
+            settings: settings::SettingsPage::new(core),
             console: console::ConsolePage::new(),
         }
     }
@@ -95,6 +98,7 @@ impl Pages {
             Page::AntiAfk => self.anti_afk.show(core, ui, rect),
             Page::MultiRoblox => self.multi_roblox.show(core, ui, rect),
             Page::Headless => self.headless.show(core, ui, rect),
+            Page::Settings => self.settings.show(core, ui, rect),
             Page::Console => self.console.show(core, ui, rect),
             _ => {}
         });

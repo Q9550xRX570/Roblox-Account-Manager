@@ -14,14 +14,16 @@ use egui::{Event, Modifiers, PointerButton, Pos2, pos2};
 use ram::accounts::store::AccountStore;
 use ram::core::Failure;
 use ram::features::auto_rejoin::Config;
+use ram::features::updater::Release;
 use ram::ui::app::App;
 use ram::ui::dialogs::{
     AccountCreator, Choice, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
-    PrivateServers,
+    PrivateServers, Update,
 };
 use ram::ui::headless::Headless;
 use ram::ui::host::Shell;
 use ram::ui::pages::Page;
+use ram::ui::pages::settings::Section;
 use ram::ui::raster::Backdrop;
 use ram::ui::recorder::KeyInput;
 use ram::ui::window::{WindowKey, WindowNews};
@@ -130,6 +132,17 @@ fn main() {
     menus(&mut stage);
     dialogs(&mut stage);
     pages(&mut stage);
+    settings(&mut stage);
+}
+
+fn settings(stage: &mut Stage) {
+    for (name, section) in [
+        ("s_0_general", Section::General),
+        ("s_5_donations", Section::Donations),
+    ] {
+        stage.app.pages.settings.open(section);
+        stage.page_picture(name, Page::Settings);
+    }
 }
 
 fn pages(stage: &mut Stage) {
@@ -213,6 +226,10 @@ fn dialogs(stage: &mut Stage) {
         let dialog = GamesSelector::new(&mut app.core);
         app.core.open(dialog);
     });
+    for (name, notes) in [("update_plain", ""), ("update_notes", "## What is new\n- Faster startup\n- Theme fixes\n- Bug fixes for Auto-Rejoin")] {
+        let release = Release { version: "2.8.0".into(), notes: notes.into() };
+        stage.dialog_picture(name, |app| app.core.open(Update::new(release)));
+    }
     stage.dialog_picture("ar_add", |app| app.ask_for_rejoin_accounts());
     stage.dialog_picture("ar_edit", |app| app.ask_to_change_rejoin("Account1"));
     stage.dialog_picture("e_warning", |app| {

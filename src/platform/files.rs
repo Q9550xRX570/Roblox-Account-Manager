@@ -1,8 +1,9 @@
 //! The windows for picking files and folders.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::choose_file;
+pub use super::system::create_shortcut;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -60,4 +61,11 @@ pub fn choose(request: &FileRequest, owner: isize) -> Option<PathBuf> {
 /// The window that waits for the answer.
 pub fn owner() -> isize {
     super::active_window()
+}
+
+/// A file that opens a program.
+pub struct Shortcut<'a> {
+    pub target: &'a Path,
+    pub description: &'a str,
+    pub icon: Option<&'a Path>,
 }

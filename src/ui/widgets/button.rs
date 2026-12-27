@@ -15,12 +15,12 @@ use crate::ui::text::{self, Elide};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
     Normal,
+    /// Only a border around the text.
+    Clear,
     /// The most important button of a page.
     Primary,
     /// Entry of the navigation panel.
     Tab(bool),
-    /// Category of the settings page.
-    Category(bool),
     /// Tab above the account list.
     GroupTab(bool),
     /// Button of the title bar.
@@ -35,6 +35,9 @@ pub enum Look {
     /// One of several big options.
     Choice(bool),
     Danger,
+    Success,
+    /// In the color of the theme.
+    Accent,
 }
 
 struct Paint {
@@ -50,6 +53,7 @@ impl Look {
         let active = hovered && enabled;
         let (fill, line, text) = match self {
             Self::Normal => (if active { s.select } else { s.input }, s.line, s.text),
+            Self::Clear => (none, s.line, s.text),
             Self::Primary => {
                 let fill = if pressed && active {
                     s.pressed
@@ -62,8 +66,6 @@ impl Look {
             }
             Self::Tab(true) => (s.raised, s.hover, s.text),
             Self::Tab(false) => (none, none, s.muted),
-            Self::Category(true) => (s.select, none, s.text),
-            Self::Category(false) => (if active { s.select } else { none }, none, s.text),
             Self::GroupTab(true) => (s.raised, s.hover, s.text),
             Self::GroupTab(false) if active => (s.raised, s.hover, s.muted),
             Self::GroupTab(false) => (none, none, s.muted),
@@ -78,8 +80,19 @@ impl Look {
             Self::Choice(false) if active => (s.select, s.hover, s.text),
             Self::Choice(false) => (s.input, s.line, s.text),
             Self::Danger => (s.danger_surface, s.line, s.on_danger),
+            Self::Success => return Paint { fill: s.success_surface, line: s.success_border, text: s.text, icon: s.text },
+            Self::Accent => {
+                let fill = if pressed && active {
+                    s.accent_pressed
+                } else if active {
+                    s.accent_hover
+                } else {
+                    s.accent
+                };
+                (fill, none, s.on_accent)
+            }
         };
-        let checked = matches!(self, Self::Tab(true) | Self::Category(true));
+        let checked = matches!(self, Self::Tab(true));
         let icon = match (enabled, checked, active) {
             (false, ..) => s.line,
             (_, true, _) => s.accent_text,
@@ -95,7 +108,7 @@ impl Look {
 
     /// Whether the border shows the keyboard focus.
     fn shows_focus(self) -> bool {
-        self == Self::Normal
+        matches!(self, Self::Normal | Self::Clear)
     }
 }
 
@@ -112,6 +125,7 @@ pub struct Button<'a> {
     tip: &'a str,
     focus_ring: bool,
     radius: Option<f32>,
+    progress: Option<f32>,
 }
 
 pub fn button(text: &str) -> Button<'_> {
@@ -128,6 +142,7 @@ pub fn button(text: &str) -> Button<'_> {
         tip: "",
         focus_ring: true,
         radius: None,
+        progress: None,
     }
 }
 
@@ -184,6 +199,12 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// Fills the button from the left, from 0 to 1.
+    pub fn progress(mut self, part: f32) -> Self {
+        self.progress = Some(part);
+        self
+    }
+
     pub fn no_focus_ring(mut self) -> Self {
         self.focus_ring = false;
         self
@@ -211,7 +232,14 @@ impl<'a> Button<'a> {
         } else {
             paint.line
         };
-        painter.rect(rect, self.radius.unwrap_or(self.look.radius()), paint.fill, Stroke::new(1.0, line), StrokeKind::Inside);
+        let part = self.progress.filter(|part| *part > 0.0);
+        let radius = self.radius.unwrap_or(if part.is_some() { 4.0 } else { self.look.radius() });
+        painter.rect(rect, radius, paint.fill, Stroke::new(1.0, line), StrokeKind::Inside);
+        if let Some(part) = part {
+            let done = rect.with_max_x(rect.min.x + (rect.width() * part.min(1.0)).round());
+            let painter = painter.with_clip_rect(painter.clip_rect().intersect(done));
+            painter.rect(rect, radius, s.accent_soft, Stroke::new(1.0, line), StrokeKind::Inside);
+        }
         self.contents(painter, rect.shrink2(egui::vec2(self.padding + 1.0, 1.0)), &paint);
         if self.enabled && !matches!(self.look, Look::Flat | Look::Plain) {
             glow(ui, id, rect, response.hovered(), pressed);
@@ -246,11 +274,12 @@ impl<'a> Button<'a> {
             icon.paint(painter, at, icons::SIZE, paint.icon);
         }
         let height = self.font.line_height();
-        let top = inner.min.y + ((inner.height() - height * lines.len() as f32) / 2.0).floor();
+        let others = lines.len() as f32 - 1.0;
         let painter = painter.with_clip_rect(painter.clip_rect().intersect(inner.expand2(egui::vec2(2.0, 0.0))));
         for (index, line) in lines.iter().enumerate() {
-            let rect = area(left + icon, top + index as f32 * height, width, height);
-            text::label(&painter, rect, Align2::LEFT_TOP, line, self.font, paint.text);
+            let middle = inner.height() + (2.0 * index as f32 - others) * height;
+            let rect = area(left + icon, inner.min.y, width, middle);
+            text::label(&painter, rect, Align2::LEFT_CENTER, line, self.font, paint.text);
         }
     }
 }

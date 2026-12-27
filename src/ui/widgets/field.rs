@@ -450,6 +450,7 @@ pub struct NumberField<'a> {
     arrows: bool,
     /// Radius of the corners when there is a border on all sides.
     border: Option<f32>,
+    underlined: bool,
 }
 
 impl<'a> NumberField<'a> {
@@ -465,7 +466,14 @@ impl<'a> NumberField<'a> {
             tip: "",
             arrows: false,
             border: None,
+            underlined: false,
         }
+    }
+
+    /// Only with a line below the number.
+    pub fn underlined(mut self) -> Self {
+        self.underlined = true;
+        self
     }
 
     /// With a full border and buttons that change the number.
@@ -567,6 +575,11 @@ impl<'a> NumberField<'a> {
             let line = egui::Stroke::new(1.0, if focused && self.arrows { s.accent } else { s.line });
             ui.painter().rect(rect, radius, s.input, line, egui::StrokeKind::Inside);
             field = if self.arrows { field.indent(14.0).reserve(24.0) } else { field.indent(12.0) };
+        } else if self.underlined {
+            let line = if focused { s.accent } else { s.text.gamma_multiply(0.5) };
+            let width = if focused { 2.0 } else { 1.0 };
+            let bottom = area(rect.min.x + 3.0, rect.max.y - 1.0 - width, rect.width() - 6.0, width);
+            ui.painter().rect_filled(bottom, 0.0, if self.enabled { line } else { s.line });
         } else {
             ui.painter().rect_filled(rect, 4.0, s.input);
             ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.0, s.line), egui::StrokeKind::Inside);

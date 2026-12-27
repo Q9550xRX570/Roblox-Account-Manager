@@ -2,6 +2,7 @@
 
 mod accounts;
 mod auto_rejoin;
+mod general;
 mod launching;
 mod multi_roblox;
 mod services;

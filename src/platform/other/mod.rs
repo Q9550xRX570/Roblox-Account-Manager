@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use super::files::FileRequest;
+use super::files::{FileRequest, Shortcut};
 use super::keys::Press;
 use super::process::Running;
 use super::screen::{Handle, ScreenArea, Window, WindowPlacement};
@@ -133,6 +133,10 @@ pub fn resize_window(_window: Handle, _width: i32, _height: i32) -> Option<[i32;
 
 pub fn stack_window(_window: Handle, _behind: Option<Handle>, _x: i32, _y: i32) -> bool {
     false
+}
+
+pub fn create_shortcut(path: &Path, shortcut: &Shortcut) -> io::Result<()> {
+    std::fs::write(path, shortcut.target.to_string_lossy().as_bytes())
 }
 
 pub fn is_admin() -> bool {

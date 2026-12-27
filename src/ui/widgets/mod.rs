@@ -27,6 +27,21 @@ pub fn area(x: f32, y: f32, width: f32, height: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(width, height))
 }
 
+/// Divides `room` equally. What needs more than its part gets it from the others.
+pub fn share(needs: &[f32], room: f32) -> Vec<f32> {
+    let mut widths = vec![None; needs.len()];
+    loop {
+        let taken: f32 = widths.iter().flatten().sum();
+        let open = widths.iter().filter(|width| width.is_none()).count();
+        let part = ((room - taken) / open.max(1) as f32).max(0.0);
+        let bigger = (0..needs.len()).find(|index| widths[*index].is_none() && needs[*index] > part);
+        match bigger {
+            Some(index) => widths[index] = Some(needs[index]),
+            None => return widths.into_iter().map(|width| width.unwrap_or(part)).collect(),
+        }
+    }
+}
+
 /// Filled area with a one pixel border on the inside.
 pub fn framed(painter: &Painter, rect: Rect, fill: Color32, line: Color32) {
     painter.rect(rect, 0.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);

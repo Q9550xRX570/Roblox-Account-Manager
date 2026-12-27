@@ -35,6 +35,7 @@ use crate::features::headless::HeadlessManager;
 use crate::features::launching::LaunchService;
 use crate::features::multi_roblox::MultiRoblox;
 use crate::features::roblox_plus::PlusChecker;
+use crate::features::shortcuts::Shortcuts;
 use crate::say;
 
 /// Work for the interface thread, sent by other threads.
@@ -106,6 +107,9 @@ pub struct Core {
     pub multi_roblox: Arc<MultiRoblox>,
     pub headless: Arc<HeadlessManager>,
     pub anti_afk: AntiAfk,
+    pub shortcuts: Arc<Shortcuts>,
+    /// The file of this program.
+    pub program: PathBuf,
     pub recorder: Recorder,
     pub tasks: Tasks,
     pub dialogs: Dialogs,
@@ -229,6 +233,8 @@ pub struct App {
     pub main: MainWindow,
     receiver: Receiver<Job>,
     quit: bool,
+    /// Whether the program has to be started again after its end.
+    pub starts_again: bool,
 }
 
 impl App {
@@ -258,6 +264,8 @@ impl App {
             multi_roblox,
             headless,
             anti_afk,
+            shortcuts: Arc::new(Shortcuts::new(data_dir)),
+            program: std::env::current_exe().unwrap_or_default(),
             recorder: Recorder::default(),
             activity: Arc::new(ActivityMonitor::new(store.clone(), owners.clone())),
             auto_rejoin: Arc::new(AutoRejoin::open(
@@ -291,11 +299,17 @@ impl App {
         };
         let main = MainWindow::new(&core);
         let pages = Pages::new(&core);
-        Self { core, pages, main, receiver, quit: false }
+        Self { core, pages, main, receiver, quit: false, starts_again: false }
     }
 
     pub fn quit(&mut self) {
         self.quit = true;
+    }
+
+    /// Ends the program and starts it again.
+    pub fn restart(&mut self) {
+        self.starts_again = true;
+        self.quit();
     }
 
     /// Runs what the controls of the last frame asked for.

@@ -94,6 +94,12 @@ impl Font {
     pub fn line_height(self) -> f32 {
         self.ascent() + self.descent()
     }
+
+    /// Where a line starts that is in the middle of `room`. An odd pixel stays above it,
+    /// like in the original.
+    pub fn center_in(self, room: f32) -> f32 {
+        ((room - self.line_height()) / 2.0).round()
+    }
 }
 
 fn system_fonts_dir() -> Option<PathBuf> {

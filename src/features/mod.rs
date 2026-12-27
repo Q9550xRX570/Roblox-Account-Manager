@@ -18,3 +18,5 @@ pub mod launching;
 pub mod multi_roblox;
 pub mod private_servers;
 pub mod roblox_plus;
+pub mod shortcuts;
+pub mod updater;
