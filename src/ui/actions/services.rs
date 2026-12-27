@@ -29,9 +29,8 @@ impl App {
         self.update_ram_boost();
         self.update_renamer();
         self.update_grid_keys(tray::START_TRIES);
-        if self.core.settings.flag(INSTALLER_FIX, false) {
-            self.set_installer_fix(true);
-        }
+        // Puts installers back that were moved before a crash when the setting is off.
+        self.set_installer_fix(self.core.settings.flag(INSTALLER_FIX, false));
         self.apply_saved_roblox_settings();
         self.check_chromium();
         if self.core.settings.flag(tray::SETTING, false) {
@@ -53,9 +52,8 @@ impl App {
         self.leave_multi_roblox();
         self.core.renamer.stop();
         self.core.ram_boost.stop();
-        if self.core.settings.flag(INSTALLER_FIX, false) {
-            launch::restore_installers();
-        }
+        // Starting the client directly moves them as well, whatever the setting says.
+        launch::restore_installers();
         if let Err(failure) = self.core.roblox_settings.release() {
             say!("[ERROR] {}: {}", failure.title, failure.detail);
         }

@@ -288,6 +288,14 @@ fn version_folders(versions: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
+/// When a program came to this computer. The folder around it does not tell that, its time changes with
+/// every file that is moved.
+fn arrival(program: &Path) -> Option<SystemTime> {
+    let data = fs::metadata(program).ok()?;
+    [data.modified(), data.created()].into_iter().flatten().max()
+}
+
+/// The versions of Roblox Studio are in the same place, they do not have the client.
 fn newest_client(versions: &Path) -> Outcome<(String, PathBuf)> {
     let missing = |message: &str, detail: String| {
         Failure::new("ROBLOX_NOT_INSTALLED", "Roblox Client Not Found", message).detail(detail)
@@ -298,25 +306,22 @@ fn newest_client(versions: &Path) -> Outcome<(String, PathBuf)> {
             format!("Expected directory: {}", versions.display()),
         ));
     }
-    let newest = version_folders(versions)
-        .into_iter()
-        .max_by_key(|(_, path)| fs::metadata(path).and_then(|data| data.modified()).ok());
-    let Some((name, folder)) = newest else {
+    let folders = version_folders(versions);
+    if folders.is_empty() {
         return Err(missing(
             "No installed Roblox Player version could be found.",
             format!("Versions directory: {}", versions.display()),
         ));
-    };
-    let client = folder.join("RobloxPlayerBeta.exe");
-    if !client.exists() {
-        return Err(Failure::new(
+    }
+    let clients = folders.into_iter().map(|(name, folder)| (name, folder.join(process::CLIENT)));
+    clients.filter(|(_, client)| client.is_file()).max_by_key(|(_, client)| arrival(client)).ok_or_else(|| {
+        Failure::new(
             "ROBLOX_EXECUTABLE_MISSING",
             "Roblox Client Not Found",
             "The Roblox Player executable is missing. Reinstall Roblox or select another launcher.",
         )
-        .detail(format!("Expected path: {}", client.display())));
-    }
-    Ok((name, client))
+        .detail(format!("Expected path: {}", versions.join("version-*").join(process::CLIENT).display()))
+    })
 }
 
 const INSTALLER: &str = "RobloxPlayerInstaller.exe";
@@ -349,6 +354,7 @@ fn quarantine_installers_in(local: &Path) {
     }
 }
 
+/// Puts them back, Roblox needs them for its updates.
 pub fn restore_installers() {
     restore_installers_in(&paths::local_app_data());
 }
@@ -356,19 +362,25 @@ pub fn restore_installers() {
 fn restore_installers_in(local: &Path) {
     let quarantine = quarantine_dir(local);
     let Ok(entries) = fs::read_dir(&quarantine) else { return };
+    let mut is_done = true;
     for entry in entries.flatten() {
         let installer = entry.path().join(INSTALLER);
         let name = format!("version-{}", entry.file_name().to_string_lossy());
         let folder = local.join("Roblox").join("Versions").join(&name);
+        // Nobody needs the installer of a version that was deleted meanwhile.
         if !installer.exists() || !folder.exists() {
             continue;
         }
         match fs::rename(&installer, folder.join(INSTALLER)) {
             Ok(()) => say!("[SUCCESS] Restored installer to {name}"),
-            Err(error) => say!("[ERROR] Failed to restore installer to {name}: {error}"),
+            Err(error) => {
+                say!("[ERROR] Failed to restore installer to {name}: {error}");
+                is_done = false;
+            }
         }
     }
-    if fs::remove_dir_all(&quarantine).is_ok() {
+    // What could not be put back stays for the next time.
+    if is_done && fs::remove_dir_all(&quarantine).is_ok() {
         say!("[SUCCESS] Cleaned up quarantine folder");
     }
 }
@@ -432,8 +444,24 @@ mod tests {
         assert_eq!(newest_client(&versions).unwrap_err().code, "ROBLOX_NOT_INSTALLED");
         fs::create_dir_all(versions.join("version-old")).unwrap();
         assert_eq!(newest_client(&versions).unwrap_err().code, "ROBLOX_EXECUTABLE_MISSING");
-        fs::write(versions.join("version-old").join("RobloxPlayerBeta.exe"), "").unwrap();
+        let install = |name: &str, program: &str, days: u64| {
+            let folder = versions.join(name);
+            fs::create_dir_all(&folder).unwrap();
+            let time = SystemTime::now() + std::time::Duration::from_secs(days * 24 * 3600);
+            fs::File::create(folder.join(program)).unwrap().set_modified(time).unwrap();
+            fs::write(folder.join(INSTALLER), "").unwrap();
+        };
+        install("version-old", "RobloxPlayerBeta.exe", 1);
         assert_eq!(newest_client(&versions).unwrap().0, "version-old");
+        install("version-new", "RobloxPlayerBeta.exe", 3);
+        // Studio was updated last.
+        install("version-studio", "RobloxStudioBeta.exe", 5);
+        // Something changed in the folder of the old version.
+        for _ in 0..2 {
+            fs::remove_file(versions.join("version-old").join(INSTALLER)).unwrap();
+            fs::write(versions.join("version-old").join(INSTALLER), "").unwrap();
+            assert_eq!(newest_client(&versions).unwrap().0, "version-new");
+        }
     }
 
     #[test]
@@ -444,8 +472,13 @@ mod tests {
         fs::write(version.join(INSTALLER), "x").unwrap();
         quarantine_installers_in(folder.path());
         assert!(!version.join(INSTALLER).exists());
+        // Something is in the way, so it stays where it is.
+        fs::create_dir_all(version.join(INSTALLER).join("blocked")).unwrap();
         restore_installers_in(folder.path());
-        assert!(version.join(INSTALLER).exists());
+        assert!(quarantine_dir(folder.path()).join("1a").join(INSTALLER).is_file());
+        fs::remove_dir_all(version.join(INSTALLER)).unwrap();
+        restore_installers_in(folder.path());
+        assert!(version.join(INSTALLER).is_file());
         assert!(!quarantine_dir(folder.path()).exists());
     }
 }
