@@ -452,7 +452,8 @@ impl AccountStore {
     /// Encrypts everything in a different way. On a problem nothing changes.
     pub fn switch_encryption(&self, method: Method, password: Option<&str>) -> Result<(), String> {
         let mut state = self.state();
-        if method == self.config.method() {
+        // Before the first choice nothing is encrypted either, but the choice has to be remembered.
+        if method == self.config.method() && self.config.is_setup_complete() {
             say!("[INFO] Already using this encryption method");
             return Ok(());
         }
@@ -623,6 +624,15 @@ mod tests {
 
     fn open(folder: &Path) -> AccountStore {
         AccountStore::open(folder, None).unwrap()
+    }
+
+    #[test]
+    fn the_first_choice_can_be_no_encryption() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(folder.path());
+        assert!(!store.config.is_setup_complete());
+        store.switch_encryption(Method::None, None).unwrap();
+        assert!(store.config.is_setup_complete() && open(folder.path()).config.is_setup_complete());
     }
 
     #[test]
