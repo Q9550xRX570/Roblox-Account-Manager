@@ -7,13 +7,15 @@ file was read. The user has decided about none of it yet. Remove what is done. O
 
 | | Where | What happens | Possible fix |
 | --- | --- | --- | --- |
-| 3 | `roblox/api.rs`, `presence` | Every check asks for a new CSRF token and for one account only, and does not slow down after 429. Many accounts can reach the limit | Keep the token until it is refused, ask for several accounts in one request, respect `Retry-After` as `private_servers.rs` does |
 | 4 | `features/updater.rs` | The checksum comes from the same release as the exe. It finds damaged files, not a stolen GitHub account | Sign releases with an own key (minisign or ed25519), public key in the program, private key never in the repository. Has to be in the first release |
 | 5 | `accounts/encryption.rs` | PBKDF2-SHA1 with 100,000 rounds is weak by the standards of today. A short password can be guessed when the file is stolen | New format with Argon2id beside the old one, see below |
 | 6 | `accounts/encryption.rs`, hardware method | The key is made from values every program on the computer can read. It protects a copied file, not against malware | Windows DPAPI as additional layer. Say in Setup what it protects from |
 | 7 | `features/browser/session.rs` | During sign-in the browser has a debugging port on this computer. Other local programs could use it in that time | `--remote-debugging-pipe` for Chromium browsers |
 | 8 | `features/chromium.rs` | The download is only protected by HTTPS, and snapshots are test builds without automatic updates | Prefer installed browsers, warn when the build is old, or use Chrome for Testing |
 | 9 | `.github/workflows/build.yml` | Actions are used by tag (`@v4`), nobody checks the dependencies for known problems | Pin them by commit, add `cargo audit` and Dependabot |
+
+Presences are asked for one account at a time on purpose: Roblox shows the game of an account to the account itself, but
+not always to others. One request for several accounts would close clients that are fine.
 
 Looked at and fine: cookies are not sent on to another address after a redirect (ureq removes them), unpacking cannot leave
 its folder, Handle64 needs the signature of its maker, logs hide cookies and passwords, files are replaced as a whole.
@@ -41,5 +43,5 @@ its folder, Handle64 needs the signature of its maker, logs hide cookies and pas
 
 ## Suggested order
 
-1. Try the program with a real account, `docs/STATUS.md`. 2. Weak point 3. 3. Version in saved files.
-4. Launch presets. 5. Signed updates, name and icon, first release.
+1. Try the program with a real account, `docs/STATUS.md`. 2. Version of saved files. 3. Launch presets.
+4. Signed updates, name and icon, first release.

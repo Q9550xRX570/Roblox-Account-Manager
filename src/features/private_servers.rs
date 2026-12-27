@@ -103,10 +103,9 @@ fn send(stop: &Stop, request: impl Fn() -> Request) -> Outcome<Reply> {
         if reply.status != 429 {
             return Ok(reply);
         }
-        let usual = f64::from(2 << attempt);
-        let asked = reply.header("Retry-After").and_then(|value| value.trim().parse::<f64>().ok());
-        let pause = asked.filter(|pause| pause.is_finite()).unwrap_or(usual).clamp(1.0, 15.0);
-        if attempt < 2 && stop.wait(Duration::from_secs_f64(pause)) {
+        let usual = Duration::from_secs(2 << attempt);
+        let pause = reply.retry_after().unwrap_or(usual).clamp(Duration::from_secs(1), Duration::from_secs(15));
+        if attempt < 2 && stop.wait(pause) {
             return Err(cancelled());
         }
     }

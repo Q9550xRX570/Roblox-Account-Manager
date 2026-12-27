@@ -19,7 +19,7 @@ use crate::core::json::{integer, truthy};
 use crate::core::{Settings, Stop};
 use crate::net::Request;
 use crate::platform::process::{Identity, kill_process};
-use crate::roblox::api::{self, Presence};
+use crate::roblox::api::{self, Presence, Unanswered};
 use crate::roblox::launch::Destination;
 use crate::say;
 
@@ -138,6 +138,14 @@ struct Worker {
     status: Mutex<String>,
 }
 
+/// When Roblox may be asked again.
+#[derive(Default)]
+struct Turn {
+    next: Option<Instant>,
+    /// How often in a row there were too many requests.
+    refusals: u32,
+}
+
 pub struct AutoRejoin {
     store: Arc<AccountStore>,
     settings: Settings,
@@ -147,8 +155,8 @@ pub struct AutoRejoin {
     workers: Mutex<HashMap<String, Arc<Worker>>>,
     /// One client starts after the other, so a new one can be told apart.
     launching: Mutex<()>,
-    /// When the next account may ask for its presence.
-    presence_turn: Mutex<Option<Instant>>,
+    /// Shared by all accounts, Roblox counts their requests together.
+    turn: Mutex<Turn>,
     internet: Mutex<Option<(Instant, bool)>>,
     /// Called when a status changes.
     changed: Box<dyn Fn() + Send + Sync>,
@@ -193,7 +201,7 @@ impl AutoRejoin {
             configs,
             workers: Mutex::default(),
             launching: Mutex::default(),
-            presence_turn: Mutex::default(),
+            turn: Mutex::default(),
             internet: Mutex::default(),
             changed: Box::new(changed),
         }
@@ -296,6 +304,20 @@ impl AutoRejoin {
         }
     }
 
+    /// Leaves Roblox alone after too many requests, longer every time.
+    fn note_answer(&self, limited: Option<Option<Duration>>) {
+        let mut turn = lock(&self.turn);
+        let Some(asked) = limited else {
+            turn.refusals = 0;
+            return;
+        };
+        let usual = Duration::from_secs(10 << turn.refusals.min(5));
+        let wait = asked.unwrap_or(usual).clamp(Duration::from_secs(5), Duration::from_secs(300));
+        turn.refusals += 1;
+        turn.next = Some(Instant::now() + seconds(wait.as_secs_f64()));
+        say!("[Auto-Rejoin] Roblox is limiting the checks, the next one is in {}s.", wait.as_secs());
+    }
+
     /// The answer is used for ten seconds by all accounts.
     fn has_internet(&self) -> bool {
         let mut last = lock(&self.internet);
@@ -331,8 +353,7 @@ enum Check {
     InGame,
     /// `server` is where the account is instead.
     Gone { server: String },
-    /// Roblox did not answer.
-    Unknown,
+    Unknown(Unanswered),
 }
 
 /// What the thread of a worker knows.
@@ -427,12 +448,21 @@ impl<'a> Run<'a> {
                     self.pause()?;
                     continue;
                 }
-                Check::Unknown => {
+                Check::Unknown(problem) => {
                     misses = 0;
+                    if problem == Unanswered::SignedOut && self.wait_for_sign_in()? {
+                        unknown = 0;
+                        self.status(&active);
+                        continue;
+                    }
                     unknown += 1;
                     if unknown == SILENT_CHECKS {
-                        self.log("Roblox does not answer the checks. The account may have to sign in again.");
-                        self.status("Waiting: no answer from Roblox, check internet and sign-in");
+                        let text = match problem {
+                            Unanswered::Limited(_) => "Roblox is limiting the checks",
+                            _ => "no answer from Roblox, check your internet",
+                        };
+                        self.log(format!("The game cannot be checked: {text}."));
+                        self.status(format!("Waiting: {text}"));
                     }
                     self.pause()?;
                     continue;
@@ -444,6 +474,12 @@ impl<'a> Run<'a> {
             misses += 1;
             if misses < 2 {
                 self.pause()?;
+                continue;
+            }
+            // Roblox hides the game from a refused cookie, so the client may be where it should be.
+            if self.wait_for_sign_in()? {
+                (retries, misses) = (0, 0);
+                self.status(&active);
                 continue;
             }
             if config.join_user && !self.can_launch() {
@@ -543,6 +579,10 @@ impl<'a> Run<'a> {
             if self.launch(&target)? {
                 return Ok(target);
             }
+            if self.wait_for_sign_in()? {
+                retries = 0;
+                continue;
+            }
             retries += 1;
             self.status(format!("Launch failed ({retries}/{})", config.max_retries));
             if retries >= config.max_retries && self.wait_for_internet()? {
@@ -556,27 +596,79 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// All accounts together ask at most every 0.4 seconds.
-    fn presence(&self, user_id: u64) -> Result<Option<Presence>, End> {
+    /// All accounts together ask at most every 0.4 seconds. Returns whether Roblox can be asked,
+    /// it cannot while it wants to be left alone.
+    fn take_turn(&self) -> Result<bool, End> {
         loop {
-            let mut turn = lock(&self.service.presence_turn);
+            let mut turn = lock(&self.service.turn);
             let now = Instant::now();
-            let wait = turn.map_or(Duration::ZERO, |next| next.saturating_duration_since(now));
+            let wait = turn.next.map_or(Duration::ZERO, |next| next.saturating_duration_since(now));
             if wait.is_zero() {
-                *turn = Some(now + seconds(0.4));
-                break;
+                turn.next = Some(now + seconds(0.4));
+                return Ok(true);
+            }
+            if turn.refusals > 0 {
+                return Ok(false);
             }
             drop(turn);
             if self.worker.stop.wait(wait) {
                 return Err(End);
             }
         }
-        // The user can sign in again while the account is watched, the old cookie does not work any more then.
+    }
+
+    /// The user can sign in again while the account is watched, the old cookie does not work any more then.
+    fn newest_cookie(&self) -> String {
         let account = self.service.store.get(&self.worker.account);
         let cookie = account.map(|account| account.cookie).filter(|cookie| !cookie.is_empty());
-        let presence = api::presence(user_id, cookie.as_deref().unwrap_or(&self.cookie));
+        cookie.unwrap_or_else(|| self.cookie.clone())
+    }
+
+    fn presence(&self, user_id: u64) -> Result<Result<Presence, Unanswered>, End> {
+        if !self.take_turn()? {
+            return Ok(Err(Unanswered::Limited(None)));
+        }
+        let presence = api::presence(user_id, &self.newest_cookie());
+        self.service.note_answer(match presence {
+            Err(Unanswered::Limited(asked)) => Some(asked),
+            _ => None,
+        });
         self.wait(0.0)?;
         Ok(presence)
+    }
+
+    /// Nothing can be launched with a refused cookie, so this waits until the user has signed in again.
+    /// Returns whether the cookie was refused.
+    fn wait_for_sign_in(&self) -> Result<bool, End> {
+        let mut refused = false;
+        loop {
+            let answer = if self.take_turn()? { Some(api::validate_cookie(&self.newest_cookie())) } else { None };
+            match answer {
+                Some(Ok(())) => {
+                    if refused {
+                        self.log("The account is signed in again.");
+                    }
+                    return Ok(refused);
+                }
+                Some(Err(failure)) if ["COOKIE_INVALID", "COOKIE_MISSING"].contains(&failure.code.as_str()) => {
+                    if !refused {
+                        self.log("Roblox refused the cookie of the account.");
+                        self.status("Waiting: sign in to this account again");
+                    }
+                    refused = true;
+                }
+                // Without an answer nobody knows, that is no reason to begin waiting or to end it.
+                answer => {
+                    if answer.is_some_and(|answer| answer.is_err_and(|failure| failure.code == "RATE_LIMITED")) {
+                        self.service.note_answer(Some(None));
+                    }
+                    if !refused {
+                        return Ok(false);
+                    }
+                }
+            }
+            self.pause()?;
+        }
     }
 
     /// Where to go. `server` is used again when no other one is given.
@@ -598,16 +690,17 @@ impl<'a> Run<'a> {
             return Ok(None);
         };
         let problem = match self.presence(id)? {
-            None => format!("Waiting: could not check {user}'s game"),
-            Some(presence) if !presence.in_game => format!("Waiting: {user} is not in a game"),
-            Some(Presence { place_id: Some(place), game_id: Some(server), .. }) if place > 0 && !server.is_empty() => {
+            Err(Unanswered::SignedOut) => "Waiting: sign in to this account again".to_owned(),
+            Err(_) => format!("Waiting: could not check {user}'s game"),
+            Ok(presence) if !presence.in_game => format!("Waiting: {user} is not in a game"),
+            Ok(Presence { place_id: Some(place), game_id: Some(server), .. }) if place > 0 && !server.is_empty() => {
                 return Ok(Some(Destination {
                     place_id: place.to_string(),
                     private_server: String::new(),
                     job_id: server,
                 }));
             }
-            Some(_) => format!("Waiting: {user}'s server is hidden"),
+            Ok(_) => format!("Waiting: {user}'s server is hidden"),
         };
         self.status(problem);
         Ok(None)
@@ -631,8 +724,9 @@ impl<'a> Run<'a> {
         if !config.check_presence {
             return Ok(Check::InGame);
         }
-        let Some(presence) = self.presence(self.user_id.parse().unwrap_or_default())? else {
-            return Ok(Check::Unknown);
+        let presence = match self.presence(self.user_id.parse().unwrap_or_default())? {
+            Ok(presence) => presence,
+            Err(problem) => return Ok(Check::Unknown(problem)),
         };
         if !presence.online {
             return Ok(gone(presence.game_id));
@@ -861,7 +955,7 @@ mod tests {
             presences(&[answer]);
             match run.check(&target).ok().unwrap() {
                 Check::InGame => "in game".to_owned(),
-                Check::Unknown => "unknown".to_owned(),
+                Check::Unknown(_) => "unknown".to_owned(),
                 Check::Gone { server } => format!("gone {server}"),
             }
         };
@@ -873,7 +967,7 @@ mod tests {
         assert_eq!(check(elsewhere, &run), "gone s");
         assert_eq!(check(json!({"userPresenceType": 1}), &run), "gone ");
         set(|_| reply(500, ""));
-        assert!(matches!(run.check(&target), Ok(Check::Unknown)));
+        assert!(matches!(run.check(&target), Ok(Check::Unknown(Unanswered::NoAnswer))));
     }
 
     #[test]
@@ -891,7 +985,7 @@ mod tests {
             if is_new { reply(200, &answer.to_string()) } else { reply(401, "") }
         });
         let target = Destination { place_id: "10".into(), ..Destination::default() };
-        assert!(matches!(run.check(&target), Ok(Check::Unknown)));
+        assert!(matches!(run.check(&target), Ok(Check::Unknown(Unanswered::SignedOut))));
         let record = json!({"cookie": "new", "user_id": "33"});
         setup.service.store.insert("A", record.as_object().unwrap().clone(), true).unwrap();
         assert!(matches!(run.check(&target), Ok(Check::Gone { .. })));
@@ -1077,10 +1171,74 @@ mod tests {
         let setup = setup();
         setup.world.start(7, 5000.0, "");
         setup.world.log(5001, "a", "userid:33,");
-        let worker = Arc::new(worker(place()));
-        set(|_| reply(401, ""));
-        follow_until(&mut run(&setup, &worker), &worker, "Waiting: no answer from Roblox");
+        for (status, text) in [(500, "Waiting: no answer from Roblox"), (429, "Waiting: Roblox is limiting")] {
+            let worker = Arc::new(worker(place()));
+            set(move |_| reply(status, ""));
+            follow_until(&mut run(&setup, &worker), &worker, text);
+        }
         assert!(setup.world.ended().is_empty());
+    }
+
+    #[test]
+    fn a_refused_cookie_waits_for_the_next_sign_in() {
+        let setup = setup();
+        let client = setup.world.start(7, 5000.0, "");
+        setup.world.log(5001, "a", "userid:33,");
+        // Roblox still says that the account plays, but no longer where.
+        set(|request| {
+            if request.url.contains("logout") {
+                return reply_with(403, "x-csrf-token", "t");
+            }
+            let is_new = request.headers.iter().any(|(_, value)| value.contains("new"));
+            if request.url.contains("authenticated") {
+                return reply(if is_new { 200 } else { 401 }, "{}");
+            }
+            let answer = if is_new { in_game(10, "s") } else { json!({"userPresenceType": 2}) };
+            reply(200, &json!({"userPresences": [answer]}).to_string())
+        });
+        let worker = Arc::new(worker(place()));
+        let (other, store) = (worker.clone(), setup.service.store.clone());
+        let user = thread::spawn(move || {
+            let wait_for = |wanted: &str| {
+                let start = Instant::now();
+                while !lock(&other.status).starts_with(wanted) {
+                    assert!(start.elapsed() < Duration::from_secs(10), "{}", lock(&other.status));
+                    thread::sleep(Duration::from_millis(2));
+                }
+            };
+            wait_for("Waiting: sign in");
+            let record = json!({"cookie": "new", "user_id": "33"});
+            store.insert("A", record.as_object().unwrap().clone(), true).unwrap();
+            wait_for("ACTIVE");
+            thread::sleep(Duration::from_millis(100));
+            other.stop.stop();
+        });
+        let mut run = run(&setup, &worker);
+        assert!(run.follow().is_err());
+        user.join().unwrap();
+        assert_eq!(*lock(&worker.status), "ACTIVE - Place 10");
+        assert_eq!(run.clients, [client]);
+        assert!(setup.world.ended().is_empty());
+    }
+
+    #[test]
+    fn roblox_is_left_alone_after_too_many_requests() {
+        let setup = setup();
+        let (first, second) = (worker(place()), worker(place()));
+        let requests = Rc::new(RefCell::new(0));
+        let count = requests.clone();
+        set(move |_| {
+            *count.borrow_mut() += 1;
+            reply_with(429, "retry-after", "200")
+        });
+        let limited = |answer: Result<_, End>| matches!(answer, Ok(Err(Unanswered::Limited(_))));
+        assert!(limited(run(&setup, &first).presence(33)));
+        assert!(limited(run(&setup, &second).presence(33)));
+        assert_eq!(*requests.borrow(), 1);
+        lock(&setup.service.turn).next = None;
+        presences(&[in_game(10, "s")]);
+        assert!(matches!(run(&setup, &second).presence(33), Ok(Ok(_))));
+        assert_eq!(lock(&setup.service.turn).refusals, 0);
     }
 
     #[test]

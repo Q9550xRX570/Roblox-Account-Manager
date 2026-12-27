@@ -1,13 +1,15 @@
 //! Requests to the Roblox web services.
 
-use std::sync::Mutex;
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use crate::core::json::{integer, truthy};
 use crate::core::{Failure, Outcome};
-use crate::net::{NetError, Request};
+use crate::net::{NetError, Reply, Request};
 use crate::say;
 
 /// Longer than this nobody waits for a name, whatever Roblox asks for.
@@ -69,10 +71,81 @@ pub fn game_name(place_id: &str) -> Option<String> {
     reply.json().ok()?["data"][0]["name"].as_str().map(str::to_owned)
 }
 
+/// Why Roblox did not answer a question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unanswered {
+    /// The cookie was refused.
+    SignedOut,
+    /// There were too many requests. Contains how long Roblox wants to be left alone.
+    Limited(Option<Duration>),
+    NoAnswer,
+}
+
+impl Unanswered {
+    fn new(reply: &Reply) -> Self {
+        match reply.status {
+            401 | 403 => Self::SignedOut,
+            429 => Self::Limited(reply.retry_after()),
+            _ => Self::NoAnswer,
+        }
+    }
+}
+
 /// Requests that change something need this token.
 pub fn csrf_token(cookie: &str) -> Option<String> {
-    let reply = Request::post("https://auth.roblox.com/v2/logout").cookie(cookie).send().ok()?;
-    reply.header("x-csrf-token").map(str::to_owned)
+    ask_token(cookie).ok()
+}
+
+fn ask_token(cookie: &str) -> Result<String, Unanswered> {
+    let reply = Request::post("https://auth.roblox.com/v2/logout").cookie(cookie).send();
+    let reply = reply.map_err(|error| {
+        say!("[ERROR] Failed to get CSRF token: {error}");
+        Unanswered::NoAnswer
+    })?;
+    reply.header("x-csrf-token").map(str::to_owned).ok_or_else(|| {
+        say!("[ERROR] Failed to get CSRF token: Status {}", reply.status);
+        Unanswered::new(&reply)
+    })
+}
+
+/// The last token of every account, found by a checksum of the cookie.
+fn tokens() -> MutexGuard<'static, BTreeMap<u64, String>> {
+    static TOKENS: Mutex<BTreeMap<u64, String>> = Mutex::new(BTreeMap::new());
+    TOKENS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Sends a request that needs a token. The token is used again until Roblox refuses it.
+fn send_with_token(request: &Request, cookie: &str) -> Result<Reply, Unanswered> {
+    let mut hasher = DefaultHasher::new();
+    cookie.hash(&mut hasher);
+    let account = hasher.finish();
+    let known = tokens().get(&account).cloned();
+    let mut token = match known {
+        Some(token) => token,
+        None => ask_token(cookie)?,
+    };
+    let mut is_new = false;
+    loop {
+        let reply = request.clone().header("X-CSRF-TOKEN", &token).send().map_err(|error| {
+            say!("[ERROR] Request to {} failed: {error}", request.url);
+            Unanswered::NoAnswer
+        })?;
+        // The refusal of an old token contains the next one.
+        if reply.status == 403
+            && !is_new
+            && let Some(next) = reply.header("x-csrf-token")
+        {
+            token = next.to_owned();
+            is_new = true;
+            continue;
+        }
+        if matches!(reply.status, 401 | 403) {
+            tokens().remove(&account);
+        } else {
+            tokens().insert(account, token);
+        }
+        return Ok(reply);
+    }
 }
 
 pub fn user_id_of(username: &str) -> Option<u64> {
@@ -101,11 +174,7 @@ pub fn find_user_id(username: &str, tries: u32) -> Option<u64> {
                     say!("[WARNING] Rate limited getting user ID for '{username}'. {step}");
                     break;
                 }
-                let wait = reply
-                    .header("retry-after")
-                    .and_then(|seconds| seconds.trim().parse().ok())
-                    .map_or(backoff, Duration::from_secs)
-                    .min(LONGEST_WAIT);
+                let wait = reply.retry_after().unwrap_or(backoff).min(LONGEST_WAIT);
                 say!(
                     "[WARNING] Rate limited getting user ID for '{username}'. Retrying in {}s... {step}",
                     wait.as_secs()
@@ -166,39 +235,32 @@ pub struct Presence {
     pub last_location: String,
 }
 
-pub fn presence(user_id: u64, cookie: &str) -> Option<Presence> {
-    let Some(token) = csrf_token(cookie) else {
-        say!("[ERROR] Failed to get CSRF token");
-        return None;
-    };
-    let reply = Request::post("https://presence.roblox.com/v1/presence/users")
-        .cookie(cookie)
-        .header("X-CSRF-TOKEN", token)
-        .json(&json!({"userIds": [user_id]}))
-        .send();
-    match reply {
-        Ok(reply) if reply.ok() => {
-            let data = reply.json().ok()?;
-            let data = data["userPresences"].as_array()?.first()?;
-            let in_game = data["userPresenceType"] == 2;
-            Some(Presence {
-                online: truthy(&data["userPresenceType"]),
-                in_game,
-                place_id: in_game.then(|| integer(&data["placeId"])).flatten(),
-                root_place_id: in_game.then(|| integer(&data["rootPlaceId"])).flatten(),
-                game_id: data["gameId"].as_str().filter(|_| in_game).map(str::to_owned),
-                last_location: data["lastLocation"].as_str().unwrap_or("Unknown").to_owned(),
-            })
-        }
-        Ok(reply) => {
-            say!("[ERROR] Presence API returned status {}", reply.status);
-            None
-        }
-        Err(error) => {
-            say!("[ERROR] Failed to get player presence: {error}");
-            None
-        }
+impl Presence {
+    fn read(answer: &Value) -> Option<Self> {
+        let data = answer["userPresences"].as_array()?.first()?;
+        let in_game = data["userPresenceType"] == 2;
+        Some(Self {
+            online: truthy(&data["userPresenceType"]),
+            in_game,
+            place_id: in_game.then(|| integer(&data["placeId"])).flatten(),
+            root_place_id: in_game.then(|| integer(&data["rootPlaceId"])).flatten(),
+            game_id: data["gameId"].as_str().filter(|_| in_game).map(str::to_owned),
+            last_location: data["lastLocation"].as_str().unwrap_or("Unknown").to_owned(),
+        })
     }
+}
+
+/// Asks for one user only. Roblox shows the game of an account to the account itself, others may not see it.
+pub fn presence(user_id: u64, cookie: &str) -> Result<Presence, Unanswered> {
+    let request = Request::post("https://presence.roblox.com/v1/presence/users")
+        .cookie(cookie)
+        .json(&json!({"userIds": [user_id]}));
+    let reply = send_with_token(&request, cookie)?;
+    if !reply.ok() {
+        say!("[ERROR] Presence API returned status {}", reply.status);
+        return Err(Unanswered::new(&reply));
+    }
+    reply.json().ok().as_ref().and_then(Presence::read).ok_or(Unanswered::NoAnswer)
 }
 
 fn no_connection(error: NetError) -> Failure {
@@ -392,7 +454,7 @@ pub fn first_image(data: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
     use super::*;
@@ -465,7 +527,55 @@ mod tests {
             game_id: Some("g".into()),
             last_location: "X".into(),
         };
-        assert_eq!(presence(1, "c"), Some(expected));
+        assert_eq!(presence(1, "c"), Ok(expected));
+    }
+
+    #[test]
+    fn a_token_is_used_until_it_is_refused() {
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let seen = sent.clone();
+        let valid = Rc::new(Cell::new("first"));
+        let current = valid.clone();
+        set(move |request| {
+            if request.url.contains("logout") {
+                seen.borrow_mut().push("asked".to_owned());
+                return reply_with(403, "x-csrf-token", current.get());
+            }
+            let token = request.headers.iter().find(|(name, _)| *name == "X-CSRF-TOKEN").unwrap().1.clone();
+            seen.borrow_mut().push(token.clone());
+            if token != current.get() {
+                return reply_with(403, "x-csrf-token", current.get());
+            }
+            reply(200, r#"{"userPresences": [{"userPresenceType": 1}]}"#)
+        });
+        let check = || assert!(presence(1, "cookie of the token test").unwrap().online);
+        check();
+        check();
+        valid.set("second");
+        check();
+        check();
+        assert_eq!(*sent.borrow(), ["asked", "first", "first", "first", "second", "second"]);
+    }
+
+    #[test]
+    fn a_missing_presence_has_a_reason() {
+        for (status, expected) in [
+            (401, Unanswered::SignedOut),
+            (403, Unanswered::SignedOut),
+            (429, Unanswered::Limited(Some(Duration::from_secs(7)))),
+            (500, Unanswered::NoAnswer),
+        ] {
+            // The first request, for the token, and the one for the presence.
+            set(move |_| reply_with(status, "retry-after", "7"));
+            assert_eq!(presence(1, "cookie without a token"), Err(expected));
+            set(move |request| {
+                let asks = request.url.contains("logout");
+                if asks { reply_with(403, "x-csrf-token", "t") } else { reply_with(status, "retry-after", "7") }
+            });
+            assert_eq!(presence(1, &format!("cookie for {status}")), Err(expected));
+        }
+        set(|_| Err(NetError::Timeout("slow".into())));
+        assert_eq!(presence(1, "cookie without a token"), Err(Unanswered::NoAnswer));
     }
 
     #[test]

@@ -10,8 +10,8 @@ use serde_json::Value;
 use crate::accounts::store::AccountStore;
 use crate::core::{Failure, Outcome, Settings};
 use crate::net::{NetError, Request};
+use crate::roblox::api::{self, Unanswered};
 use crate::roblox::launch::{self, Destination, Launcher, Started};
-use crate::roblox::api;
 use crate::say;
 
 /// Codes of failures that every other account would run into as well.
@@ -151,13 +151,24 @@ impl LaunchService {
                 format!("No cookie found for account {first} to check presence."),
             )
         })?;
-        let presence = api::presence(user_id, &cookie).ok_or_else(|| {
-            fail(
+        let presence = api::presence(user_id, &cookie).map_err(|problem| match problem {
+            Unanswered::SignedOut => fail(
+                "COOKIE_INVALID",
+                "Account Cookie Invalid",
+                format!("Roblox rejected the cookie of {first}. Re-add or re-import the account."),
+            ),
+            Unanswered::Limited(_) => fail(
+                "RATE_LIMITED",
+                "Roblox Rate Limit",
+                "Roblox temporarily rate-limited the request. Wait a moment and try again.".into(),
+            )
+            .retryable(),
+            Unanswered::NoAnswer => fail(
                 "PRESENCE_REQUEST_FAILED",
                 "Presence Could Not Be Checked",
                 format!("Could not fetch presence data for {target}."),
             )
-            .retryable()
+            .retryable(),
         })?;
         if !presence.in_game {
             return Err(fail("TARGET_NOT_IN_GAME", "User Is Not In Game", format!("{target} is not in a game.")));
