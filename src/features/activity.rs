@@ -30,18 +30,30 @@ pub struct ActivityMonitor {
 
 /// Names of the accounts by user ID.
 pub fn names_by_id(store: &AccountStore) -> HashMap<String, String> {
-    let accounts = store.accounts().into_iter().filter(|account| !account.user_id.is_empty());
-    accounts.map(|account| (account.user_id, account.username)).collect()
+    let accounts = store
+        .accounts()
+        .into_iter()
+        .filter(|account| !account.user_id.is_empty());
+    accounts
+        .map(|account| (account.user_id, account.username))
+        .collect()
 }
 
 impl ActivityMonitor {
     pub fn new(store: Arc<AccountStore>, owners: Arc<Owners>) -> Self {
-        Self { store, owners, running: Mutex::default() }
+        Self {
+            store,
+            owners,
+            running: Mutex::default(),
+        }
     }
 
     /// Watches in the background until [`Self::stop`]. `update` gets the accounts that play.
     pub fn start(self: &Arc<Self>, update: impl Fn(HashMap<String, Usage>) + Send + 'static) {
-        let mut running = self.running.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut running = self
+            .running
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if running.is_some() {
             return;
         }
@@ -68,7 +80,13 @@ impl ActivityMonitor {
     }
 
     pub fn stop(&self) {
-        if self.running.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take().is_some() {
+        if self
+            .running
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+            .is_some()
+        {
             say!("[INFO] Account Activity Monitor stopped.");
         }
     }
@@ -87,14 +105,20 @@ impl ActivityMonitor {
         let mut times = HashMap::new();
         for client in clients {
             times.insert(client.identity, (now, client.time));
-            let Some(name) = owners.get(&client.identity.pid).and_then(|id| names.get(id)) else { continue };
+            let Some(name) = owners
+                .get(&client.identity.pid)
+                .and_then(|id| names.get(id))
+            else {
+                continue;
+            };
             let usage = result.entry(name.clone()).or_default();
             usage.ram_mb += client.memory as f64 / 1024.0 / 1024.0;
             if let Some((then, time)) = before.get(&client.identity) {
                 let passed = now.duration_since(*then).as_secs_f64();
                 let used = client.time.saturating_sub(*time) as f64 / 1e7;
                 if passed > 0.0 {
-                    usage.cpu_percent = (usage.cpu_percent + used / passed / processors * 100.0).min(100.0);
+                    usage.cpu_percent =
+                        (usage.cpu_percent + used / passed / processors * 100.0).min(100.0);
                 }
             }
         }
@@ -115,9 +139,20 @@ mod tests {
         let world = fake::World::new(folder.path());
         let store = Arc::new(AccountStore::open(folder.path(), None).unwrap());
         for (name, id) in [("A", "11"), ("B", "22")] {
-            store.insert(name, json!({"user_id": id}).as_object().unwrap().clone(), false).unwrap();
+            store
+                .insert(
+                    name,
+                    json!({"user_id": id}).as_object().unwrap().clone(),
+                    false,
+                )
+                .unwrap();
         }
-        for (pid, user, start) in [(1, 11, 100.0), (2, 11, 200.0), (3, 22, 300.0), (4, 99, 400.0)] {
+        for (pid, user, start) in [
+            (1, 11, 100.0),
+            (2, 11, 200.0),
+            (3, 22, 300.0),
+            (4, 99, 400.0),
+        ] {
             world.start(pid, start, "");
             world.log(start as i64 + 1, "log", &format!("userid:{user},"));
             world.work(pid, 100 * u64::from(pid), 0.0);
@@ -126,11 +161,22 @@ mod tests {
         let mut before = HashMap::new();
         let start = Instant::now();
         let usage = monitor.scan(&mut before, &clients::running(), start);
-        let expected =
-            [("A", 300.0), ("B", 300.0)].map(|(name, ram_mb)| (name.to_owned(), Usage { ram_mb, cpu_percent: 0.0 }));
+        let expected = [("A", 300.0), ("B", 300.0)].map(|(name, ram_mb)| {
+            (
+                name.to_owned(),
+                Usage {
+                    ram_mb,
+                    cpu_percent: 0.0,
+                },
+            )
+        });
         assert_eq!(usage, HashMap::from(expected));
         world.work(3, 300, 1.0);
-        let usage = monitor.scan(&mut before, &clients::running(), start + Duration::from_secs(4));
+        let usage = monitor.scan(
+            &mut before,
+            &clients::running(),
+            start + Duration::from_secs(4),
+        );
         let processors = thread::available_parallelism().unwrap().get() as f64;
         assert!((usage["B"].cpu_percent - 25.0 / processors).abs() < 1e-6);
         assert_eq!(usage["A"].cpu_percent, 0.0);

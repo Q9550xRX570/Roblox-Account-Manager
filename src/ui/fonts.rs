@@ -6,7 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use egui::epaint::text::{FallbackRequest, FontInsert, FontPriority, FontProvider, InsertFontFamily};
+use egui::epaint::text::{
+    FallbackRequest, FontInsert, FontPriority, FontProvider, InsertFontFamily,
+};
 use egui::{FontData, FontDefinitions, FontFamily, FontId};
 
 /// The styles used by the interface.
@@ -20,7 +22,13 @@ pub enum Weight {
 }
 
 impl Weight {
-    const ALL: [Self; 5] = [Self::Regular, Self::SemiBold, Self::Bold, Self::Italic, Self::Mono];
+    const ALL: [Self; 5] = [
+        Self::Regular,
+        Self::SemiBold,
+        Self::Bold,
+        Self::Italic,
+        Self::Mono,
+    ];
 
     pub fn family(self) -> FontFamily {
         match self {
@@ -62,19 +70,31 @@ pub struct Font {
 
 impl Font {
     pub const fn regular(size: f32) -> Self {
-        Self { weight: Weight::Regular, size }
+        Self {
+            weight: Weight::Regular,
+            size,
+        }
     }
 
     pub const fn semibold(size: f32) -> Self {
-        Self { weight: Weight::SemiBold, size }
+        Self {
+            weight: Weight::SemiBold,
+            size,
+        }
     }
 
     pub const fn bold(size: f32) -> Self {
-        Self { weight: Weight::Bold, size }
+        Self {
+            weight: Weight::Bold,
+            size,
+        }
     }
 
     pub const fn mono(size: f32) -> Self {
-        Self { weight: Weight::Mono, size }
+        Self {
+            weight: Weight::Mono,
+            size,
+        }
     }
 
     pub fn id(self) -> FontId {
@@ -83,7 +103,11 @@ impl Font {
 
     /// Whole pixels above the baseline, from the metrics of Segoe UI and Consolas.
     pub fn ascent(self) -> f32 {
-        let units = if self.weight == Weight::Mono { 1884.0 } else { 2210.0 };
+        let units = if self.weight == Weight::Mono {
+            1884.0
+        } else {
+            2210.0
+        };
         (self.size * units / 2048.0).round()
     }
 
@@ -162,7 +186,9 @@ pub fn load_all() -> (FontDefinitions, Vec<PaintedFont>) {
     for weight in Weight::ALL {
         let (data, from_system) = load(dir.as_deref(), weight);
         let name = weight.system_file().to_owned();
-        definitions.font_data.insert(name.clone(), Arc::new(data.clone()));
+        definitions
+            .font_data
+            .insert(name.clone(), Arc::new(data.clone()));
         definitions.families.insert(weight.family(), vec![name]);
         painted.push(PaintedFont {
             family: weight.family(),
@@ -180,7 +206,9 @@ pub struct SystemFallback {
 
 impl SystemFallback {
     pub fn new() -> Self {
-        Self { dir: system_fonts_dir() }
+        Self {
+            dir: system_fonts_dir(),
+        }
     }
 
     fn candidates(chr: char) -> &'static [&'static str] {
@@ -195,10 +223,20 @@ impl SystemFallback {
             0x3040..=0x30FF | 0x31F0..=0x31FF | 0xFF61..=0xFF9F => {
                 &["YuGothM.ttc", "YuGothR.ttc", "msgothic.ttc", "msyh.ttc"]
             }
-            0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFF60 | 0x20000..=0x3FFFF => {
-                &["msyh.ttc", "simsun.ttc", "msjh.ttc", "YuGothM.ttc", "simsunb.ttf"]
-            }
-            _ => &["seguisym.ttf", "seguiemj.ttf", "seguihis.ttf", "ebrima.ttf", "tahoma.ttf"],
+            0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFF60 | 0x20000..=0x3FFFF => &[
+                "msyh.ttc",
+                "simsun.ttc",
+                "msjh.ttc",
+                "YuGothM.ttc",
+                "simsunb.ttf",
+            ],
+            _ => &[
+                "seguisym.ttf",
+                "seguiemj.ttf",
+                "seguihis.ttf",
+                "ebrima.ttf",
+                "tahoma.ttf",
+            ],
         }
     }
 }
@@ -220,7 +258,9 @@ impl FontProvider for SystemFallback {
             );
         }
         for path in files {
-            let Ok(bytes) = std::fs::read(&path) else { continue };
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
             let has_letter = skrifa::FontRef::from_index(&bytes, 0).is_ok_and(|font| {
                 use skrifa::MetadataProvider as _;
                 font.charmap().map(chr).is_some()

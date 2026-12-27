@@ -17,18 +17,30 @@ impl App {
     /// Starts or stops the renaming of windows as the settings say.
     pub fn update_renamer(&mut self) {
         let on = self.core.settings.flag("rename_roblox_windows", false);
-        if on { self.core.renamer.start() } else { self.core.renamer.stop() }
+        if on {
+            self.core.renamer.start()
+        } else {
+            self.core.renamer.stop()
+        }
     }
 
     /// Starts or stops the reduction of memory as the settings say.
     pub fn update_ram_boost(&mut self) {
         let on = self.core.settings.flag("optimize_roblox_ram", false);
-        if on { self.core.ram_boost.start() } else { self.core.ram_boost.stop() }
+        if on {
+            self.core.ram_boost.start()
+        } else {
+            self.core.ram_boost.stop()
+        }
     }
 
     /// Hides the installers of Roblox or puts them back.
     pub fn set_installer_fix(&mut self, on: bool) {
-        let work = if on { launch::quarantine_installers } else { launch::restore_installers };
+        let work = if on {
+            launch::quarantine_installers
+        } else {
+            launch::restore_installers
+        };
         self.core.tasks.run("roblox installers", work, |_, ()| {});
     }
 
@@ -68,7 +80,10 @@ impl App {
             match grid::register(grid::DEFAULT_KEYS) {
                 Ok(shortcut) => {
                     self.core.grid_keys = Some(shortcut);
-                    say!("[Window Grid] Invalid keybind reset to {}.", grid::DEFAULT_KEYS);
+                    say!(
+                        "[Window Grid] Invalid keybind reset to {}.",
+                        grid::DEFAULT_KEYS
+                    );
                 }
                 Err(other) => failure = other,
             }
@@ -83,14 +98,16 @@ impl App {
 
     /// The keys of the window grid were pressed, in whatever program.
     pub fn arrange_windows(&mut self) {
-        self.core.tasks.run("window grid", grid::arrange, |_, result| {
-            if let Err(failure) = result {
-                say!("[Window Grid] {}: {}", failure.code, failure.message);
-                if !failure.detail.is_empty() {
-                    say!("[Window Grid] {}", failure.detail);
+        self.core
+            .tasks
+            .run("window grid", grid::arrange, |_, result| {
+                if let Err(failure) = result {
+                    say!("[Window Grid] {}: {}", failure.code, failure.message);
+                    if !failure.detail.is_empty() {
+                        say!("[Window Grid] {}", failure.detail);
+                    }
                 }
-            }
-        });
+            });
     }
 
     pub fn download_roblox(&mut self) {
@@ -143,28 +160,45 @@ impl App {
         }
         self.pages.settings.roblox.editor.start(moving);
         let service = self.core.roblox_settings.clone();
-        self.core.tasks.run("roblox settings", move || work(&service), move |app, result| {
-            let path = app.core.roblox_settings.path().to_string_lossy().into_owned();
-            app.pages.settings.roblox.editor.finish(path);
-            done(app, result);
-        });
+        self.core.tasks.run(
+            "roblox settings",
+            move || work(&service),
+            move |app, result| {
+                let path = app
+                    .core
+                    .roblox_settings
+                    .path()
+                    .to_string_lossy()
+                    .into_owned();
+                app.pages.settings.roblox.editor.finish(path);
+                done(app, result);
+            },
+        );
     }
 
     fn show_roblox_settings(&mut self, result: Outcome<State>, report: bool) {
         let failure = result.as_ref().err().cloned();
-        self.pages.settings.roblox.editor.set(result.unwrap_or_default());
+        self.pages
+            .settings
+            .roblox
+            .editor
+            .set(result.unwrap_or_default());
         if let Some(failure) = failure.filter(|_| report) {
             self.core.show_failure(&failure);
         }
     }
 
     pub fn load_roblox_settings(&mut self) {
-        self.edit_roblox_settings(false, RobloxSettings::load, |app, result| app.show_roblox_settings(result, false));
+        self.edit_roblox_settings(false, RobloxSettings::load, |app, result| {
+            app.show_roblox_settings(result, false)
+        });
     }
 
     /// Forgets changes that were not applied.
     pub fn reload_roblox_settings(&mut self) {
-        self.edit_roblox_settings(false, RobloxSettings::reload, |app, result| app.show_roblox_settings(result, true));
+        self.edit_roblox_settings(false, RobloxSettings::reload, |app, result| {
+            app.show_roblox_settings(result, true)
+        });
     }
 
     pub fn apply_roblox_settings(&mut self) {
@@ -175,13 +209,17 @@ impl App {
     }
 
     pub fn set_roblox_settings_file(&mut self, path: PathBuf) {
-        self.edit_roblox_settings(true, move |service| service.set_path(&path), |app, result| match result {
-            Ok(true) => app.edit_roblox_settings(false, RobloxSettings::load, |app, result| {
-                app.show_roblox_settings(result, true);
-            }),
-            Ok(false) => {}
-            Err(failure) => app.core.show_failure(&failure),
-        });
+        self.edit_roblox_settings(
+            true,
+            move |service| service.set_path(&path),
+            |app, result| match result {
+                Ok(true) => app.edit_roblox_settings(false, RobloxSettings::load, |app, result| {
+                    app.show_roblox_settings(result, true);
+                }),
+                Ok(false) => {}
+                Err(failure) => app.core.show_failure(&failure),
+            },
+        );
     }
 
     pub fn change_roblox_setting(&mut self, key: &str, value: &str) {
@@ -203,15 +241,23 @@ impl App {
     /// Writes the values that are applied automatically. For the start of the program.
     pub fn apply_saved_roblox_settings(&mut self) {
         let service = self.core.roblox_settings.clone();
-        self.core.tasks.run("roblox settings", move || service.apply_saved(), |app, result| match result {
-            Ok(Some(state)) if app.pages.settings.roblox.editor.is_open() => {
-                app.pages.settings.roblox.editor.set(state);
-            }
-            Ok(_) => {}
-            Err(failure) => {
-                say!("[ERROR] Roblox settings Auto Apply failed: {} {}", failure.code, failure.message);
-                app.core.show_failure(&failure);
-            }
-        });
+        self.core.tasks.run(
+            "roblox settings",
+            move || service.apply_saved(),
+            |app, result| match result {
+                Ok(Some(state)) if app.pages.settings.roblox.editor.is_open() => {
+                    app.pages.settings.roblox.editor.set(state);
+                }
+                Ok(_) => {}
+                Err(failure) => {
+                    say!(
+                        "[ERROR] Roblox settings Auto Apply failed: {} {}",
+                        failure.code,
+                        failure.message
+                    );
+                    app.core.show_failure(&failure);
+                }
+            },
+        );
     }
 }

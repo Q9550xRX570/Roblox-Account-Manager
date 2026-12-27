@@ -9,7 +9,10 @@ use zip::ZipArchive;
 /// The place of an entry below a folder. `None` when the name leads somewhere else.
 fn inside(name: &str) -> Option<PathBuf> {
     let mut path = PathBuf::new();
-    for part in name.split(['/', '\\']).filter(|part| !part.is_empty() && *part != ".") {
+    for part in name
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty() && *part != ".")
+    {
         if part == ".." || part.contains([':', '\0']) {
             return None;
         }
@@ -26,7 +29,10 @@ pub fn extract(archive: &Path, folder: &Path, progress: impl Fn(f64)) -> io::Res
         let mut entry = archive.by_index(index)?;
         let name = entry.name()?.into_owned();
         let place = inside(&name).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, format!("The archive contains an unsafe path: {name}"))
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("The archive contains an unsafe path: {name}"),
+            )
         })?;
         let place = folder.join(place);
         if entry.is_dir() || name.ends_with('\\') {
@@ -48,7 +54,9 @@ pub fn pack(files: &[(&str, &str)]) -> Vec<u8> {
     use std::io::Write;
     let mut archive = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
     for (name, text) in files {
-        archive.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+        archive
+            .start_file(*name, zip::write::SimpleFileOptions::default())
+            .unwrap();
         archive.write_all(text.as_bytes()).unwrap();
     }
     archive.finish().unwrap().into_inner()
@@ -62,7 +70,11 @@ mod tests {
     fn files_stay_in_their_folder() {
         let folder = tempfile::tempdir().unwrap();
         let (archive, target) = (folder.path().join("a.zip"), folder.path().join("target"));
-        fs::write(&archive, pack(&[("a.txt", "1"), ("b\\c\\d.txt", "2"), ("/e/./f.txt", "3")])).unwrap();
+        fs::write(
+            &archive,
+            pack(&[("a.txt", "1"), ("b\\c\\d.txt", "2"), ("/e/./f.txt", "3")]),
+        )
+        .unwrap();
         extract(&archive, &target, |_| {}).unwrap();
         for (name, text) in [("a.txt", "1"), ("b/c/d.txt", "2"), ("e/f.txt", "3")] {
             assert_eq!(fs::read_to_string(target.join(name)).unwrap(), text);

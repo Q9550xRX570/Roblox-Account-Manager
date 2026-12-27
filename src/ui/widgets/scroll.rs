@@ -35,8 +35,14 @@ impl Scroll {
     pub fn vertical(ui: &Ui, salt: impl AsIdSalt, rect: Rect, length: f32) -> Self {
         let id = ui.scope_id().with(("scroll", salt));
         let needed = length > rect.height() + 0.5;
-        let split = if needed { rect.max.x - SCROLL_BAR } else { rect.max.x };
-        let mut state = ui.data(|data| data.get_temp::<State>(id)).unwrap_or_default();
+        let split = if needed {
+            rect.max.x - SCROLL_BAR
+        } else {
+            rect.max.x
+        };
+        let mut state = ui
+            .data(|data| data.get_temp::<State>(id))
+            .unwrap_or_default();
         state.offset = state.offset.clamp(0.0, (length - rect.height()).max(0.0));
         Self {
             id,
@@ -103,7 +109,12 @@ impl Scroll {
     fn wheel(&mut self, ui: &Ui, whole: Rect) {
         if pointer_over(ui, whole) {
             let ticks = |event: &egui::Event| match event {
-                egui::Event::MouseWheel { unit, delta, modifiers, .. } if !modifiers.ctrl => Some(match unit {
+                egui::Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                    ..
+                } if !modifiers.ctrl => Some(match unit {
                     egui::MouseWheelUnit::Point => delta.y / 48.0,
                     egui::MouseWheelUnit::Line => delta.y,
                     egui::MouseWheelUnit::Page => delta.y * 8.0,
@@ -145,11 +156,17 @@ impl Scroll {
             && let Some(pointer) = response.interact_pointer_pos()
         {
             let current = top(self.state.offset);
-            let held = ui.data(|data| data.get_temp::<f32>(grab)).unwrap_or_else(|| {
-                // Pressed next to the handle: put its middle under the mouse.
-                let inside = (current..current + size).contains(&pointer.y);
-                if inside { pointer.y - current } else { size / 2.0 }
-            });
+            let held = ui
+                .data(|data| data.get_temp::<f32>(grab))
+                .unwrap_or_else(|| {
+                    // Pressed next to the handle: put its middle under the mouse.
+                    let inside = (current..current + size).contains(&pointer.y);
+                    if inside {
+                        pointer.y - current
+                    } else {
+                        size / 2.0
+                    }
+                });
             ui.data_mut(|data| data.insert_temp(grab, held));
             self.state.offset = ((pointer.y - held - track.min.y) / room * limit).clamp(0.0, limit);
             self.state.target = None;
@@ -157,18 +174,34 @@ impl Scroll {
             ui.data_mut(|data| data.remove_temp::<f32>(grab));
         }
         let active = response.hovered() || response.is_pointer_button_down_on();
-        let wide = animate(ui, self.id.with("wide"), if active { 1.0 } else { 0.0 }, 0.12);
+        let wide = animate(
+            ui,
+            self.id.with("wide"),
+            if active { 1.0 } else { 0.0 },
+            0.12,
+        );
         let width = 2.4 + 3.6 * wide;
-        let handle = area(self.bar.max.x - 2.6 - width, top(self.state.offset), width, size);
-        ui.painter().rect_filled(handle, width / 2.0, if active { ACTIVE } else { REST });
+        let handle = area(
+            self.bar.max.x - 2.6 - width,
+            top(self.state.offset),
+            width,
+            size,
+        );
+        ui.painter()
+            .rect_filled(handle, width / 2.0, if active { ACTIVE } else { REST });
     }
 }
 
 /// Whether the mouse is over an area and nothing is in front of it.
 pub fn pointer_over(ui: &Ui, rect: Rect) -> bool {
-    let Some(pointer) = ui.input(|input| input.pointer.hover_pos()) else { return false };
+    let Some(pointer) = ui.input(|input| input.pointer.hover_pos()) else {
+        return false;
+    };
     rect.intersect(ui.clip_rect()).contains(pointer)
-        && ui.ctx().layer_id_at(pointer).is_none_or(|layer| layer == ui.layer_id())
+        && ui
+            .ctx()
+            .layer_id_at(pointer)
+            .is_none_or(|layer| layer == ui.layer_id())
 }
 
 /// Runs `add` with everything outside of `rect` cut off.
@@ -178,7 +211,9 @@ pub fn clipped<R>(
     rect: Rect,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    let builder = egui::UiBuilder::new().max_rect(rect).scope_id(ui.scope_id().with(("clip", Id::unique(salt))));
+    let builder = egui::UiBuilder::new()
+        .max_rect(rect)
+        .scope_id(ui.scope_id().with(("clip", Id::unique(salt))));
     ui.scope_builder(builder, |ui| {
         ui.set_clip_rect(rect.intersect(ui.clip_rect()));
         ui.spacing_mut().item_spacing = Vec2::ZERO;

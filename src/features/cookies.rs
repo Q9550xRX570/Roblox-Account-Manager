@@ -39,12 +39,24 @@ fn check(cookie: &str) -> Answer {
         if attempt > 0 {
             thread::sleep(Duration::from_millis(if cfg!(test) { 0 } else { 750 }));
         }
-        let request = Request::get("https://users.roblox.com/v1/users/authenticated").cookie(cookie).timeout(8);
+        let request = Request::get("https://users.roblox.com/v1/users/authenticated")
+            .cookie(cookie)
+            .timeout(8);
         match request.send().map(|reply| reply.status) {
-            Ok(200) => return Answer { status: Status::Valid, detail: String::new(), limited: false },
+            Ok(200) => {
+                return Answer {
+                    status: Status::Valid,
+                    detail: String::new(),
+                    limited: false,
+                };
+            }
             Ok(429) => {
                 let detail = "Roblox rate limited validation with HTTP 429.".into();
-                return Answer { status: Status::Unknown, detail, limited: true };
+                return Answer {
+                    status: Status::Unknown,
+                    detail,
+                    limited: true,
+                };
             }
             Ok(status) => {
                 refused += usize::from(status == 401 || status == 403);
@@ -53,8 +65,16 @@ fn check(cookie: &str) -> Answer {
             Err(error) => detail = error.to_string(),
         }
     }
-    let status = if refused == ATTEMPTS { Status::Invalid } else { Status::Unknown };
-    Answer { status, detail, limited: false }
+    let status = if refused == ATTEMPTS {
+        Status::Invalid
+    } else {
+        Status::Unknown
+    };
+    Answer {
+        status,
+        detail,
+        limited: false,
+    }
 }
 
 pub struct CookieChecker {
@@ -68,11 +88,21 @@ pub struct CookieChecker {
 
 impl CookieChecker {
     pub fn new(store: Arc<AccountStore>, settings: Settings) -> Self {
-        Self { store, settings, running: AtomicBool::new(false), stop: Stop::new(), last: Mutex::default() }
+        Self {
+            store,
+            settings,
+            running: AtomicBool::new(false),
+            stop: Stop::new(),
+            last: Mutex::default(),
+        }
     }
 
     pub fn last(&self, username: &str) -> Option<(Status, DateTime<Local>)> {
-        self.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(username).copied()
+        self.last
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(username)
+            .copied()
     }
 
     pub fn stop(&self) {
@@ -102,7 +132,10 @@ impl CookieChecker {
                 done(results);
             }
         };
-        let started = thread::Builder::new().name("cookie-check".into()).spawn(work).is_ok();
+        let started = thread::Builder::new()
+            .name("cookie-check".into())
+            .spawn(work)
+            .is_ok();
         if !started {
             self.running.store(false, Ordering::Release);
         }
@@ -110,7 +143,9 @@ impl CookieChecker {
     }
 
     fn run(&self, usernames: Option<Vec<String>>, progress: &dyn Fn()) -> Vec<Status> {
-        let pause = self.settings.number("cookie_validation_delay_seconds", 1.5, 0.5..=60.0);
+        let pause = self
+            .settings
+            .number("cookie_validation_delay_seconds", 1.5, 0.5..=60.0);
         let usernames = usernames.unwrap_or_else(|| self.store.names());
         let mut results = vec![Status::Unknown; usernames.len()];
         let (mut checked, mut invalid, mut unknown) = (0, 0, 0);
@@ -119,7 +154,11 @@ impl CookieChecker {
             if self.stop.is_stopped() {
                 break;
             }
-            let Some(account) = self.store.get(username).filter(|account| !account.cookie.is_empty()) else {
+            let Some(account) = self
+                .store
+                .get(username)
+                .filter(|account| !account.cookie.is_empty())
+            else {
                 continue;
             };
             let answer = check(&account.cookie);
@@ -134,7 +173,9 @@ impl CookieChecker {
                 Status::Valid => {}
                 Status::Invalid => {
                     invalid += 1;
-                    say!("[WARNING] Cookie validation: {username} received repeated unauthorized responses.");
+                    say!(
+                        "[WARNING] Cookie validation: {username} received repeated unauthorized responses."
+                    );
                     if updated {
                         unsaved = !self.save();
                     }
@@ -164,7 +205,9 @@ impl CookieChecker {
         if unsaved {
             self.save();
         }
-        say!("[INFO] Cookie validation complete: checked {checked}, invalid {invalid}, unknown {unknown}.");
+        say!(
+            "[INFO] Cookie validation complete: checked {checked}, invalid {invalid}, unknown {unknown}."
+        );
         results
     }
 
@@ -192,7 +235,9 @@ impl CookieChecker {
     fn save(&self) -> bool {
         self.store
             .save_now()
-            .inspect_err(|error| say!("[WARNING] Cookie validation statuses could not be saved: {error}"))
+            .inspect_err(|error| {
+                say!("[WARNING] Cookie validation statuses could not be saved: {error}")
+            })
             .is_ok()
     }
 }
@@ -216,7 +261,11 @@ pub fn split_bundle(text: &str) -> Vec<String> {
         return vec![text.to_owned()];
     }
     let ends = starts.iter().skip(1).copied().chain([text.len()]);
-    starts.iter().zip(ends).map(|(start, end)| trimmed(&text[*start..end]).to_owned()).collect()
+    starts
+        .iter()
+        .zip(ends)
+        .map(|(start, end)| trimmed(&text[*start..end]).to_owned())
+        .collect()
 }
 
 /// Adds the account of a cookie. Returns its name.
@@ -249,7 +298,9 @@ fn import_one(store: &AccountStore, cookie: &str, save: bool) -> Outcome<String>
     api::validate_cookie(cookie)
         .inspect_err(|failure| say!("[ERROR] Cookie validation failed: {}", failure.code))?;
     let record = new_record(&user.name, cookie, user.id, "");
-    store.insert(&user.name, record, save).map_err(import_failed)?;
+    store
+        .insert(&user.name, record, save)
+        .map_err(import_failed)?;
     say!("[SUCCESS] Successfully imported account: {}", user.name);
     Ok(user.name)
 }
@@ -271,19 +322,29 @@ pub fn new_record(username: &str, cookie: &str, user_id: u64, password: &str) ->
         ("cookie", cookie.into()),
         ("user_id", user_id.into()),
         ("password", password.into()),
-        ("added_date", Local::now().format("%Y-%m-%d %H:%M:%S").to_string().into()),
+        (
+            "added_date",
+            Local::now().format("%Y-%m-%d %H:%M:%S").to_string().into(),
+        ),
         ("note", "".into()),
         ("avatar_url", "".into()),
         ("cookie_valid", true.into()),
     ];
-    entries.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()
+    entries
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect()
 }
 
 /// Adds the accounts of pasted cookies. Returns what to tell the user.
 pub fn import(store: &AccountStore, text: &str) -> Outcome<String> {
     let cookies = split_bundle(text);
     match cookies.as_slice() {
-        [] => Err(Failure::new("ACCOUNT_ADD_FAILED", "Account Could Not Be Added", "No cookie data provided.")),
+        [] => Err(Failure::new(
+            "ACCOUNT_ADD_FAILED",
+            "Account Could Not Be Added",
+            "No cookie data provided.",
+        )),
         [cookie] => import_one(store, cookie, true),
         _ => {
             let mut names = Vec::new();
@@ -300,7 +361,12 @@ pub fn import(store: &AccountStore, text: &str) -> Outcome<String> {
                 return Err(first_failure.unwrap_or_default());
             }
             store.save_now().map_err(import_failed)?;
-            Ok(format!("Imported {}/{} account(s). {}", names.len(), cookies.len(), names.join(", ")))
+            Ok(format!(
+                "Imported {}/{} account(s). {}",
+                names.len(),
+                cookies.len(),
+                names.join(", ")
+            ))
         }
     }
 }
@@ -314,7 +380,10 @@ mod tests {
     fn bundles_are_split_at_the_warning() {
         assert_eq!(split_bundle("  "), Vec::<String>::new());
         assert_eq!(split_bundle("\"abc\""), ["abc"]);
-        assert_eq!(split_bundle("_|WARNING:-a|_1 \n'_|WARNING:-b|_2'"), ["_|WARNING:-a|_1", "_|WARNING:-b|_2"]);
+        assert_eq!(
+            split_bundle("_|WARNING:-a|_1 \n'_|WARNING:-b|_2'"),
+            ["_|WARNING:-a|_1", "_|WARNING:-b|_2"]
+        );
     }
 
     #[test]
@@ -336,9 +405,13 @@ mod tests {
     fn results_are_saved_for_the_checked_cookie_only() {
         let folder = tempfile::tempdir().unwrap();
         let store = Arc::new(AccountStore::open(folder.path(), None).unwrap());
-        store.insert("A", new_record("A", "one", 1, ""), true).unwrap();
+        store
+            .insert("A", new_record("A", "one", 1, ""), true)
+            .unwrap();
         let settings = Settings::new(folder.path());
-        settings.save("cookie_validation_delay_seconds", 0.5).unwrap();
+        settings
+            .save("cookie_validation_delay_seconds", 0.5)
+            .unwrap();
         let checker = CookieChecker::new(store.clone(), settings);
         set(|_| reply(401, ""));
         assert_eq!(checker.run(None, &|| {}), [Status::Invalid]);
@@ -353,6 +426,9 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let store = AccountStore::open(folder.path(), None).unwrap();
         assert_eq!(import(&store, "").unwrap_err().code, "ACCOUNT_ADD_FAILED");
-        assert_eq!(import(&store, "_|WARNING:-short").unwrap_err().code, "COOKIE_FORMAT_INVALID");
+        assert_eq!(
+            import(&store, "_|WARNING:-short").unwrap_err().code,
+            "COOKIE_FORMAT_INVALID"
+        );
     }
 }

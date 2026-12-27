@@ -17,7 +17,11 @@ pub struct AutoRejoinPage {
 }
 
 fn destination(config: &Config) -> String {
-    if config.join_user { format!("User: {}", config.target_user) } else { format!("Place: {}", config.place_id) }
+    if config.join_user {
+        format!("User: {}", config.target_user)
+    } else {
+        format!("Place: {}", config.place_id)
+    }
 }
 
 impl AutoRejoinPage {
@@ -25,25 +29,52 @@ impl AutoRejoinPage {
         let s = style();
         let (left, right) = (rect.min.x + 10.0, rect.max.x - 10.0);
         let title = area(left, rect.min.y + 10.0, right - left, 17.0);
-        text::label(ui.painter(), title, Align2::LEFT_CENTER, "Auto-Rejoin", Font::bold(13.0), s.text);
+        text::label(
+            ui.painter(),
+            title,
+            Align2::LEFT_CENTER,
+            "Auto-Rejoin",
+            Font::bold(13.0),
+            s.text,
+        );
         let hint = "Right-click for actions";
-        text::label(ui.painter(), title, Align2::RIGHT_CENTER, hint, Font::regular(9.0), s.muted);
+        text::label(
+            ui.painter(),
+            title,
+            Align2::RIGHT_CENTER,
+            hint,
+            Font::regular(9.0),
+            s.muted,
+        );
 
         let bottom = rect.max.y - 10.0;
-        self.list(core, ui, Rect::from_min_max(pos2(left, rect.min.y + 35.0), pos2(right, bottom - 40.0)));
+        self.list(
+            core,
+            ui,
+            Rect::from_min_max(pos2(left, rect.min.y + 35.0), pos2(right, bottom - 40.0)),
+        );
 
         let (start, stop) = (button("Start All"), button("Stop All"));
         let (start_width, stop_width) = (start.width(ui.painter()), stop.width(ui.painter()));
         let top = bottom - 32.0;
         let stop_left = right - stop_width;
         let start_left = stop_left - 6.0 - start_width;
-        if button("Add Account").show(ui, area(left, top, start_left - 6.0 - left, 32.0)).clicked() {
+        if button("Add Account")
+            .show(ui, area(left, top, start_left - 6.0 - left, 32.0))
+            .clicked()
+        {
             core.act(App::ask_for_rejoin_accounts);
         }
-        if start.show(ui, area(start_left, top, start_width, 32.0)).clicked() {
+        if start
+            .show(ui, area(start_left, top, start_width, 32.0))
+            .clicked()
+        {
             core.auto_rejoin.start_all();
         }
-        if stop.show(ui, area(stop_left, top, stop_width, 32.0)).clicked() {
+        if stop
+            .show(ui, area(stop_left, top, stop_width, 32.0))
+            .clicked()
+        {
             core.auto_rejoin.stop_all();
         }
     }
@@ -55,18 +86,36 @@ impl AutoRejoinPage {
             self.selected = None;
             let line = area(inner.min.x + 9.0, inner.min.y, inner.width() - 9.0, 22.0);
             let message = "No accounts monitored, Press Add Account.";
-            text::label(ui.painter(), line, Align2::LEFT_CENTER, message, SMALL, style().muted);
+            text::label(
+                ui.painter(),
+                line,
+                Align2::LEFT_CENTER,
+                message,
+                SMALL,
+                style().muted,
+            );
             return;
         }
         // Accounts can come and go, the selection stays at the same one.
-        let row = configs.iter().position(|(name, _)| self.selected.as_ref() == Some(name)).unwrap_or(0);
+        let row = configs
+            .iter()
+            .position(|(name, _)| self.selected.as_ref() == Some(name))
+            .unwrap_or(0);
         if self.rows.one() != Some(row) {
             self.rows.select(row);
         }
-        let list = ListBox { height: ROW, count: configs.len(), selection: &mut self.rows };
+        let list = ListBox {
+            height: ROW,
+            count: configs.len(),
+            selection: &mut self.rows,
+        };
         let clicks = list.show(ui, "rejoin", inner, |ui, index, rect, selected| {
             let (name, config) = &configs[index];
-            let user_id = core.store.get(name).map(|account| account.user_id).unwrap_or_default();
+            let user_id = core
+                .store
+                .get(name)
+                .map(|account| account.user_id)
+                .unwrap_or_default();
             let row = AccountRow::new(core, ui, rect, &user_id, selected, false);
             row.name(name);
             row.line(6.0);
@@ -90,14 +139,26 @@ impl AutoRejoinPage {
             let mut menu: Menu<Action> = Menu::default();
             let account = name.clone();
             if running {
-                menu.add("Stop", Box::new(move |app: &mut App| app.core.auto_rejoin.stop(&account)));
+                menu.add(
+                    "Stop",
+                    Box::new(move |app: &mut App| app.core.auto_rejoin.stop(&account)),
+                );
             } else {
-                menu.add("Start", Box::new(move |app: &mut App| app.core.auto_rejoin.start(&account)));
+                menu.add(
+                    "Start",
+                    Box::new(move |app: &mut App| app.core.auto_rejoin.start(&account)),
+                );
             }
             let account = name.clone();
-            menu.add("Edit", Box::new(move |app: &mut App| app.ask_to_change_rejoin(&account)));
+            menu.add(
+                "Edit",
+                Box::new(move |app: &mut App| app.ask_to_change_rejoin(&account)),
+            );
             menu.line();
-            menu.add("Remove", Box::new(move |app: &mut App| app.ask_to_remove_rejoin(name)));
+            menu.add(
+                "Remove",
+                Box::new(move |app: &mut App| app.ask_to_remove_rejoin(name)),
+            );
             core.open_menu(at, menu);
         }
     }

@@ -17,7 +17,9 @@ pub struct ConsolePage {
 
 impl ConsolePage {
     pub fn new() -> Self {
-        Self { log: LogView::new(MOST_LINES) }
+        Self {
+            log: LogView::new(MOST_LINES),
+        }
     }
 
     /// Takes the messages that arrived since the last call.
@@ -31,7 +33,14 @@ impl ConsolePage {
         let s = style();
         let (left, right) = (rect.min.x + 10.0, rect.max.x - 10.0);
         let title = area(left, rect.min.y + 10.0, right - left, 17.0);
-        text::label(ui.painter(), title, Align2::LEFT_CENTER, "Console", Font::bold(13.0), s.text);
+        text::label(
+            ui.painter(),
+            title,
+            Align2::LEFT_CENTER,
+            "Console",
+            Font::bold(13.0),
+            s.text,
+        );
 
         let bottom = rect.max.y - 10.0;
         let view = Rect::from_min_max(pos2(left, rect.min.y + 35.0), pos2(right, bottom - 40.0));
@@ -42,7 +51,9 @@ impl ConsolePage {
                 let text = app.pages.console.log.selected_text();
                 app.core.copy(text);
             };
-            menu.add("Copy", Box::new(copy)).shortcut("Ctrl+C").enabled(self.log.has_selection());
+            menu.add("Copy", Box::new(copy))
+                .shortcut("Ctrl+C")
+                .enabled(self.log.has_selection());
             menu.line();
             let all = |app: &mut App| app.pages.console.log.select_all();
             menu.add("Select All", Box::new(all)).shortcut("Ctrl+A");
@@ -50,10 +61,15 @@ impl ConsolePage {
         }
 
         let width = ((right - left - 6.0) / 2.0).ceil();
-        if button("Copy").left().show(ui, area(left, bottom - 32.0, width, 32.0)).clicked() {
+        if button("Copy")
+            .left()
+            .show(ui, area(left, bottom - 32.0, width, 32.0))
+            .clicked()
+        {
             core.copy(self.log.text());
         }
-        let clear = Rect::from_min_max(pos2(left + width + 6.0, bottom - 32.0), pos2(right, bottom));
+        let clear =
+            Rect::from_min_max(pos2(left + width + 6.0, bottom - 32.0), pos2(right, bottom));
         if button("Clear").left().show(ui, clear).clicked() {
             self.log.clear();
         }

@@ -141,7 +141,9 @@ pub fn create_shortcut(path: &Path, shortcut: &files::Shortcut) -> io::Result<()
 }
 
 pub fn key_of(letter: char) -> Option<u16> {
-    letter.is_ascii_alphanumeric().then(|| letter.to_ascii_uppercase() as u16)
+    letter
+        .is_ascii_alphanumeric()
+        .then(|| letter.to_ascii_uppercase() as u16)
 }
 
 pub struct GlobalShortcut;
@@ -195,5 +197,26 @@ impl TrustedProgram {
 
     pub fn run(&self, _arguments: &[&str], _limit: Duration) -> io::Result<(i32, String)> {
         Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// Picking colors from the screen only works on Windows.
+pub struct ColorPick;
+
+impl ColorPick {
+    pub fn is_possible() -> bool {
+        false
+    }
+
+    pub fn start() -> Option<Self> {
+        None
+    }
+
+    pub fn under_mouse(&self) -> Option<([i32; 2], [u8; 3])> {
+        None
+    }
+
+    pub fn is_done(&self) -> bool {
+        false
     }
 }

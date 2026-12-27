@@ -9,7 +9,7 @@ use crate::ui::app::{Action, App, Core};
 use crate::ui::fonts::Font;
 use crate::ui::style::style;
 use crate::ui::text;
-use crate::ui::widgets::{Field, FIELD_FONT, TextArea, area, combo};
+use crate::ui::widgets::{FIELD_FONT, Field, TextArea, area, combo};
 
 const FONT: Font = FIELD_FONT;
 const MARGIN: f32 = 11.0;
@@ -40,6 +40,8 @@ pub struct Message {
     symbol: Symbol,
     buttons: Vec<(String, Press)>,
     default: usize,
+    /// The button that means the same as closing the window.
+    refusal: usize,
     show_details: bool,
     opened: bool,
 }
@@ -54,6 +56,7 @@ impl Message {
             symbol,
             buttons: vec![("OK".into(), Press::Close(None))],
             default: 0,
+            refusal: 0,
             show_details: false,
             opened: false,
         }
@@ -78,9 +81,30 @@ impl Message {
         yes: impl FnOnce(&mut App) + 'static,
     ) -> Self {
         let mut message = Self::new(Symbol::Question, title, text);
-        message.buttons =
-            vec![("Yes".into(), Press::Close(Some(Box::new(yes)))), ("No".into(), Press::Close(None))];
+        message.buttons = vec![
+            ("Yes".into(), Press::Close(Some(Box::new(yes)))),
+            ("No".into(), Press::Close(None)),
+        ];
         message.default = usize::from(!yes_is_default);
+        message.refusal = 1;
+        message
+    }
+
+    /// Asks what to do with unsaved changes.
+    pub fn unsaved(
+        title: &str,
+        text: impl Into<String>,
+        save: impl FnOnce(&mut App) + 'static,
+        discard: impl FnOnce(&mut App) + 'static,
+    ) -> Self {
+        let mut message = Self::new(Symbol::Warning, title, text);
+        message.buttons = vec![
+            ("Save".into(), Press::Close(Some(Box::new(save)))),
+            ("Discard".into(), Press::Close(Some(Box::new(discard)))),
+            ("Cancel".into(), Press::Close(None)),
+        ];
+        message.default = 2;
+        message.refusal = 2;
         message
     }
 
@@ -97,7 +121,13 @@ impl Message {
     }
 
     pub fn failure(failure: &Failure) -> Self {
-        let or = |text: &str, other: &str| if text.is_empty() { other.to_owned() } else { text.to_owned() };
+        let or = |text: &str, other: &str| {
+            if text.is_empty() {
+                other.to_owned()
+            } else {
+                text.to_owned()
+            }
+        };
         let mut message = Self::new(
             Symbol::Error,
             &or(&failure.title, "Operation Failed"),
@@ -109,41 +139,69 @@ impl Message {
         }
         if failure.code == "UNEXPECTED_ERROR" {
             let path = diagnostics::session_log_path().map(|path| path.display().to_string());
-            more.push(format!("Session log: {}", path.unwrap_or_else(|| "None".into())));
+            more.push(format!(
+                "Session log: {}",
+                path.unwrap_or_else(|| "None".into())
+            ));
         }
         message.more = more.join("\n");
         message.details = diagnostics::redact(&failure.detail);
         if !message.details.is_empty() {
-            message.buttons.push(("Show Details...".into(), Press::ToggleDetails));
+            message
+                .buttons
+                .push(("Show Details...".into(), Press::ToggleDetails));
         }
-        message.buttons.push(("Copy Error Message".into(), Press::Copy(Self::copy_text)));
-        message.buttons.push(("Copy Full Log".into(), Press::Copy(|_| session_log())));
+        message
+            .buttons
+            .push(("Copy Error Message".into(), Press::Copy(Self::copy_text)));
+        message
+            .buttons
+            .push(("Copy Full Log".into(), Press::Copy(|_| session_log())));
         message
     }
 
     fn copy_text(&self) -> String {
         let mut lines = vec![self.title.clone(), self.text.clone()];
-        lines.extend(self.more.lines().filter(|line| line.starts_with("Error code: ")).map(str::to_owned));
+        lines.extend(
+            self.more
+                .lines()
+                .filter(|line| line.starts_with("Error code: "))
+                .map(str::to_owned),
+        );
         if !self.details.is_empty() {
-            lines.extend([String::new(), "Technical details:".into(), self.details.clone()]);
+            lines.extend([
+                String::new(),
+                "Technical details:".into(),
+                self.details.clone(),
+            ]);
         }
         lines.join("\n")
     }
 
     fn layout(&self, ctx: &egui::Context) -> Layout {
-        let natural = |text: &str| text.lines().map(|line| text_width(ctx, line, FONT)).fold(0.0, f32::max);
+        let natural = |text: &str| {
+            text.lines()
+                .map(|line| text_width(ctx, line, FONT))
+                .fold(0.0, f32::max)
+        };
         let buttons: f32 = self
             .buttons
             .iter()
             .map(|(label, _)| text_width(ctx, label, Font::regular(11.0)) + 18.0 + 6.0)
             .sum();
         let content = natural(&self.text).max(natural(&self.more));
-        let width = (TEXT_LEFT + content + MARGIN).min(WIDEST).max(buttons - 6.0 + 2.0 * MARGIN);
+        let width = (TEXT_LEFT + content + MARGIN)
+            .min(WIDEST)
+            .max(buttons - 6.0 + 2.0 * MARGIN);
         let room = width - TEXT_LEFT - MARGIN;
         let text = wrap(ctx, &self.text, FONT, room);
         let mut bottom = MARGIN + text.len() as f32 * FONT.line_height() + 6.0;
         let more_top = bottom + 7.0;
-        let more = if self.more.is_empty() { Vec::new() } else { wrap(ctx, &self.more, FONT, room) };
+        let more = if self.more.is_empty() {
+            Vec::new()
+        } else {
+            wrap(ctx, &self.more, FONT, room)
+        };
         if !more.is_empty() {
             bottom += more.len() as f32 * FONT.line_height() + 14.0 + 6.0;
         } else {
@@ -174,7 +232,12 @@ fn session_log() -> String {
         return "The session log is unavailable.".into();
     };
     std::fs::read(&path).map_or_else(
-        |error| format!("Failed to read the session log.\nPath: {}\nError: {error}", path.display()),
+        |error| {
+            format!(
+                "Failed to read the session log.\nPath: {}\nError: {error}",
+                path.display()
+            )
+        },
         |bytes| String::from_utf8_lossy(&bytes).into_owned(),
     )
 }
@@ -220,7 +283,10 @@ impl Dialog for Message {
         if self.show_details {
             let top = layout.buttons_top + 32.0 + 6.0;
             let rect = area(MARGIN, top, layout.size.x - 2.0 * MARGIN, 100.0);
-            TextArea::new("details", &mut self.details).font(FONT).read_only().show(ui, rect);
+            TextArea::new("details", &mut self.details)
+                .font(FONT)
+                .read_only()
+                .show(ui, rect);
         }
         let Some(index) = pressed else { return true };
         match &mut self.buttons[index].1 {
@@ -244,8 +310,9 @@ impl Dialog for Message {
 
     fn dismiss(&mut self, core: &mut Core) -> bool {
         // Closing means the same as the only button or the one that says no.
-        let button = usize::from(self.symbol == Symbol::Question);
-        if let Press::Close(Some(action)) = std::mem::replace(&mut self.buttons[button].1, Press::Close(None)) {
+        if let Press::Close(Some(action)) =
+            std::mem::replace(&mut self.buttons[self.refusal].1, Press::Close(None))
+        {
             core.act(action);
         }
         true
@@ -255,11 +322,19 @@ impl Dialog for Message {
 fn paint_symbol(painter: &Painter, corner: Pos2, symbol: Symbol) {
     let center = corner + vec2(16.0, 16.0);
     if symbol == Symbol::Warning {
-        let points = [vec2(16.0, 3.5), vec2(29.0, 27.0), vec2(3.0, 27.0)].map(|point| corner + point);
+        let points =
+            [vec2(16.0, 3.5), vec2(29.0, 27.0), vec2(3.0, 27.0)].map(|point| corner + point);
         let yellow = Color32::from_rgb(0xFF, 0xC8, 0x3D);
-        painter.add(Shape::convex_polygon(points.to_vec(), yellow, Stroke::new(3.0, yellow)));
+        painter.add(Shape::convex_polygon(
+            points.to_vec(),
+            yellow,
+            Stroke::new(3.0, yellow),
+        ));
         let dark = Color32::from_rgb(0x20, 0x1C, 0x10);
-        painter.line_segment([center + vec2(0.0, -4.0), center + vec2(0.0, 4.0)], Stroke::new(2.6, dark));
+        painter.line_segment(
+            [center + vec2(0.0, -4.0), center + vec2(0.0, 4.0)],
+            Stroke::new(2.6, dark),
+        );
         painter.circle_filled(center + vec2(0.0, 7.6), 1.7, dark);
         return;
     }
@@ -302,7 +377,12 @@ pub struct Input {
 }
 
 impl Input {
-    pub fn new(title: &str, label: &str, text: &str, done: impl FnOnce(&mut App, String) + 'static) -> Self {
+    pub fn new(
+        title: &str,
+        label: &str,
+        text: &str,
+        done: impl FnOnce(&mut App, String) + 'static,
+    ) -> Self {
         Self {
             title: title.into(),
             label: label.into(),
@@ -322,7 +402,10 @@ impl Dialog for Input {
     }
 
     fn size(&self, ctx: &egui::Context) -> Vec2 {
-        vec2(text_width(ctx, &self.label, FONT).max(NARROW) + 2.0 * MARGIN, 117.0)
+        vec2(
+            text_width(ctx, &self.label, FONT).max(NARROW) + 2.0 * MARGIN,
+            117.0,
+        )
     }
 
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
@@ -335,7 +418,9 @@ impl Dialog for Input {
             FONT,
             style().text,
         );
-        let field = Field::new("text", &mut self.text).focus(!self.opened).select_all(!self.opened);
+        let field = Field::new("text", &mut self.text)
+            .focus(!self.opened)
+            .select_all(!self.opened);
         field.show(ui, area(MARGIN, 34.0, width, 34.0));
         self.opened = true;
         match ButtonRow::compact(&["OK", "Cancel"]).show(ui, MARGIN + width, 74.0) {
@@ -369,7 +454,13 @@ impl Choice {
         selected: usize,
         done: impl FnOnce(&mut App, usize) + 'static,
     ) -> Self {
-        Self { title: title.into(), label: label.into(), options, selected, done: Some(Box::new(done)) }
+        Self {
+            title: title.into(),
+            label: label.into(),
+            options,
+            selected,
+            done: Some(Box::new(done)),
+        }
     }
 
     fn label_height(&self) -> f32 {
@@ -383,10 +474,17 @@ impl Dialog for Choice {
     }
 
     fn size(&self, ctx: &egui::Context) -> Vec2 {
-        let widest = self.label.lines().map(|line| text_width(ctx, line, FONT)).fold(NARROW, f32::max);
+        let widest = self
+            .label
+            .lines()
+            .map(|line| text_width(ctx, line, FONT))
+            .fold(NARROW, f32::max);
         // Room for the drop-down list, which stays inside of the window.
         let list = self.options.len() as f32 * 23.0;
-        vec2(widest + 2.0 * MARGIN, 98.0 + self.label_height() + (list - 60.0).max(0.0))
+        vec2(
+            widest + 2.0 * MARGIN,
+            98.0 + self.label_height() + (list - 60.0).max(0.0),
+        )
     }
 
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
@@ -395,7 +493,15 @@ impl Dialog for Choice {
         paint_lines(ui, MARGIN, MARGIN, &lines, FONT, style().text);
         let top = MARGIN + self.label_height() + 6.0;
         let field = area(MARGIN, top, width, 32.0);
-        if let Some(new) = combo(ui, "choice", field, &self.options, self.selected, FONT, true) {
+        if let Some(new) = combo(
+            ui,
+            "choice",
+            field,
+            &self.options,
+            self.selected,
+            FONT,
+            true,
+        ) {
             self.selected = new;
         }
         match ButtonRow::compact(&["OK", "Cancel"]).show(ui, MARGIN + width, top + 38.0) {

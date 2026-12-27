@@ -23,7 +23,10 @@ fn wait_for_rate_limit() {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(wait) = last.and_then(|last| INTERVAL.checked_sub(last.elapsed())) {
-        say!("[Rate Limiter] Waiting {:.1}s before next API call...", wait.as_secs_f32());
+        say!(
+            "[Rate Limiter] Waiting {:.1}s before next API call...",
+            wait.as_secs_f32()
+        );
         pause(wait);
     }
     *last = Some(Instant::now());
@@ -37,11 +40,22 @@ pub struct User {
 }
 
 pub fn authenticated_user(cookie: &str) -> Option<User> {
-    let request = Request::get("https://users.roblox.com/v1/users/authenticated").cookie(cookie).timeout(3);
-    match request.send().and_then(|reply| if reply.ok() { reply.json().map(Some) } else { Ok(None) }) {
+    let request = Request::get("https://users.roblox.com/v1/users/authenticated")
+        .cookie(cookie)
+        .timeout(3);
+    match request.send().and_then(|reply| {
+        if reply.ok() {
+            reply.json().map(Some)
+        } else {
+            Ok(None)
+        }
+    }) {
         Ok(Some(data)) => Some(User {
             id: data["id"].as_u64()?,
-            name: data["name"].as_str().filter(|name| !name.is_empty())?.to_owned(),
+            name: data["name"]
+                .as_str()
+                .filter(|name| !name.is_empty())?
+                .to_owned(),
         }),
         Ok(None) => None,
         Err(error) => {
@@ -57,18 +71,28 @@ pub fn universe_id(place_id: &str) -> Option<u64> {
     }
     let url = format!("https://apis.roblox.com/universes/v1/places/{place_id}/universe");
     let reply = Request::get(url).send().ok().filter(|reply| reply.ok())?;
-    reply.json().ok()?["universeId"].as_u64().filter(|id| *id > 0)
+    reply.json().ok()?["universeId"]
+        .as_u64()
+        .filter(|id| *id > 0)
 }
 
 pub fn game_name(place_id: &str) -> Option<String> {
-    let url = format!("https://games.roblox.com/v1/games?universeIds={}", universe_id(place_id)?);
+    let url = format!(
+        "https://games.roblox.com/v1/games?universeIds={}",
+        universe_id(place_id)?
+    );
     let reply = Request::get(url).send().ok().filter(|reply| reply.ok())?;
-    reply.json().ok()?["data"][0]["name"].as_str().map(str::to_owned)
+    reply.json().ok()?["data"][0]["name"]
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// Requests that change something need this token.
 pub fn csrf_token(cookie: &str) -> Option<String> {
-    let reply = Request::post("https://auth.roblox.com/v2/logout").cookie(cookie).send().ok()?;
+    let reply = Request::post("https://auth.roblox.com/v2/logout")
+        .cookie(cookie)
+        .send()
+        .ok()?;
     reply.header("x-csrf-token").map(str::to_owned)
 }
 
@@ -84,7 +108,9 @@ pub fn find_user_id(username: &str, tries: u32) -> Option<u64> {
         let last = attempt + 1 == tries;
         let backoff = Duration::from_secs(1 << attempt);
         wait_for_rate_limit();
-        let reply = Request::post("https://users.roblox.com/v1/usernames/users").json(&payload).send();
+        let reply = Request::post("https://users.roblox.com/v1/usernames/users")
+            .json(&payload)
+            .send();
         match reply.and_then(|reply| Ok((reply.ok().then(|| reply.json()).transpose()?, reply))) {
             Ok((Some(data), _)) => {
                 let id = data["data"][0]["id"].as_u64();
@@ -105,7 +131,10 @@ pub fn find_user_id(username: &str, tries: u32) -> Option<u64> {
                 pause(wait);
             }
             Ok((None, reply)) => {
-                say!("[WARNING] API returned status {} for username '{username}'", reply.status);
+                say!(
+                    "[WARNING] API returned status {} for username '{username}'",
+                    reply.status
+                );
                 if !last {
                     say!("[WARNING] Retrying in {}s... {step}", backoff.as_secs());
                     pause(backoff);
@@ -116,7 +145,9 @@ pub fn find_user_id(username: &str, tries: u32) -> Option<u64> {
                     NetError::Timeout(_) => {
                         say!("[ERROR] Timeout getting user ID for '{username}' {step}");
                     }
-                    error => say!("[ERROR] Exception getting user ID for '{username}': {error} {step}"),
+                    error => {
+                        say!("[ERROR] Exception getting user ID for '{username}': {error} {step}")
+                    }
                 }
                 if !last {
                     pause(backoff);
@@ -129,10 +160,12 @@ pub fn find_user_id(username: &str, tries: u32) -> Option<u64> {
 
 pub fn username_of(user_id: u64) -> Option<String> {
     let reply = Request::get(format!("https://users.roblox.com/v1/users/{user_id}")).send();
-    match reply.and_then(|reply| Ok((reply.ok().then(|| reply.json()).transpose()?, reply.status))) {
-        Ok((Some(data), _)) => {
-            data["name"].as_str().or_else(|| data["displayName"].as_str()).map(str::to_owned)
-        }
+    match reply.and_then(|reply| Ok((reply.ok().then(|| reply.json()).transpose()?, reply.status)))
+    {
+        Ok((Some(data), _)) => data["name"]
+            .as_str()
+            .or_else(|| data["displayName"].as_str())
+            .map(str::to_owned),
         Ok((None, status)) => {
             say!("[WARNING] Failed to get username for user ID {user_id}: Status {status}");
             None
@@ -178,8 +211,14 @@ pub fn presence(user_id: u64, cookie: &str) -> Option<Presence> {
                 in_game,
                 place_id: in_game.then(|| integer(&data["placeId"])).flatten(),
                 root_place_id: in_game.then(|| integer(&data["rootPlaceId"])).flatten(),
-                game_id: data["gameId"].as_str().filter(|_| in_game).map(str::to_owned),
-                last_location: data["lastLocation"].as_str().unwrap_or("Unknown").to_owned(),
+                game_id: data["gameId"]
+                    .as_str()
+                    .filter(|_| in_game)
+                    .map(str::to_owned),
+                last_location: data["lastLocation"]
+                    .as_str()
+                    .unwrap_or("Unknown")
+                    .to_owned(),
             })
         }
         Ok(reply) => {
@@ -220,7 +259,12 @@ fn no_connection(error: NetError) -> Failure {
 fn request_failed(message: &str, detail: String, status: u16) -> Failure {
     Failure {
         retryable: status >= 500,
-        ..Failure::new("AUTH_REQUEST_FAILED", "Roblox Authentication Failed", message).detail(detail)
+        ..Failure::new(
+            "AUTH_REQUEST_FAILED",
+            "Roblox Authentication Failed",
+            message,
+        )
+        .detail(detail)
     }
 }
 
@@ -273,7 +317,9 @@ pub fn auth_ticket(cookie: &str) -> Outcome<String> {
         match reply.status {
             status @ (401 | 403) => {
                 say!("[ERROR] Authentication ticket rejected with HTTP {status}.");
-                return Err(rejected(format!("Authentication ticket request returned HTTP {status}.")));
+                return Err(rejected(format!(
+                    "Authentication ticket request returned HTTP {status}."
+                )));
             }
             429 => {
                 let wait = 1 << attempt;
@@ -290,7 +336,9 @@ pub fn auth_ticket(cookie: &str) -> Outcome<String> {
         }
     }
     let Some(token) = token else {
-        return Err(limited("The CSRF request remained rate limited after four attempts."));
+        return Err(limited(
+            "The CSRF request remained rate limited after four attempts.",
+        ));
     };
 
     let request = request.header("X-CSRF-TOKEN", token);
@@ -298,15 +346,18 @@ pub fn auth_ticket(cookie: &str) -> Outcome<String> {
         let reply = request.clone().send().map_err(no_connection)?;
         match reply.status {
             200 => {
-                return reply.header("rbx-authentication-ticket").map(str::to_owned).ok_or_else(|| {
-                    Failure::new(
-                        "AUTH_TICKET_MISSING",
-                        "Authentication Ticket Missing",
-                        "Roblox responded without an authentication ticket. Try again shortly.",
-                    )
-                    .detail("HTTP 200 response did not include rbx-authentication-ticket.")
-                    .retryable()
-                });
+                return reply
+                    .header("rbx-authentication-ticket")
+                    .map(str::to_owned)
+                    .ok_or_else(|| {
+                        Failure::new(
+                            "AUTH_TICKET_MISSING",
+                            "Authentication Ticket Missing",
+                            "Roblox responded without an authentication ticket. Try again shortly.",
+                        )
+                        .detail("HTTP 200 response did not include rbx-authentication-ticket.")
+                        .retryable()
+                    });
             }
             status @ (401 | 403) => {
                 return Err(rejected(format!("Ticket request returned HTTP {status}.")));
@@ -325,7 +376,9 @@ pub fn auth_ticket(cookie: &str) -> Outcome<String> {
             }
         }
     }
-    Err(limited("The ticket request remained rate limited after four attempts."))
+    Err(limited(
+        "The ticket request remained rate limited after four attempts.",
+    ))
 }
 
 pub fn validate_cookie(cookie: &str) -> Outcome {
@@ -336,7 +389,10 @@ pub fn validate_cookie(cookie: &str) -> Outcome {
             "No Roblox security cookie was provided.",
         ));
     }
-    let reply = Request::get("https://users.roblox.com/v1/users/authenticated").cookie(cookie).timeout(8).send();
+    let reply = Request::get("https://users.roblox.com/v1/users/authenticated")
+        .cookie(cookie)
+        .timeout(8)
+        .send();
     let status = match reply {
         Ok(reply) => reply.status,
         Err(NetError::Timeout(detail)) => return Err(no_connection(NetError::Timeout(detail))),
@@ -379,7 +435,10 @@ pub fn validate_cookie(cookie: &str) -> Outcome {
 
 /// First entry of a list field, used for the thumbnail services.
 pub fn first_image(data: &Value) -> Option<String> {
-    data["data"][0]["imageUrl"].as_str().filter(|url| !url.is_empty()).map(str::to_owned)
+    data["data"][0]["imageUrl"]
+        .as_str()
+        .filter(|url| !url.is_empty())
+        .map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -393,9 +452,14 @@ mod tests {
     #[test]
     fn ticket_uses_the_token_from_the_refusal() {
         set(|request| {
-            let token = request.headers.iter().find(|(name, _)| *name == "X-CSRF-TOKEN");
+            let token = request
+                .headers
+                .iter()
+                .find(|(name, _)| *name == "X-CSRF-TOKEN");
             match token {
-                Some((_, value)) if value == "tok" => reply_with(200, "rbx-authentication-ticket", "T1"),
+                Some((_, value)) if value == "tok" => {
+                    reply_with(200, "rbx-authentication-ticket", "T1")
+                }
                 _ => reply_with(403, "x-csrf-token", "tok"),
             }
         });
@@ -412,13 +476,22 @@ mod tests {
         assert_eq!(code(auth_ticket("c")), "RATE_LIMITED");
         set(|_| reply(500, ""));
         let failure = auth_ticket("c").unwrap_err();
-        assert_eq!((failure.code.as_str(), failure.retryable), ("AUTH_REQUEST_FAILED", true));
+        assert_eq!(
+            (failure.code.as_str(), failure.retryable),
+            ("AUTH_REQUEST_FAILED", true)
+        );
         set(|_| Err(NetError::Timeout("slow".into())));
         assert_eq!(code(auth_ticket("c")), "NETWORK_TIMEOUT");
         set(|_| Err(NetError::Unreachable("no".into())));
         assert_eq!(code(auth_ticket("c")), "NETWORK_UNAVAILABLE");
         let first = Cell::new(true);
-        set(move |_| if first.replace(false) { reply_with(403, "x-csrf-token", "t") } else { reply(200, "") });
+        set(move |_| {
+            if first.replace(false) {
+                reply_with(403, "x-csrf-token", "t")
+            } else {
+                reply(200, "")
+            }
+        });
         assert_eq!(code(auth_ticket("c")), "AUTH_TICKET_MISSING");
     }
 
@@ -446,8 +519,11 @@ mod tests {
             if request.url.contains("logout") {
                 return reply_with(403, "x-csrf-token", "t");
             }
-            reply(200, r#"{"userPresences": [{"userPresenceType": 2, "placeId": 5, "rootPlaceId": 4,
-                "gameId": "g", "lastLocation": "X"}]}"#)
+            reply(
+                200,
+                r#"{"userPresences": [{"userPresenceType": 2, "placeId": 5, "rootPlaceId": 4,
+                "gameId": "g", "lastLocation": "X"}]}"#,
+            )
         });
         let expected = Presence {
             online: true,
@@ -462,7 +538,11 @@ mod tests {
 
     #[test]
     fn cookie_validation() {
-        for (status, code) in [(401, "COOKIE_INVALID"), (429, "RATE_LIMITED"), (404, "COOKIE_VALIDATION_FAILED")] {
+        for (status, code) in [
+            (401, "COOKIE_INVALID"),
+            (429, "RATE_LIMITED"),
+            (404, "COOKIE_VALIDATION_FAILED"),
+        ] {
             set(move |_| reply(status, ""));
             assert_eq!(validate_cookie("c").unwrap_err().code, code);
         }

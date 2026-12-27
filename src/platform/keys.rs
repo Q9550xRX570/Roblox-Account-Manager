@@ -9,12 +9,17 @@ pub use super::system::{GlobalShortcut, key_of};
 /// Something the program can press for the user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
-    Key { code: u16, extended: bool },
+    Key {
+        code: u16,
+        extended: bool,
+    },
     /// Its key depends on the keyboard layout.
     Letter(char),
     Mouse(MouseButton),
     /// Turns the wheel, up or down.
-    Wheel { up: bool },
+    Wheel {
+        up: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,9 +40,19 @@ impl Press {
     /// Understands the names the program saves, like `w`, `space`, `f5` or `lmb`.
     pub fn from_name(name: &str) -> Option<Self> {
         let name = name.to_lowercase();
-        let key = |code: u16| Some(Self::Key { code, extended: false });
+        let key = |code: u16| {
+            Some(Self::Key {
+                code,
+                extended: false,
+            })
+        };
         // These have a second key with the same code on the number block.
-        let extended = |code: u16| Some(Self::Key { code, extended: true });
+        let extended = |code: u16| {
+            Some(Self::Key {
+                code,
+                extended: true,
+            })
+        };
         match name.as_str() {
             "lmb" => Some(Self::Mouse(MouseButton::Left)),
             "rmb" => Some(Self::Mouse(MouseButton::Right)),
@@ -96,11 +111,13 @@ impl Shortcut {
         let mut letters = key.chars();
         if let (Some(letter), None) = (letters.next(), letters.next()) {
             // The key is named after what is printed on it, a Turkish i is not an I.
-            return Some(match key_of(letter).and_then(|code| u8::try_from(code).ok()) {
-                Some(code) if code.is_ascii_alphanumeric() => char::from(code).into(),
-                _ if letter == 'i' => "\u{130}".into(),
-                _ => letter.to_uppercase().collect(),
-            });
+            return Some(
+                match key_of(letter).and_then(|code| u8::try_from(code).ok()) {
+                    Some(code) if code.is_ascii_alphanumeric() => char::from(code).into(),
+                    _ if letter == 'i' => "\u{130}".into(),
+                    _ => letter.to_uppercase().collect(),
+                },
+            );
         }
         let name = match key {
             "space" => "Space",
@@ -130,8 +147,18 @@ impl Shortcut {
         if text.contains(',') {
             return None;
         }
-        let mut shortcut = Self { alt: false, ctrl: false, shift: false, win: false, code: 0 };
-        for part in text.split('+').map(str::trim).filter(|part| !part.is_empty()) {
+        let mut shortcut = Self {
+            alt: false,
+            ctrl: false,
+            shift: false,
+            win: false,
+            code: 0,
+        };
+        for part in text
+            .split('+')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+        {
             match part.to_uppercase().replace(' ', "").as_str() {
                 "CTRL" | "CONTROL" => shortcut.ctrl = true,
                 "SHIFT" => shortcut.shift = true,
@@ -151,7 +178,10 @@ impl Shortcut {
                 return Some(letter as u16);
             }
             // Other letters are on different keys in every language.
-            let letter = letter.to_lowercase().next().filter(|letter| letter.is_alphabetic())?;
+            let letter = letter
+                .to_lowercase()
+                .next()
+                .filter(|letter| letter.is_alphabetic())?;
             return key_of(letter);
         }
         function_key(name, 24).or_else(|| {
@@ -192,8 +222,14 @@ mod tests {
         assert_eq!(Press::from_name("SPACE"), key(0x20, false));
         assert_eq!(Press::from_name("up"), key(0x26, true));
         assert_eq!(Press::from_name("f12"), key(0x7B, false));
-        assert_eq!(Press::from_name("lmb"), Some(Press::Mouse(MouseButton::Left)));
-        assert_eq!(Press::from_name("scroll_down"), Some(Press::Wheel { up: false }));
+        assert_eq!(
+            Press::from_name("lmb"),
+            Some(Press::Mouse(MouseButton::Left))
+        );
+        assert_eq!(
+            Press::from_name("scroll_down"),
+            Some(Press::Wheel { up: false })
+        );
         for unknown in ["", "f13", "f0", "numpad5"] {
             assert_eq!(Press::from_name(unknown), None, "{unknown}");
         }
@@ -202,13 +238,36 @@ mod tests {
     #[test]
     fn shortcuts_are_read_like_the_original() {
         let read = |text| Shortcut::from_text(text);
-        let expected = Shortcut { alt: false, ctrl: true, shift: true, win: false, code: 0x41 };
+        let expected = Shortcut {
+            alt: false,
+            ctrl: true,
+            shift: true,
+            win: false,
+            code: 0x41,
+        };
         assert_eq!(read("Ctrl+Shift+A"), Some(expected));
         assert_eq!(read(" control + SHIFT + a "), Some(expected));
         assert_eq!(read("F5").unwrap().code, 0x74);
         assert_eq!(read("Alt+F24").unwrap().code, 0x87);
-        assert_eq!(read("Meta+Page Up").unwrap(), Shortcut { win: true, ctrl: false, shift: false, code: 0x21, ..expected });
-        for wrong in ["", "Ctrl+Shift", "Ctrl+A, Ctrl+B", "A+B", "F25", "Ctrl+Plus", "Ctrl+."] {
+        assert_eq!(
+            read("Meta+Page Up").unwrap(),
+            Shortcut {
+                win: true,
+                ctrl: false,
+                shift: false,
+                code: 0x21,
+                ..expected
+            }
+        );
+        for wrong in [
+            "",
+            "Ctrl+Shift",
+            "Ctrl+A, Ctrl+B",
+            "A+B",
+            "F25",
+            "Ctrl+Plus",
+            "Ctrl+.",
+        ] {
             assert_eq!(read(wrong), None, "{wrong}");
         }
     }
@@ -216,7 +275,10 @@ mod tests {
     #[test]
     fn keys_of_a_turkish_keyboard_work() {
         let name = |key| Shortcut::name_of(key).unwrap();
-        assert_eq!(["a", "5", "ı", "i", "ş", "f5", "pgup"].map(name), ["A", "5", "I", "İ", "Ş", "F5", "PgUp"]);
+        assert_eq!(
+            ["a", "5", "ı", "i", "ş", "f5", "pgup"].map(name),
+            ["A", "5", "I", "İ", "Ş", "F5", "PgUp"]
+        );
         assert_eq!(Shortcut::name_of("scrolllock"), None);
         let code = |text| Shortcut::from_text(text).map(|shortcut| shortcut.code);
         assert_eq!(code("Ctrl+I"), Some(0x49));

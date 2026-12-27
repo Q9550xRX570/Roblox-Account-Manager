@@ -42,11 +42,16 @@ impl Settings {
     }
 
     fn modified(&self) -> Option<SystemTime> {
-        fs::metadata(&*self.path).and_then(|data| data.modified()).ok()
+        fs::metadata(&*self.path)
+            .and_then(|data| data.modified())
+            .ok()
     }
 
     fn fresh(&self) -> MutexGuard<'_, Cache> {
-        let mut cache = self.cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut cache = self
+            .cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if cache.loaded && cache.checked.is_some_and(|at| at.elapsed() < CHECK_EVERY) {
             return cache;
         }
@@ -72,7 +77,12 @@ impl Settings {
     }
 
     fn store(&self, cache: &mut Cache, values: Map<String, Value>) -> io::Result<()> {
-        atomic::write_json(&self.path, &Value::Object(values.clone()), ".ui_settings.", true)?;
+        atomic::write_json(
+            &self.path,
+            &Value::Object(values.clone()),
+            ".ui_settings.",
+            true,
+        )?;
         cache.values = values;
         cache.modified = self.modified();
         cache.checked = Some(Instant::now());
@@ -123,7 +133,10 @@ impl Settings {
 
     /// Reads the file again on the next use.
     pub fn invalidate(&self) {
-        let mut cache = self.cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut cache = self
+            .cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         cache.loaded = false;
         cache.checked = None;
     }
@@ -133,7 +146,9 @@ impl Settings {
     }
 
     pub fn text(&self, key: &str) -> String {
-        self.get(key).and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
+        self.get(key)
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default()
     }
 
     /// A whole number inside `range`, otherwise `default`.
@@ -171,7 +186,13 @@ mod tests {
         assert!(!settings.remove("enable_topmost").unwrap());
 
         let again = Settings::new(folder.path());
-        assert_eq!(again.load(), json!({"launch_delay_seconds": 1.5}).as_object().unwrap().clone());
+        assert_eq!(
+            again.load(),
+            json!({"launch_delay_seconds": 1.5})
+                .as_object()
+                .unwrap()
+                .clone()
+        );
     }
 
     #[test]

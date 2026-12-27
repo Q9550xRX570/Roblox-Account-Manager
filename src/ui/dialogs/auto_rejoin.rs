@@ -45,11 +45,17 @@ impl RejoinSetup {
     pub fn add(core: &Core) -> Self {
         let mut accounts = AccountPicker::new(core, &[]);
         accounts.warns = true;
-        Self { accounts: Some(accounts), ..Self::new(Config::default()) }
+        Self {
+            accounts: Some(accounts),
+            ..Self::new(Config::default())
+        }
     }
 
     pub fn edit(account: &str, config: &Config) -> Self {
-        Self { account: Some(account.to_owned()), ..Self::new(config.clone()) }
+        Self {
+            account: Some(account.to_owned()),
+            ..Self::new(config.clone())
+        }
     }
 
     /// What is wrong with the answers.
@@ -59,27 +65,54 @@ impl RejoinSetup {
         let number = |text: &str| text.bytes().all(|byte| byte.is_ascii_digit());
         let zero = |text: &str| number(text) && text.bytes().all(|byte| byte == b'0');
         if config.join_user {
-            let letters = user.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+            let letters = user
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
             if user.is_empty() || user.len() > 20 || !letters {
-                return Some(Message::warning("Invalid User", "Enter a Roblox username or user ID."));
+                return Some(Message::warning(
+                    "Invalid User",
+                    "Enter a Roblox username or user ID.",
+                ));
             }
             if zero(user) {
-                return Some(Message::warning("Invalid User ID", "User ID must be a positive number."));
+                return Some(Message::warning(
+                    "Invalid User ID",
+                    "User ID must be a positive number.",
+                ));
             }
         } else if place.is_empty() {
-            return Some(Message::warning("Missing Place ID", "Enter a Place ID to monitor."));
+            return Some(Message::warning(
+                "Missing Place ID",
+                "Enter a Place ID to monitor.",
+            ));
         } else if !number(place) || zero(place) {
-            return Some(Message::error("Invalid Place ID", "Place ID must be a number."));
+            return Some(Message::error(
+                "Invalid Place ID",
+                "Place ID must be a number.",
+            ));
         }
-        if self.accounts.as_ref().is_some_and(|accounts| accounts.count() == 0) {
-            return Some(Message::warning("No Selection", "Select at least one account from the list."));
+        if self
+            .accounts
+            .as_ref()
+            .is_some_and(|accounts| accounts.count() == 0)
+        {
+            return Some(Message::warning(
+                "No Selection",
+                "Select at least one account from the list.",
+            ));
         }
         None
     }
 
     /// Only the answers that belong to the chosen destination.
     fn answers(&self) -> Config {
-        let of = |text: &String, used: bool| if used { text.trim().to_owned() } else { String::new() };
+        let of = |text: &String, used: bool| {
+            if used {
+                text.trim().to_owned()
+            } else {
+                String::new()
+            }
+        };
         let config = &self.config;
         let user = config.join_user;
         Config {
@@ -111,9 +144,23 @@ impl RejoinSetup {
     fn account_list(&mut self, core: &Core, ui: &mut Ui, rect: Rect) {
         let s = style();
         let line = |top: f32, height: f32| area(rect.min.x, rect.min.y + top, rect.width(), height);
-        text::label(ui.painter(), line(0.0, 16.0), Align2::LEFT_CENTER, "Accounts", HEADING, s.text);
+        text::label(
+            ui.painter(),
+            line(0.0, 16.0),
+            Align2::LEFT_CENTER,
+            "Accounts",
+            HEADING,
+            s.text,
+        );
         let hint = "Ctrl / Shift to select multiple accounts";
-        text::label(ui.painter(), line(24.0, 15.0), Align2::LEFT_CENTER, hint, SMALL, s.muted);
+        text::label(
+            ui.painter(),
+            line(24.0, 15.0),
+            Align2::LEFT_CENTER,
+            hint,
+            SMALL,
+            s.muted,
+        );
 
         if let Some(accounts) = &mut self.accounts {
             accounts.show(core, ui, Rect::from_min_max(line(47.0, 0.0).min, rect.max));
@@ -132,41 +179,88 @@ impl RejoinSetup {
             text::label(ui.painter(), rect, Align2::LEFT_CENTER, label, font, color);
         };
         if let Some(account) = &self.account {
-            label(ui, line(15.0, 10.0), &format!("Account: {account}"), SMALL, s.muted);
+            label(
+                ui,
+                line(15.0, 10.0),
+                &format!("Account: {account}"),
+                SMALL,
+                s.muted,
+            );
         }
         label(ui, line(16.0, 10.0), "Destination", HEADING, s.text);
         let options = ["Join a place", "Join a user"];
         let selected = usize::from(self.config.join_user);
-        if let Some(choice) = combo(ui, "destination", line(34.0, 10.0), &options, selected, SMALL, true) {
+        if let Some(choice) = combo(
+            ui,
+            "destination",
+            line(34.0, 10.0),
+            &options,
+            selected,
+            SMALL,
+            true,
+        ) {
             self.config.join_user = choice == 1;
         }
         if self.config.join_user {
-            label(ui, line(15.0, 6.0), "Roblox username or user ID", SMALL, s.muted);
-            let field = Field::new("user", &mut self.config.target_user).placeholder("Username or user ID").limit(20);
-            field.font(SMALL).focus(std::mem::take(&mut self.focus_user)).show(ui, line(34.0, 10.0));
+            label(
+                ui,
+                line(15.0, 6.0),
+                "Roblox username or user ID",
+                SMALL,
+                s.muted,
+            );
+            let field = Field::new("user", &mut self.config.target_user)
+                .placeholder("Username or user ID")
+                .limit(20);
+            field
+                .font(SMALL)
+                .focus(std::mem::take(&mut self.focus_user))
+                .show(ui, line(34.0, 10.0));
         } else {
             let fields = [
                 ("Place ID", "e.g. 8562822414", &mut self.config.place_id),
-                ("Private server link or code (optional)", "optional", &mut self.config.private_server),
+                (
+                    "Private server link or code (optional)",
+                    "optional",
+                    &mut self.config.private_server,
+                ),
                 ("Job ID (optional)", "optional", &mut self.config.job_id),
             ];
             for (index, (name, placeholder, value)) in fields.into_iter().enumerate() {
                 label(ui, line(15.0, 6.0), name, SMALL, s.muted);
                 let gap = if index == 2 { 10.0 } else { 6.0 };
-                Field::new(name, value).placeholder(placeholder).font(SMALL).show(ui, line(34.0, gap));
+                Field::new(name, value)
+                    .placeholder(placeholder)
+                    .font(SMALL)
+                    .show(ui, line(34.0, gap));
             }
         }
         ui.painter().rect_filled(line(1.0, 10.0), 0.0, s.line);
 
         label(ui, line(16.0, 10.0), "Monitoring", HEADING, s.text);
         let half = ((width - 12.0) / 2.0).floor();
-        let right = |rect: Rect| area(rect.min.x + half + 12.0, rect.min.y, width - half - 12.0, rect.height());
+        let right = |rect: Rect| {
+            area(
+                rect.min.x + half + 12.0,
+                rect.min.y,
+                width - half - 12.0,
+                rect.height(),
+            )
+        };
         let names = line(15.0, 12.0);
         label(ui, names, "Check every", SMALL, s.muted);
         label(ui, right(names), "Maximum retries", SMALL, s.muted);
         let numbers = line(38.0, 10.0);
-        let interval = NumberField::new("interval", 5.0..=300.0).step(5.0).suffix(" s").font(SMALL).arrows();
-        interval.show(ui, area(numbers.min.x, numbers.min.y, half, 38.0), &mut self.interval);
+        let interval = NumberField::new("interval", 5.0..=300.0)
+            .step(5.0)
+            .suffix(" s")
+            .font(SMALL)
+            .arrows();
+        interval.show(
+            ui,
+            area(numbers.min.x, numbers.min.y, half, 38.0),
+            &mut self.interval,
+        );
         let retries = NumberField::new("retries", 1.0..=50.0).font(SMALL).arrows();
         retries.show(ui, right(numbers), &mut self.retries);
 
@@ -184,8 +278,18 @@ impl RejoinSetup {
                 presence,
                 "Check whether the account is still in the game it last joined.",
             ),
-            ("Check internet before launch", &mut self.config.check_internet, true, ""),
-            ("Temporary lock after repeated launches", &mut self.config.temp_lock, true, ""),
+            (
+                "Check internet before launch",
+                &mut self.config.check_internet,
+                true,
+                "",
+            ),
+            (
+                "Temporary lock after repeated launches",
+                &mut self.config.temp_lock,
+                true,
+                "",
+            ),
         ] {
             check_box(ui, line(15.0, 10.0), name, value, enabled, hint);
         }
@@ -201,7 +305,12 @@ impl RejoinSetup {
 
 impl Dialog for RejoinSetup {
     fn title(&self) -> String {
-        if self.account.is_some() { "Edit Auto-Rejoin" } else { "Add Account to Auto-Rejoin" }.into()
+        if self.account.is_some() {
+            "Edit Auto-Rejoin"
+        } else {
+            "Add Account to Auto-Rejoin"
+        }
+        .into()
     }
 
     fn size(&self, _ctx: &egui::Context) -> Vec2 {
@@ -209,7 +318,10 @@ impl Dialog for RejoinSetup {
     }
 
     fn min_size(&self) -> Option<Vec2> {
-        Some(vec2(if self.account.is_some() { 420.0 } else { 740.0 }, 480.0))
+        Some(vec2(
+            if self.account.is_some() { 420.0 } else { 740.0 },
+            480.0,
+        ))
     }
 
     fn resize_handle(&self) -> bool {
@@ -221,33 +333,62 @@ impl Dialog for RejoinSetup {
         let window = ui.max_rect();
         let (left, right) = (window.min.x + MARGIN, window.max.x - MARGIN);
         let title = area(left, window.min.y + 14.0, right - left, 30.0);
-        text::label(ui.painter(), title, Align2::LEFT_CENTER, &self.title(), Font::bold(13.0), s.text);
-        let cross = button("\u{2715}").look(Look::Plain).font(Font::regular(13.0)).padding(0.0);
-        let mut keep = !cross.show(ui, area(right - 22.0, window.min.y + 18.0, 22.0, 30.0)).clicked();
+        text::label(
+            ui.painter(),
+            title,
+            Align2::LEFT_CENTER,
+            &self.title(),
+            Font::bold(13.0),
+            s.text,
+        );
+        let cross = button("\u{2715}")
+            .look(Look::Plain)
+            .font(Font::regular(13.0))
+            .padding(0.0);
+        let mut keep = !cross
+            .show(ui, area(right - 22.0, window.min.y + 18.0, 22.0, 30.0))
+            .clicked();
 
         let bottom = window.max.y - 64.0;
         let body = Rect::from_min_max(pos2(left, window.min.y + TOP), pos2(right, bottom));
         let mut form = body;
         if self.account.is_none() {
             let half = ((body.width() - MARGIN) / 2.0).floor();
-            self.account_list(core, ui, Rect::from_min_max(body.min, pos2(left + half, bottom)));
+            self.account_list(
+                core,
+                ui,
+                Rect::from_min_max(body.min, pos2(left + half, bottom)),
+            );
             form.min.x = left + half + MARGIN;
         }
         let scroll = Scroll::vertical(ui, "form", form, self.form_height());
         let origin = scroll.origin();
         // The frames of the fields may reach the very edge.
-        clipped(ui, "form", scroll.view, |ui| self.form(ui, origin, scroll.view.width()));
+        clipped(ui, "form", scroll.view, |ui| {
+            self.form(ui, origin, scroll.view.width())
+        });
         scroll.finish(ui);
 
-        let label = if self.account.is_some() { "Save Changes" } else { "Add Account" };
-        let save = dialog_button(label).look(Look::Primary).font(Font::bold(11.0));
+        let label = if self.account.is_some() {
+            "Save Changes"
+        } else {
+            "Add Account"
+        };
+        let save = dialog_button(label)
+            .look(Look::Primary)
+            .font(Font::bold(11.0));
         let width = save.width(ui.painter());
         let save = save.show(ui, area(right - width, window.max.y - 50.0, width, 36.0));
         let cancel = dialog_button("Cancel");
         let room = cancel.width(ui.painter());
-        let cancel = cancel.show(ui, area(right - width - 14.0 - room, window.max.y - 48.0, room, 32.0));
+        let cancel = cancel.show(
+            ui,
+            area(right - width - 14.0 - room, window.max.y - 48.0, room, 32.0),
+        );
         keep &= !cancel.clicked();
-        let enter = !cancel.has_focus() && !save.has_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+        let enter = !cancel.has_focus()
+            && !save.has_focus()
+            && ui.input(|input| input.key_pressed(Key::Enter));
         if keep && (save.clicked() || enter) {
             keep = self.finish(core);
         }
@@ -266,7 +407,11 @@ mod tests {
         assert_eq!(title(&setup).as_deref(), Some("Missing Place ID"));
         for place in ["abc", "0", "00", "-5", "1.5"] {
             setup.config.place_id = place.into();
-            assert_eq!(title(&setup).as_deref(), Some("Invalid Place ID"), "{place}");
+            assert_eq!(
+                title(&setup).as_deref(),
+                Some("Invalid Place ID"),
+                "{place}"
+            );
         }
         setup.config.place_id = " 12 ".into();
         assert_eq!(title(&setup), None);
@@ -281,7 +426,10 @@ mod tests {
         assert_eq!(title(&setup), None);
         // Nothing of the other destination is kept.
         let answers = setup.answers();
-        assert_eq!((answers.target_user.as_str(), answers.place_id.as_str()), ("Some_User1", ""));
+        assert_eq!(
+            (answers.target_user.as_str(), answers.place_id.as_str()),
+            ("Some_User1", "")
+        );
 
         setup.accounts = Some(AccountPicker::default());
         assert_eq!(title(&setup).as_deref(), Some("No Selection"));

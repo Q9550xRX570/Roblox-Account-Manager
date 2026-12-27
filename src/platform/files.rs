@@ -27,7 +27,13 @@ pub struct FileRequest {
 
 impl FileRequest {
     fn new(kind: Kind, title: &str, name: &str) -> Self {
-        Self { kind, title: title.to_owned(), name: name.to_owned(), filters: Vec::new(), folder: None }
+        Self {
+            kind,
+            title: title.to_owned(),
+            name: name.to_owned(),
+            filters: Vec::new(),
+            folder: None,
+        }
     }
 
     pub fn open(title: &str) -> Self {

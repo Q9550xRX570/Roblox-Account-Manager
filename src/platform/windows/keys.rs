@@ -5,8 +5,8 @@ use std::io;
 use std::marker::PhantomData;
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey,
-    VkKeyScanW,
+    HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
+    UnregisterHotKey, VkKeyScanW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{MSG, WM_HOTKEY};
 
@@ -17,7 +17,9 @@ const ID: i32 = 0x5241;
 /// The key that types a letter with the current keyboard.
 pub fn key_of(letter: char) -> Option<u16> {
     let mut units = [0u16; 2];
-    let [unit] = letter.encode_utf16(&mut units) else { return None };
+    let [unit] = letter.encode_utf16(&mut units) else {
+        return None;
+    };
     // SAFETY: has no requirements.
     let found = unsafe { VkKeyScanW(*unit) };
     (found != -1).then_some(found as u16 & 0xFF)

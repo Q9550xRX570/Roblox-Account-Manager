@@ -45,9 +45,16 @@ fn request(user_ids: &[u64]) -> HashMap<u64, bool> {
             }
         };
         let answer = reply.json().unwrap_or_default();
-        for profile in answer.get("profileDetails").and_then(Value::as_array).into_iter().flatten() {
+        for profile in answer
+            .get("profileDetails")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             let id = profile.get("userId").and_then(Value::as_u64);
-            let plus = profile.get("hasRobloxSubscription").and_then(Value::as_bool);
+            let plus = profile
+                .get("hasRobloxSubscription")
+                .and_then(Value::as_bool);
             if let (Some(id), Some(plus)) = (id, plus) {
                 found.insert(id, plus);
             }
@@ -62,11 +69,16 @@ fn numeric_id(record: &Value) -> Option<u64> {
 
 impl PlusChecker {
     pub fn new(store: Arc<AccountStore>) -> Self {
-        Self { store, state: Mutex::default() }
+        Self {
+            store,
+            state: Mutex::default(),
+        }
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Asks Roblox in the background. `done` runs when something changed.
@@ -103,7 +115,11 @@ impl PlusChecker {
                 done();
             }
         };
-        if thread::Builder::new().name("roblox-plus".into()).spawn(work).is_err() {
+        if thread::Builder::new()
+            .name("roblox-plus".into())
+            .spawn(work)
+            .is_err()
+        {
             self.state().running = false;
         }
     }
@@ -135,8 +151,12 @@ mod tests {
     fn answers_are_matched_by_user_id() {
         let folder = tempfile::tempdir().unwrap();
         let store = Arc::new(AccountStore::open(folder.path(), None).unwrap());
-        store.insert("A", new_record("A", "c", 1, ""), false).unwrap();
-        store.insert("B", new_record("B", "c", 2, ""), false).unwrap();
+        store
+            .insert("A", new_record("A", "c", 1, ""), false)
+            .unwrap();
+        store
+            .insert("B", new_record("B", "c", 2, ""), false)
+            .unwrap();
         set(|_| {
             reply(
                 200,

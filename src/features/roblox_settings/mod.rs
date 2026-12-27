@@ -68,7 +68,8 @@ fn wanted<'a>(profile: &'a Profile, key: &str) -> Option<&'a str> {
 }
 
 fn same_file(first: &Path, second: &Path) -> bool {
-    let [first, second] = [first, second].map(|path| paths::absolute(path).to_string_lossy().into_owned());
+    let [first, second] =
+        [first, second].map(|path| paths::absolute(path).to_string_lossy().into_owned());
     first == second || cfg!(windows) && first.to_lowercase() == second.to_lowercase()
 }
 
@@ -84,18 +85,30 @@ fn state(file: &SettingsFile, profile: &Profile) -> State {
         .map(|entry| Setting {
             key: entry.key.clone(),
             kind: entry.kind.clone(),
-            value: wanted(profile, &entry.key).unwrap_or(&entry.value).to_owned(),
+            value: wanted(profile, &entry.key)
+                .unwrap_or(&entry.value)
+                .to_owned(),
             current: entry.value.clone(),
         })
         .collect();
     settings.sort_by_key(|setting| setting.key.to_lowercase());
-    State { settings, auto_apply: flag(profile, AUTO_APPLY) }
+    State {
+        settings,
+        auto_apply: flag(profile, AUTO_APPLY),
+    }
 }
 
 impl RobloxSettings {
     pub fn new(data_dir: &Path, settings: Settings) -> Self {
-        let default_path = paths::local_app_data().join("Roblox").join("GlobalBasicSettings_13.xml");
-        Self { settings, profile: data_dir.join(PROFILE), default_path, turn: Mutex::default() }
+        let default_path = paths::local_app_data()
+            .join("Roblox")
+            .join("GlobalBasicSettings_13.xml");
+        Self {
+            settings,
+            profile: data_dir.join(PROFILE),
+            default_path,
+            turn: Mutex::default(),
+        }
     }
 
     fn turn(&self) -> MutexGuard<'_, ()> {
@@ -105,13 +118,22 @@ impl RobloxSettings {
     /// The file in which Roblox keeps its settings.
     pub fn path(&self) -> PathBuf {
         let custom = self.settings.text(PATH_KEY);
-        if custom.trim().is_empty() { self.default_path.clone() } else { custom.into() }
+        if custom.trim().is_empty() {
+            self.default_path.clone()
+        } else {
+            custom.into()
+        }
     }
 
     fn saved(&self) -> Option<Profile> {
         let bytes = std::fs::read(&self.profile).ok()?;
-        let Ok(Value::Object(profile)) = serde_json::from_slice(&bytes) else { return None };
-        profile.get("settings").is_some_and(Value::is_object).then_some(profile)
+        let Ok(Value::Object(profile)) = serde_json::from_slice(&bytes) else {
+            return None;
+        };
+        profile
+            .get("settings")
+            .is_some_and(Value::is_object)
+            .then_some(profile)
     }
 
     fn save(&self, profile: &Profile) -> Outcome {
@@ -131,34 +153,58 @@ impl RobloxSettings {
 
     /// The file a profile was made for.
     fn source(&self, profile: &Profile) -> PathBuf {
-        let source = profile.get("source").and_then(Value::as_object).map_or("", |source| text(source, "path"));
-        if source.is_empty() { self.default_path.clone() } else { source.into() }
+        let source = profile
+            .get("source")
+            .and_then(Value::as_object)
+            .map_or("", |source| text(source, "path"));
+        if source.is_empty() {
+            self.default_path.clone()
+        } else {
+            source.into()
+        }
     }
 
     /// The profile for the current contents of the file. `replace` forgets the values that
     /// were not applied.
     fn merged(&self, file: &SettingsFile, old: Option<Profile>, replace: bool) -> Profile {
-        let moved = old.as_ref().is_some_and(|old| !same_file(&self.source(old), &file.path));
+        let moved = old
+            .as_ref()
+            .is_some_and(|old| !same_file(&self.source(old), &file.path));
         let replace = replace || moved || old.is_none();
         let old = old.unwrap_or_default();
         // Older versions kept these two in the settings of the program.
         let legacy = |key: &str| self.settings.flag(key, false);
         let auto_apply = old.get(AUTO_APPLY).or_else(|| old.get("auto_apply"));
         let auto_apply = auto_apply.map_or_else(|| legacy("roblox_settings_auto_apply"), truthy);
-        let locked = old.get(LOCKED).map_or_else(|| legacy("roblox_settings_lock_owned"), truthy) && !moved;
+        let locked = old
+            .get(LOCKED)
+            .map_or_else(|| legacy("roblox_settings_lock_owned"), truthy)
+            && !moved;
 
-        let captured = old.get("source").and_then(|source| source.get("captured_at")).and_then(Value::as_str);
-        let captured = captured.filter(|time| !time.is_empty() && !replace).map_or_else(
-            || Utc::now().to_rfc3339_opts(SecondsFormat::Micros, false),
-            str::to_owned,
-        );
+        let captured = old
+            .get("source")
+            .and_then(|source| source.get("captured_at"))
+            .and_then(Value::as_str);
+        let captured = captured
+            .filter(|time| !time.is_empty() && !replace)
+            .map_or_else(
+                || Utc::now().to_rfc3339_opts(SecondsFormat::Micros, false),
+                str::to_owned,
+            );
         let settings: Map<String, Value> = file
             .entries
             .iter()
             .map(|entry| {
                 // Older versions kept changes that were not applied apart.
-                let pending = || old.get("advanced_pending")?.get(&entry.key)?.get("value")?.as_str();
-                let value = wanted(&old, &entry.key).map(|value| pending().unwrap_or(value)).filter(|_| !replace);
+                let pending = || {
+                    old.get("advanced_pending")?
+                        .get(&entry.key)?
+                        .get("value")?
+                        .as_str()
+                };
+                let value = wanted(&old, &entry.key)
+                    .map(|value| pending().unwrap_or(value))
+                    .filter(|_| !replace);
                 let setting = json!({
                     "name": entry.key,
                     "type": entry.kind,
@@ -197,13 +243,15 @@ impl RobloxSettings {
     /// The settings with the changes that were not applied yet.
     pub fn load(&self) -> Outcome<State> {
         let _turn = self.turn();
-        self.open(false).map(|(file, profile)| state(&file, &profile))
+        self.open(false)
+            .map(|(file, profile)| state(&file, &profile))
     }
 
     /// Takes all values from the file again.
     pub fn reload(&self) -> Outcome<State> {
         let _turn = self.turn();
-        self.open(true).map(|(file, profile)| state(&file, &profile))
+        self.open(true)
+            .map(|(file, profile)| state(&file, &profile))
     }
 
     /// The profile without reading the file of Roblox, when that is possible.
@@ -218,11 +266,17 @@ impl RobloxSettings {
     pub fn change(&self, key: &str, value: &str) -> Outcome<String> {
         let _turn = self.turn();
         let mut profile = self.profile()?;
-        let entry = profile.get_mut("settings").and_then(|settings| settings.get_mut(key)?.as_object_mut());
+        let entry = profile
+            .get_mut("settings")
+            .and_then(|settings| settings.get_mut(key)?.as_object_mut());
         let entry = entry.ok_or_else(|| {
             let message = format!("The setting '{key}' could not be found.");
-            Failure::new("ROBLOX_SETTING_NOT_FOUND", "Roblox Setting Not Found", message)
-                .detail(format!("Profile: {}", self.profile.display()))
+            Failure::new(
+                "ROBLOX_SETTING_NOT_FOUND",
+                "Roblox Setting Not Found",
+                message,
+            )
+            .detail(format!("Profile: {}", self.profile.display()))
         })?;
         let value = values::checked(key, text(entry, "xml_type"), value)?;
         entry.insert("value".into(), value.clone().into());
@@ -231,7 +285,13 @@ impl RobloxSettings {
     }
 
     /// Writes the values into the file. `keep` protects them from Roblox afterwards.
-    fn write(&self, file: SettingsFile, mut profile: Profile, all: bool, keep: bool) -> Outcome<State> {
+    fn write(
+        &self,
+        file: SettingsFile,
+        mut profile: Profile,
+        all: bool,
+        keep: bool,
+    ) -> Outcome<State> {
         let mut changes = Vec::new();
         for entry in file.entries.iter().filter(|_| all) {
             let value = wanted(&profile, &entry.key).unwrap_or(&entry.value);
@@ -246,7 +306,11 @@ impl RobloxSettings {
         let read_only = keep || file.read_only && !locked;
         let locked = keep && (locked || !file.read_only);
         let unchanged = changes.is_empty() && read_only == file.read_only;
-        let file = if unchanged { file } else { file.write(&changes, read_only)? };
+        let file = if unchanged {
+            file
+        } else {
+            file.write(&changes, read_only)?
+        };
 
         profile.insert(LOCKED.into(), locked.into());
         profile["source"]["xml_hash"] = file.hash.clone().into();
@@ -328,7 +392,10 @@ impl RobloxSettings {
     /// Uses another file. Returns whether it is really another one.
     pub fn set_path(&self, path: &Path) -> Outcome<bool> {
         let _turn = self.turn();
-        if !path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("xml")) {
+        if !path
+            .extension()
+            .is_some_and(|ending| ending.eq_ignore_ascii_case("xml"))
+        {
             return Err(Failure::new(
                 "ROBLOX_SETTINGS_PATH_INVALID",
                 "Invalid Roblox Settings Path",
@@ -341,13 +408,17 @@ impl RobloxSettings {
             return Ok(false);
         }
         // The protection of the last file ends with its use.
-        let locked = self.saved().is_some_and(|old| flag(&old, LOCKED) && same_file(&self.source(&old), &before));
-        let locked = locked && std::fs::metadata(&before).is_ok_and(|file| file.permissions().readonly());
+        let locked = self
+            .saved()
+            .is_some_and(|old| flag(&old, LOCKED) && same_file(&self.source(&old), &before));
+        let locked =
+            locked && std::fs::metadata(&before).is_ok_and(|file| file.permissions().readonly());
         let saved = (|| {
             if locked {
                 file::set_read_only(&before, false)?;
             }
-            self.settings.save(PATH_KEY, path.to_string_lossy().into_owned())
+            self.settings
+                .save(PATH_KEY, path.to_string_lossy().into_owned())
         })();
         saved.map(|_| true).map_err(|error| {
             if locked && let Err(error) = file::set_read_only(&before, true) {
@@ -379,7 +450,8 @@ mod tests {
 
     /// The default file has the volume 0.8, `other.xml` 0.6.
     fn service(folder: &Path) -> RobloxSettings {
-        let mut service = RobloxSettings::new(&folder.join("data"), Settings::new(&folder.join("data")));
+        let mut service =
+            RobloxSettings::new(&folder.join("data"), Settings::new(&folder.join("data")));
         service.default_path = folder.join("default.xml");
         fs::write(&service.default_path, text_with("0.8")).unwrap();
         fs::write(folder.join("other.xml"), text_with("0.6")).unwrap();
@@ -387,7 +459,11 @@ mod tests {
     }
 
     fn volume(state: &State) -> &Setting {
-        state.settings.iter().find(|setting| setting.key == "MasterVolume").unwrap()
+        state
+            .settings
+            .iter()
+            .find(|setting| setting.key == "MasterVolume")
+            .unwrap()
     }
 
     fn is_locked(path: &Path) -> bool {
@@ -399,21 +475,43 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let service = service(folder.path());
         let state = service.load().unwrap();
-        let names: Vec<&str> = state.settings.iter().map(|setting| setting.key.as_str()).collect();
+        let names: Vec<&str> = state
+            .settings
+            .iter()
+            .map(|setting| setting.key.as_str())
+            .collect();
         assert_eq!(names, ["FramerateCap", "Fullscreen", "MasterVolume"]);
         assert!(state.settings.iter().all(|setting| !setting.is_pending()));
 
         assert_eq!(service.change("MasterVolume", " 0.25 ").unwrap(), "0.2");
-        assert_eq!(service.change("Nothing", "1").unwrap_err().code, "ROBLOX_SETTING_NOT_FOUND");
-        assert_eq!(service.change("FramerateCap", "x").unwrap_err().code, "ROBLOX_FRAMERATE_VALUE_INVALID");
-        assert_eq!(fs::read_to_string(service.path()).unwrap(), text_with("0.8"));
+        assert_eq!(
+            service.change("Nothing", "1").unwrap_err().code,
+            "ROBLOX_SETTING_NOT_FOUND"
+        );
+        assert_eq!(
+            service.change("FramerateCap", "x").unwrap_err().code,
+            "ROBLOX_FRAMERATE_VALUE_INVALID"
+        );
+        assert_eq!(
+            fs::read_to_string(service.path()).unwrap(),
+            text_with("0.8")
+        );
         let state = service.load().unwrap();
         assert!(volume(&state).is_pending());
-        assert_eq!((volume(&state).value.as_str(), volume(&state).current.as_str()), ("0.2", "0.8"));
+        assert_eq!(
+            (
+                volume(&state).value.as_str(),
+                volume(&state).current.as_str()
+            ),
+            ("0.2", "0.8")
+        );
 
         let state = service.apply().unwrap();
         assert!(!volume(&state).is_pending());
-        assert_eq!(fs::read_to_string(service.path()).unwrap(), text_with("0.2"));
+        assert_eq!(
+            fs::read_to_string(service.path()).unwrap(),
+            text_with("0.2")
+        );
         assert!(!is_locked(&service.path()));
 
         // Roblox changed the value, the profile still has the wanted one.
@@ -434,7 +532,10 @@ mod tests {
         service.load().unwrap();
         service.change("Fullscreen", "false").unwrap();
         service.apply().unwrap();
-        assert_eq!(fs::read_to_string(service.path()).unwrap(), text.replace("true", "false"));
+        assert_eq!(
+            fs::read_to_string(service.path()).unwrap(),
+            text.replace("true", "false")
+        );
     }
 
     #[test]
@@ -447,7 +548,10 @@ mod tests {
         assert!(service.is_used());
         let state = service.apply_saved().unwrap().unwrap();
         assert!(state.auto_apply);
-        assert_eq!(fs::read_to_string(service.path()).unwrap(), text_with("0.3"));
+        assert_eq!(
+            fs::read_to_string(service.path()).unwrap(),
+            text_with("0.3")
+        );
         assert!(is_locked(&service.path()));
         service.apply_saved().unwrap();
         assert!(is_locked(&service.path()));
@@ -485,8 +589,20 @@ mod tests {
         assert!(!service.set_path(&first).unwrap());
         assert!(is_locked(&first));
 
-        assert_eq!(service.set_path(&folder.path().join("a.txt")).unwrap_err().code, "ROBLOX_SETTINGS_PATH_INVALID");
-        assert_eq!(service.set_path(&folder.path().join("a.xml")).unwrap_err().code, "ROBLOX_SETTINGS_NOT_FOUND");
+        assert_eq!(
+            service
+                .set_path(&folder.path().join("a.txt"))
+                .unwrap_err()
+                .code,
+            "ROBLOX_SETTINGS_PATH_INVALID"
+        );
+        assert_eq!(
+            service
+                .set_path(&folder.path().join("a.xml"))
+                .unwrap_err()
+                .code,
+            "ROBLOX_SETTINGS_NOT_FOUND"
+        );
         assert!(service.set_path(&other).unwrap());
         assert!(!is_locked(&first) && !is_locked(&other));
         let state = service.load().unwrap();

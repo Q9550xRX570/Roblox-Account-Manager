@@ -28,7 +28,9 @@ pub fn app_dir() -> PathBuf {
 
 pub fn home_dir() -> PathBuf {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    env::var_os(name).filter(|value| !value.is_empty()).map_or_else(|| PathBuf::from("."), PathBuf::from)
+    env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map_or_else(|| PathBuf::from("."), PathBuf::from)
 }
 
 pub fn local_app_data() -> PathBuf {
@@ -60,7 +62,9 @@ impl Locations {
     }
 
     fn config_dir(&self) -> PathBuf {
-        self.local_app_data.join("Evanovar").join("RobloxAccountManager")
+        self.local_app_data
+            .join("Evanovar")
+            .join("RobloxAccountManager")
     }
 
     pub fn default_data_dir(&self) -> PathBuf {
@@ -85,7 +89,8 @@ impl Locations {
     pub fn set_preferred_data_dir(&self, path: Option<&Path>) -> Result<(), String> {
         let path = path.map(absolute);
         if let Some(path) = &path {
-            let resolve = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            let resolve =
+                |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
             if resolve(&self.config_dir()).starts_with(resolve(path)) {
                 return Err("Choose a dedicated profile folder.".into());
             }
@@ -94,11 +99,14 @@ impl Locations {
             let _ = fs::remove_file(probe);
         }
         let value = json!({"data_dir": path.map(|path| path.to_string_lossy().into_owned())});
-        atomic::write_json(&self.profile(), &value, ".atomic.", true).map_err(|error| error.to_string())
+        atomic::write_json(&self.profile(), &value, ".atomic.", true)
+            .map_err(|error| error.to_string())
     }
 
     pub fn resolve(&self) -> PathBuf {
-        self.override_dir.clone().unwrap_or_else(|| self.preferred_data_dir())
+        self.override_dir
+            .clone()
+            .unwrap_or_else(|| self.preferred_data_dir())
     }
 
     /// Finds the data folder. Data next to the executable, as older versions kept it,
@@ -117,8 +125,11 @@ impl Locations {
         let imported = (|| -> io::Result<()> {
             fs::create_dir_all(self.config_dir())?;
             if !default.exists() && legacy.is_dir() {
-                let stage = self.config_dir().join(format!(".profile-import-{}", std::process::id()));
-                let copied = copy_folder(&legacy, &stage).and_then(|()| fs::rename(&stage, &default));
+                let stage = self
+                    .config_dir()
+                    .join(format!(".profile-import-{}", std::process::id()));
+                let copied =
+                    copy_folder(&legacy, &stage).and_then(|()| fs::rename(&stage, &default));
                 if copied.is_err() {
                     let _ = fs::remove_dir_all(&stage);
                 }
@@ -126,12 +137,20 @@ impl Locations {
                     copied?;
                 }
             }
-            fs::OpenOptions::new().append(true).create(true).open(&marker).map(drop)
+            fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(&marker)
+                .map(drop)
         })();
         match imported {
             Ok(()) => (active, None),
             Err(error) => {
-                let active = if !default.is_dir() && legacy.is_dir() { legacy } else { active };
+                let active = if !default.is_dir() && legacy.is_dir() {
+                    legacy
+                } else {
+                    active
+                };
                 let warning = format!(
                     "Could not initialize the default data folder: {error}. Active folder: {}",
                     active.display()
@@ -144,11 +163,16 @@ impl Locations {
 
 /// Remembers the data folder for the rest of the run.
 pub fn set_active(path: PathBuf) {
-    *ACTIVE.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(path);
+    *ACTIVE
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(path);
 }
 
 pub fn data_dir() -> PathBuf {
-    let active = ACTIVE.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    let active = ACTIVE
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
     active.unwrap_or_else(|| Locations::from_system().resolve())
 }
 
@@ -213,7 +237,8 @@ pub fn expand(text: &str) -> PathBuf {
         out.push_str(&rest[..at]);
         let tail = &rest[at + 1..];
         let (name, length) = if rest.as_bytes()[at] == b'%' {
-            tail.find('%').map_or(("", 0), |end| (&tail[..end], end + 1))
+            tail.find('%')
+                .map_or(("", 0), |end| (&tail[..end], end + 1))
         } else {
             let end = tail
                 .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
@@ -285,13 +310,18 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let places = locations(folder.path());
         let chosen = folder.path().join("mine");
-        assert!(places.set_preferred_data_dir(Some(&chosen)).is_err(), "it does not exist");
+        assert!(
+            places.set_preferred_data_dir(Some(&chosen)).is_err(),
+            "it does not exist"
+        );
         fs::create_dir(&chosen).unwrap();
         places.set_preferred_data_dir(Some(&chosen)).unwrap();
         assert_eq!(places.initialize().0, chosen);
         places.set_preferred_data_dir(None).unwrap();
         assert_eq!(places.resolve(), places.default_data_dir());
-        let error = places.set_preferred_data_dir(Some(&places.local_app_data)).unwrap_err();
+        let error = places
+            .set_preferred_data_dir(Some(&places.local_app_data))
+            .unwrap_err();
         assert_eq!(error, "Choose a dedicated profile folder.");
     }
 
@@ -301,7 +331,10 @@ mod tests {
             let (rest, found) = take_data_dir_argument(list.iter().map(OsString::from));
             (rest.join(&OsString::from(" ")), found)
         };
-        assert_eq!(run(&["--data-dir", "C:\\x", "--smoke-test"]), ("--smoke-test".into(), Some("C:\\x".into())));
+        assert_eq!(
+            run(&["--data-dir", "C:\\x", "--smoke-test"]),
+            ("--smoke-test".into(), Some("C:\\x".into()))
+        );
         assert_eq!(run(&["--data-dir=y"]), ("".into(), Some("y".into())));
         assert_eq!(run(&["a", "--data-dir"]), ("a".into(), None));
     }

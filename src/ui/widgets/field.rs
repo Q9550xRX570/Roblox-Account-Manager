@@ -3,7 +3,9 @@
 use std::ops::RangeInclusive;
 
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
-use egui::{Align2, AsIdSalt, Color32, IdSalt, Key, Rect, Response, Sense, TextEdit, Ui, pos2, vec2};
+use egui::{
+    Align2, AsIdSalt, Color32, IdSalt, Key, Rect, Response, Sense, TextEdit, Ui, pos2, vec2,
+};
 
 use super::scroll::{Scroll, clipped, pointer_over};
 use super::{area, framed, tip};
@@ -139,8 +141,17 @@ impl<'a> Field<'a> {
         let id = ui.scope_id().with(self.salt);
         let focused = ui.memory(|memory| memory.has_focus(id));
         if !self.bare {
-            let fill = if self.hollow { Color32::TRANSPARENT } else { s.input };
-            framed(ui.painter(), rect, fill, if focused { s.accent } else { s.line });
+            let fill = if self.hollow {
+                Color32::TRANSPARENT
+            } else {
+                s.input
+            };
+            framed(
+                ui.painter(),
+                rect,
+                fill,
+                if focused { s.accent } else { s.line },
+            );
         }
         let clear = self.clear && self.enabled && !self.text.is_empty();
         let right = self.right + if clear { 22.0 } else { 0.0 };
@@ -151,7 +162,14 @@ impl<'a> Field<'a> {
         let color = if self.enabled { s.text } else { s.muted };
         if self.text.is_empty() && !self.placeholder.is_empty() {
             let painter = ui.painter().with_clip_rect(inner.intersect(ui.clip_rect()));
-            text::label(&painter, inner, Align2::LEFT_CENTER, self.placeholder, self.font, s.text.gamma_multiply(0.5));
+            text::label(
+                &painter,
+                inner,
+                Align2::LEFT_CENTER,
+                self.placeholder,
+                self.font,
+                s.text.gamma_multiply(0.5),
+            );
         }
         let mut shown;
         let content: &mut String = if self.read_only {
@@ -183,7 +201,9 @@ impl<'a> Field<'a> {
         if self.select_all {
             let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
             let end = CCursor::new(self.text.chars().count());
-            state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), end)));
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::two(CCursor::new(0), end)));
             state.store(ui.ctx(), id);
         }
         if clear {
@@ -192,8 +212,10 @@ impl<'a> Field<'a> {
             let color = if cross.hovered() { s.text } else { s.muted };
             let (center, arm) = (spot.center(), 3.5);
             let stroke = egui::Stroke::new(1.2, color);
-            ui.painter().line_segment([center - vec2(arm, arm), center + vec2(arm, arm)], stroke);
-            ui.painter().line_segment([center + vec2(arm, -arm), center + vec2(-arm, arm)], stroke);
+            ui.painter()
+                .line_segment([center - vec2(arm, arm), center + vec2(arm, arm)], stroke);
+            ui.painter()
+                .line_segment([center + vec2(arm, -arm), center + vec2(-arm, arm)], stroke);
             if cross.clicked() {
                 self.text.clear();
                 response.request_focus();
@@ -231,7 +253,9 @@ impl View {
             && let Some(mut state) = TextEdit::load_state(ui.ctx(), id)
         {
             // The text was not typed, so the cursor goes to its end.
-            state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(text.chars().count()))));
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::one(CCursor::new(text.chars().count()))));
             state.store(ui.ctx(), id);
         }
         let offset = known.map_or(most, |(offset, _)| offset.min(most));
@@ -240,7 +264,15 @@ impl View {
     }
 
     /// Moves the text so that the cursor stays visible.
-    fn follow_cursor(&self, ui: &Ui, id: egui::Id, text: &str, secret: bool, font: Font, inner: Rect) {
+    fn follow_cursor(
+        &self,
+        ui: &Ui,
+        id: egui::Id,
+        text: &str,
+        secret: bool,
+        font: Font,
+        inner: Rect,
+    ) {
         let cursor = TextEdit::load_state(ui.ctx(), id).and_then(|state| state.cursor.char_range());
         let index = cursor.map_or(usize::MAX, |cursor| cursor.primary.index.0);
         let before: String = text.chars().take(index).collect();
@@ -270,7 +302,9 @@ fn edit_menu(ui: &Ui, response: &Response, enabled: bool, read_only: bool, secre
     let slot = response.id.with("menu");
     let at = ui.data(|data| data.get_temp::<egui::Pos2>(slot));
     if response.secondary_clicked() && enabled {
-        let at = response.interact_pointer_pos().unwrap_or(response.rect.left_bottom());
+        let at = response
+            .interact_pointer_pos()
+            .unwrap_or(response.rect.left_bottom());
         ui.data_mut(|data| data.insert_temp(slot, at));
         response.request_focus();
         ui.ctx().request_repaint();
@@ -278,15 +312,22 @@ fn edit_menu(ui: &Ui, response: &Response, enabled: bool, read_only: bool, secre
     }
     let Some(at) = at else { return };
     let state = TextEdit::load_state(ui.ctx(), response.id).unwrap_or_default();
-    let selected = state.cursor.char_range().is_some_and(|range| !range.is_empty());
+    let selected = state
+        .cursor
+        .char_range()
+        .is_some_and(|range| !range.is_empty());
     let mut menu = Menu::default();
     if !read_only {
         menu.add("Undo", Edit::Undo).shortcut("Ctrl+Z");
         menu.add("Redo", Edit::Redo).shortcut("Ctrl+Y");
         menu.line();
-        menu.add("Cut", Edit::Cut).shortcut("Ctrl+X").enabled(selected && !secret);
+        menu.add("Cut", Edit::Cut)
+            .shortcut("Ctrl+X")
+            .enabled(selected && !secret);
     }
-    menu.add("Copy", Edit::Copy).shortcut("Ctrl+C").enabled(selected && !secret);
+    menu.add("Copy", Edit::Copy)
+        .shortcut("Ctrl+C")
+        .enabled(selected && !secret);
     if !read_only {
         menu.add("Paste", Edit::Paste).shortcut("Ctrl+V");
         menu.add("Delete", Edit::Delete).enabled(selected);
@@ -318,9 +359,15 @@ fn edit_menu(ui: &Ui, response: &Response, enabled: bool, read_only: bool, secre
             match edit {
                 Edit::Undo => inject(ui.ctx(), key(Key::Z, egui::Modifiers::COMMAND)),
                 Edit::Redo => inject(ui.ctx(), key(Key::Y, egui::Modifiers::COMMAND)),
-                Edit::Cut => ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestCut),
-                Edit::Copy => ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestCopy),
-                Edit::Paste => ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste),
+                Edit::Cut => ui
+                    .ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::RequestCut),
+                Edit::Copy => ui
+                    .ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::RequestCopy),
+                Edit::Paste => ui
+                    .ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::RequestPaste),
                 Edit::Delete => inject(ui.ctx(), key(Key::Delete, egui::Modifiers::NONE)),
                 Edit::SelectAll => inject(ui.ctx(), key(Key::A, egui::Modifiers::COMMAND)),
             }
@@ -393,7 +440,12 @@ impl<'a> TextArea<'a> {
         let s = style();
         let id = ui.scope_id().with(self.salt);
         let focused = ui.memory(|memory| memory.has_focus(id));
-        framed(ui.painter(), rect, s.input, if focused { s.accent } else { s.line });
+        framed(
+            ui.painter(),
+            rect,
+            s.input,
+            if focused { s.accent } else { s.line },
+        );
         let inner = rect.shrink(1.0);
         let slot = id.with("length");
         let length = ui.data(|data| data.get_temp::<f32>(slot)).unwrap_or(0.0);
@@ -403,8 +455,20 @@ impl<'a> TextArea<'a> {
         let origin = scroll.origin() + vec2(4.0, 4.0);
         if self.text.is_empty() && !self.placeholder.is_empty() {
             for (index, line) in self.placeholder.lines().enumerate() {
-                let row = area(origin.x, origin.y + index as f32 * self.font.line_height(), width, 0.0);
-                text::label(ui.painter(), row, Align2::LEFT_TOP, line, self.font, s.text.gamma_multiply(0.5));
+                let row = area(
+                    origin.x,
+                    origin.y + index as f32 * self.font.line_height(),
+                    width,
+                    0.0,
+                );
+                text::label(
+                    ui.painter(),
+                    row,
+                    Align2::LEFT_TOP,
+                    line,
+                    self.font,
+                    s.text.gamma_multiply(0.5),
+                );
             }
         }
         let mut shown;
@@ -534,7 +598,11 @@ impl<'a> NumberField<'a> {
     }
 
     fn parse(&self, text: &str) -> Option<f64> {
-        let text = text.trim().trim_end_matches(self.suffix.trim()).trim().replace(',', ".");
+        let text = text
+            .trim()
+            .trim_end_matches(self.suffix.trim())
+            .trim()
+            .replace(',', ".");
         let value: f64 = text.parse().ok()?;
         let scale = 10f64.powi(self.decimals as i32);
         value.is_finite().then(|| {
@@ -552,7 +620,12 @@ impl<'a> NumberField<'a> {
         if focused && self.enabled {
             let mut change = 0.0;
             ui.input_mut(|input| {
-                for (key, by) in [(Key::ArrowUp, 1.0), (Key::ArrowDown, -1.0), (Key::PageUp, 10.0), (Key::PageDown, -10.0)] {
+                for (key, by) in [
+                    (Key::ArrowUp, 1.0),
+                    (Key::ArrowDown, -1.0),
+                    (Key::PageUp, 10.0),
+                    (Key::PageDown, -10.0),
+                ] {
                     if input.consume_key(egui::Modifiers::NONE, key) {
                         change += by;
                     }
@@ -570,7 +643,8 @@ impl<'a> NumberField<'a> {
             if change != 0.0 {
                 let typed = ui.data(|data| data.get_temp::<String>(slot));
                 let current = typed.and_then(|typed| self.parse(&typed)).unwrap_or(*value);
-                *value = (current + change * self.step).clamp(*self.range.start(), *self.range.end());
+                *value =
+                    (current + change * self.step).clamp(*self.range.start(), *self.range.end());
                 ui.data_mut(|data| data.insert_temp(slot, self.format(*value)));
             }
         }
@@ -580,23 +654,63 @@ impl<'a> NumberField<'a> {
             .filter(|_| focused)
             .unwrap_or_else(|| self.format(*value));
 
-        let mut field = Field::new(self.salt, &mut typed).font(self.font).enabled(self.enabled).bare().tip(self.tip);
+        let mut field = Field::new(self.salt, &mut typed)
+            .font(self.font)
+            .enabled(self.enabled)
+            .bare()
+            .tip(self.tip);
         let id_of_field = ui.scope_id().with(field.salt);
         if let Some(radius) = self.border {
-            let line = egui::Stroke::new(1.0, if focused && self.arrows { s.accent } else { s.line });
-            ui.painter().rect(rect, radius, s.input, line, egui::StrokeKind::Inside);
-            field = if self.arrows { field.indent(14.0).reserve(24.0) } else { field.indent(12.0) };
+            let line = egui::Stroke::new(
+                1.0,
+                if focused && self.arrows {
+                    s.accent
+                } else {
+                    s.line
+                },
+            );
+            ui.painter()
+                .rect(rect, radius, s.input, line, egui::StrokeKind::Inside);
+            field = if self.arrows {
+                field.indent(14.0).reserve(24.0)
+            } else {
+                field.indent(12.0)
+            };
         } else if self.underlined {
-            let line = if focused { s.accent } else { s.text.gamma_multiply(0.5) };
+            let line = if focused {
+                s.accent
+            } else {
+                s.text.gamma_multiply(0.5)
+            };
             let width = if focused { 2.0 } else { 1.0 };
-            let bottom = area(rect.min.x + 3.0, rect.max.y - 1.0 - width, rect.width() - 6.0, width);
-            ui.painter().rect_filled(bottom, 0.0, if self.enabled { line } else { s.line });
+            let bottom = area(
+                rect.min.x + 3.0,
+                rect.max.y - 1.0 - width,
+                rect.width() - 6.0,
+                width,
+            );
+            ui.painter()
+                .rect_filled(bottom, 0.0, if self.enabled { line } else { s.line });
         } else {
             ui.painter().rect_filled(rect, 4.0, s.input);
-            ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.0, s.line), egui::StrokeKind::Inside);
-            let line = if focused { s.accent } else { s.muted.gamma_multiply(0.75) };
+            ui.painter().rect_stroke(
+                rect,
+                4.0,
+                egui::Stroke::new(1.0, s.line),
+                egui::StrokeKind::Inside,
+            );
+            let line = if focused {
+                s.accent
+            } else {
+                s.muted.gamma_multiply(0.75)
+            };
             let width = if focused { 2.0 } else { 1.0 };
-            let bottom = area(rect.min.x + 1.0, rect.max.y - width, rect.width() - 2.0, width);
+            let bottom = area(
+                rect.min.x + 1.0,
+                rect.max.y - width,
+                rect.width() - 2.0,
+                width,
+            );
             ui.painter().rect_filled(bottom, 0.0, line);
         }
         let response = field.show(ui, rect);
@@ -604,7 +718,8 @@ impl<'a> NumberField<'a> {
             let clicks = arrow_buttons(ui, id, rect, self.enabled);
             if clicks != 0.0 {
                 let current = self.parse(&typed).unwrap_or(*value);
-                *value = (current + clicks * self.step).clamp(*self.range.start(), *self.range.end());
+                *value =
+                    (current + clicks * self.step).clamp(*self.range.start(), *self.range.end());
                 typed = self.format(*value);
                 ui.data_mut(|data| data.insert_temp(slot, typed.clone()));
                 response.request_focus();
@@ -614,7 +729,10 @@ impl<'a> NumberField<'a> {
             // Everything but the unit is selected, so typing replaces the number.
             let mut state = TextEdit::load_state(ui.ctx(), id_of_field).unwrap_or_default();
             let digits = typed.chars().count() - self.suffix.chars().count();
-            state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(digits))));
+            state.cursor.set_char_range(Some(CCursorRange::two(
+                CCursor::new(0),
+                CCursor::new(digits),
+            )));
             state.store(ui.ctx(), id_of_field);
         }
         if response.changed() {
@@ -628,7 +746,11 @@ impl<'a> NumberField<'a> {
             ui.memory_mut(|memory| {
                 memory.set_focus_lock_filter(
                     id_of_field,
-                    egui::EventFilter { vertical_arrows: true, horizontal_arrows: true, ..Default::default() },
+                    egui::EventFilter {
+                        vertical_arrows: true,
+                        horizontal_arrows: true,
+                        ..Default::default()
+                    },
                 );
             });
         } else {
@@ -647,7 +769,15 @@ fn arrow_buttons(ui: &Ui, id: egui::Id, rect: Rect, enabled: bool) -> f64 {
     for (index, change, x) in [(0, 1.0, rect.max.x - 30.0), (1, -1.0, rect.max.x - 17.0)] {
         let button = area(x, rect.min.y + 4.0, 12.0, rect.height() - 8.0);
         let id = id.with(("arrow", index));
-        let response = ui.interact(button, id, if enabled { Sense::click_and_drag() } else { Sense::hover() });
+        let response = ui.interact(
+            button,
+            id,
+            if enabled {
+                Sense::click_and_drag()
+            } else {
+                Sense::hover()
+            },
+        );
         let color = if !enabled {
             s.line
         } else if response.hovered() {
@@ -656,8 +786,16 @@ fn arrow_buttons(ui: &Ui, id: egui::Id, rect: Rect, enabled: bool) -> f64 {
             s.muted
         };
         let (center, way) = (button.center(), change as f32);
-        let points = [vec2(-3.0, 1.5 * way), vec2(0.0, -1.5 * way), vec2(3.0, 1.5 * way)].map(|point| center + point);
-        ui.painter().add(egui::Shape::line(points.to_vec(), egui::Stroke::new(1.1, color)));
+        let points = [
+            vec2(-3.0, 1.5 * way),
+            vec2(0.0, -1.5 * way),
+            vec2(3.0, 1.5 * way),
+        ]
+        .map(|point| center + point);
+        ui.painter().add(egui::Shape::line(
+            points.to_vec(),
+            egui::Stroke::new(1.1, color),
+        ));
         if !enabled || !response.is_pointer_button_down_on() {
             ui.data_mut(|data| data.remove_temp::<f64>(id));
             continue;

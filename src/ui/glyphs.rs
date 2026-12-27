@@ -76,7 +76,10 @@ impl GlyphPainter {
         let mut families = HashMap::new();
         for font in fonts {
             families.insert(font.family, faces.len() as u16);
-            faces.push(Face { data: font.data, slant: if font.slanted { 0.2 } else { 0.0 } });
+            faces.push(Face {
+                data: font.data,
+                slant: if font.slanted { 0.2 } else { 0.0 },
+            });
         }
         let to_linear = std::array::from_fn(|n| (n as f32 / 255.0).powf(gamma));
         let from_linear = (0..=4096u32)
@@ -101,19 +104,27 @@ impl GlyphPainter {
     /// Glyph and advance (in pixels) of a character, if the face has it.
     pub fn letter(&mut self, face: u16, chr: char, size: f32) -> Option<(GlyphId, f32)> {
         let data = &self.faces[face as usize].data;
-        *self.letters.entry((face, chr, size.to_bits())).or_insert_with(|| {
-            let font = FontRef::from_index(data.bytes(), data.index).ok()?;
-            let glyph = font.charmap().map(chr)?;
-            let metrics = font.glyph_metrics(Size::new(size), LocationRef::default());
-            Some((glyph, metrics.advance_width(glyph)?))
-        })
+        *self
+            .letters
+            .entry((face, chr, size.to_bits()))
+            .or_insert_with(|| {
+                let font = FontRef::from_index(data.bytes(), data.index).ok()?;
+                let glyph = font.charmap().map(chr)?;
+                let metrics = font.glyph_metrics(Size::new(size), LocationRef::default());
+                Some((glyph, metrics.advance_width(glyph)?))
+            })
     }
 
     /// The letter at a fractional pen position. Returns the bitmap and the whole pixel.
     pub fn bitmap(&mut self, face: u16, glyph: GlyphId, size: f32, x: f32) -> (Arc<Bitmap>, i32) {
         let quarter = (x * 4.0).round() as i32;
         let (whole, bin) = (quarter.div_euclid(4), quarter.rem_euclid(4) as u8);
-        let key = Key { face, glyph: glyph.to_u32(), size: size.to_bits(), bin };
+        let key = Key {
+            face,
+            glyph: glyph.to_u32(),
+            size: size.to_bits(),
+            bin,
+        };
         if let Some(bitmap) = self.cache.get(&key) {
             return (bitmap.clone(), whole);
         }
@@ -126,32 +137,47 @@ impl GlyphPainter {
     }
 
     fn rasterize(&mut self, face: u16, glyph: GlyphId, size: f32, shift: f32) -> Bitmap {
-        let empty = Bitmap { left: 0, top: 0, width: 0, height: 0, coverage: Vec::new() };
+        let empty = Bitmap {
+            left: 0,
+            top: 0,
+            width: 0,
+            height: 0,
+            coverage: Vec::new(),
+        };
         let Face { data, slant } = &self.faces[face as usize];
-        let Ok(font) = FontRef::from_index(data.bytes(), data.index) else { return empty };
+        let Ok(font) = FontRef::from_index(data.bytes(), data.index) else {
+            return empty;
+        };
         let outlines = font.outline_glyphs();
-        let Some(outline) = outlines.get(glyph) else { return empty };
+        let Some(outline) = outlines.get(glyph) else {
+            return empty;
+        };
 
-        let hinter = self.hinters.entry((face, size.to_bits())).or_insert_with(|| {
-            HintingInstance::new(
-                &outlines,
-                Size::new(size),
-                LocationRef::default(),
-                HintingOptions {
-                    engine: Default::default(),
-                    target: Target::Smooth {
-                        mode: SmoothMode::Lcd,
-                        symmetric_rendering: false,
-                        preserve_linear_metrics: true,
+        let hinter = self
+            .hinters
+            .entry((face, size.to_bits()))
+            .or_insert_with(|| {
+                HintingInstance::new(
+                    &outlines,
+                    Size::new(size),
+                    LocationRef::default(),
+                    HintingOptions {
+                        engine: Default::default(),
+                        target: Target::Smooth {
+                            mode: SmoothMode::Lcd,
+                            symmetric_rendering: false,
+                            preserve_linear_metrics: true,
+                        },
                     },
-                },
-            )
-            .ok()
-        });
+                )
+                .ok()
+            });
         let mut path = Path::default();
-        let hinted = hinter
-            .as_ref()
-            .is_some_and(|h| outline.draw(DrawSettings::hinted(h, false), &mut path).is_ok());
+        let hinted = hinter.as_ref().is_some_and(|h| {
+            outline
+                .draw(DrawSettings::hinted(h, false), &mut path)
+                .is_ok()
+        });
         if !hinted {
             path = Path::default();
             let settings = DrawSettings::unhinted(Size::new(size), LocationRef::default());
@@ -226,7 +252,10 @@ impl OutlinePen for Path {
             let t = step as f32 / 12.0;
             let s = 1.0 - t;
             let mix = |n: usize| {
-                s * s * s * a[n] + 3.0 * s * s * t * c[n] + 3.0 * s * t * t * d[n] + t * t * t * b[n]
+                s * s * s * a[n]
+                    + 3.0 * s * s * t * c[n]
+                    + 3.0 * s * t * t * d[n]
+                    + t * t * t * b[n]
             };
             self.line([mix(0), mix(1)]);
         }
@@ -261,7 +290,13 @@ impl Path {
             }
         }
         if self.lines.is_empty() || min[0] > max[0] {
-            return Bitmap { left: 0, top: 0, width: 0, height: 0, coverage: Vec::new() };
+            return Bitmap {
+                left: 0,
+                top: 0,
+                width: 0,
+                height: 0,
+                coverage: Vec::new(),
+            };
         }
         // One extra pixel on both sides for the filter.
         let left = (min[0] + shift).floor() as i32 - 1;
@@ -281,7 +316,13 @@ impl Path {
         let mut coverage = vec![[0u8; 3]; width * height];
         for y in 0..height {
             let line = &samples[y * stride..(y + 1) * stride];
-            let at = |n: i32| if n < 0 || n as usize >= stride { 0.0 } else { line[n as usize] };
+            let at = |n: i32| {
+                if n < 0 || n as usize >= stride {
+                    0.0
+                } else {
+                    line[n as usize]
+                }
+            };
             for x in 0..width {
                 let stripe = |n: i32| {
                     let c = x as i32 * 3 + n;
@@ -298,7 +339,13 @@ impl Path {
                 };
             }
         }
-        Bitmap { left, top, width, height, coverage }
+        Bitmap {
+            left,
+            top,
+            width,
+            height,
+            coverage,
+        }
     }
 }
 
@@ -311,14 +358,22 @@ struct Coverage {
 
 impl Coverage {
     fn new(width: usize, height: usize) -> Self {
-        Self { width, height, cells: vec![0.0; (width + 2) * height] }
+        Self {
+            width,
+            height,
+            cells: vec![0.0; (width + 2) * height],
+        }
     }
 
     fn line(&mut self, a: [f32; 2], b: [f32; 2]) {
         if a[1] == b[1] {
             return;
         }
-        let (direction, a, b) = if a[1] < b[1] { (1.0, a, b) } else { (-1.0, b, a) };
+        let (direction, a, b) = if a[1] < b[1] {
+            (1.0, a, b)
+        } else {
+            (-1.0, b, a)
+        };
         let slope = (b[0] - a[0]) / (b[1] - a[1]);
         let stride = self.width + 2;
         let limit = self.width as f32;
@@ -395,14 +450,23 @@ mod tests {
     #[test]
     fn covered_area_is_exact() {
         let bitmap = square(1.25, 2.0, 4.75, 5.5).rasterize(0.0, Smoothing::Gray);
-        let total: f32 = bitmap.coverage.iter().map(|c| f32::from(c[1]) / 255.0).sum();
+        let total: f32 = bitmap
+            .coverage
+            .iter()
+            .map(|c| f32::from(c[1]) / 255.0)
+            .sum();
         assert!((total - 3.5 * 3.5).abs() < 0.05, "{total}");
     }
 
     #[test]
     fn stripes_keep_the_total_weight() {
         let bitmap = square(1.0, 0.0, 2.0, 4.0).rasterize(0.0, Smoothing::Rgb);
-        let total: f32 = bitmap.coverage.iter().flatten().map(|c| f32::from(*c) / 255.0).sum();
+        let total: f32 = bitmap
+            .coverage
+            .iter()
+            .flatten()
+            .map(|c| f32::from(*c) / 255.0)
+            .sum();
         assert!((total - 12.0).abs() < 0.2, "{total}");
     }
 
@@ -415,7 +479,10 @@ mod tests {
         path.close();
         let bitmap = path.rasterize(0.25, Smoothing::Gray);
         for row in bitmap.coverage.chunks(bitmap.width) {
-            assert!(row.last().is_some_and(|c| c[0] == 0), "coverage reaches past the shape");
+            assert!(
+                row.last().is_some_and(|c| c[0] == 0),
+                "coverage reaches past the shape"
+            );
         }
     }
 }

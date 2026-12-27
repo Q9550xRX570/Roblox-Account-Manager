@@ -1,6 +1,8 @@
 //! Small icons, drawn from vector paths in the color of the theme.
 
-use egui::{Color32, ColorImage, Id, Painter, Pos2, Rect, TextureHandle, TextureOptions, Vec2, pos2, vec2};
+use egui::{
+    Color32, ColorImage, Id, Painter, Pos2, Rect, TextureHandle, TextureOptions, Vec2, pos2, vec2,
+};
 use kurbo::{BezPath, PathEl, Point, Shape as _};
 
 /// Size of the icons on buttons.
@@ -96,34 +98,59 @@ impl Icon {
         let scale = painter.ctx().pixels_per_point();
         let pixels = (size * scale).round().max(1.0) as usize;
         let id = Id::unique(("icon", self, pixels));
-        let texture = painter.ctx().data(|data| data.get_temp::<TextureHandle>(id)).unwrap_or_else(|| {
-            let image = ColorImage::new(
-                [pixels, pixels],
-                coverage(&self.drawing(), pixels).into_iter().map(Color32::from_white_alpha).collect(),
-            );
-            let texture = painter.ctx().load_texture("icon", image, TextureOptions::NEAREST);
-            painter.ctx().data_mut(|data| data.insert_temp(id, texture.clone()));
-            texture
-        });
+        let texture = painter
+            .ctx()
+            .data(|data| data.get_temp::<TextureHandle>(id))
+            .unwrap_or_else(|| {
+                let image = ColorImage::new(
+                    [pixels, pixels],
+                    coverage(&self.drawing(), pixels)
+                        .into_iter()
+                        .map(Color32::from_white_alpha)
+                        .collect(),
+                );
+                let texture = painter
+                    .ctx()
+                    .load_texture("icon", image, TextureOptions::NEAREST);
+                painter
+                    .ctx()
+                    .data_mut(|data| data.insert_temp(id, texture.clone()));
+                texture
+            });
         // On whole pixels, otherwise the lines get blurred.
         let snap = |v: f32| (v * scale).round() / scale;
-        let area = Rect::from_min_size(pos2(snap(pos.x), snap(pos.y)), Vec2::splat(pixels as f32 / scale));
-        painter.image(texture.id(), area, Rect::from_min_size(Pos2::ZERO, vec2(1.0, 1.0)), color);
+        let area = Rect::from_min_size(
+            pos2(snap(pos.x), snap(pos.y)),
+            Vec2::splat(pixels as f32 / scale),
+        );
+        painter.image(
+            texture.id(),
+            area,
+            Rect::from_min_size(Pos2::ZERO, vec2(1.0, 1.0)),
+            color,
+        );
     }
 }
 
 fn flatten(path: &str, scale: f64) -> Vec<Vec<Point>> {
     let path = BezPath::from_svg(path).expect("the icon paths are valid");
     let mut lines: Vec<Vec<Point>> = Vec::new();
-    kurbo::flatten(kurbo::Affine::scale(scale) * &path, 0.05, |element| match element {
-        PathEl::MoveTo(point) => lines.push(vec![point]),
-        PathEl::LineTo(point) => lines.last_mut().expect("paths start with a move").push(point),
-        PathEl::ClosePath => {
-            let line = lines.last_mut().expect("paths start with a move");
-            line.push(line[0]);
-        }
-        PathEl::QuadTo(..) | PathEl::CurveTo(..) => unreachable!("the path is flat"),
-    });
+    kurbo::flatten(
+        kurbo::Affine::scale(scale) * &path,
+        0.05,
+        |element| match element {
+            PathEl::MoveTo(point) => lines.push(vec![point]),
+            PathEl::LineTo(point) => lines
+                .last_mut()
+                .expect("paths start with a move")
+                .push(point),
+            PathEl::ClosePath => {
+                let line = lines.last_mut().expect("paths start with a move");
+                line.push(line[0]);
+            }
+            PathEl::QuadTo(..) | PathEl::CurveTo(..) => unreachable!("the path is flat"),
+        },
+    );
     lines
 }
 
@@ -131,7 +158,9 @@ fn coverage(drawing: &Drawing, pixels: usize) -> Vec<u8> {
     let samples = |alpha: &dyn Fn(Point) -> f64| {
         let points = (0..pixels * pixels)
             .map(|index| Point::new((index % pixels) as f64 + 0.5, (index / pixels) as f64 + 0.5));
-        points.map(|point| (alpha(point).clamp(0.0, 1.0) * 255.0).round() as u8).collect()
+        points
+            .map(|point| (alpha(point).clamp(0.0, 1.0) * 255.0).round() as u8)
+            .collect()
     };
     match drawing {
         Drawing::Lines(path) => {
@@ -140,7 +169,9 @@ fn coverage(drawing: &Drawing, pixels: usize) -> Vec<u8> {
             // Round ends and corners are exactly the points within half the width.
             samples(&|point| {
                 let segments = lines.iter().flat_map(|line| line.windows(2));
-                let nearest = segments.map(|ends| distance(point, ends[0], ends[1])).fold(f64::MAX, f64::min);
+                let nearest = segments
+                    .map(|ends| distance(point, ends[0], ends[1]))
+                    .fold(f64::MAX, f64::min);
                 scale - nearest + 0.5
             })
         }
@@ -152,7 +183,8 @@ fn coverage(drawing: &Drawing, pixels: usize) -> Vec<u8> {
                 let inside = (0..STEPS * STEPS)
                     .filter(|step| {
                         let offset = |n: usize| (n as f64 + 0.5) / STEPS as f64 - 0.5;
-                        let at = point + kurbo::Vec2::new(offset(step % STEPS), offset(step / STEPS));
+                        let at =
+                            point + kurbo::Vec2::new(offset(step % STEPS), offset(step / STEPS));
                         shape.winding(at) != 0
                     })
                     .count();
@@ -165,7 +197,11 @@ fn coverage(drawing: &Drawing, pixels: usize) -> Vec<u8> {
 fn distance(point: Point, a: Point, b: Point) -> f64 {
     let along = b - a;
     let length = along.hypot2();
-    let t = if length == 0.0 { 0.0 } else { ((point - a).dot(along) / length).clamp(0.0, 1.0) };
+    let t = if length == 0.0 {
+        0.0
+    } else {
+        ((point - a).dot(along) / length).clamp(0.0, 1.0)
+    };
     (point - (a + along * t)).hypot()
 }
 
@@ -184,8 +220,19 @@ mod tests {
 
     #[test]
     fn every_icon_can_be_drawn() {
-        for icon in [Icon::Refresh, Icon::Windows, Icon::EyeOff, Icon::Heart, Icon::RobloxPlus] {
-            assert!(coverage(&icon.drawing(), 20).iter().any(|alpha| *alpha > 200), "{icon:?}");
+        for icon in [
+            Icon::Refresh,
+            Icon::Windows,
+            Icon::EyeOff,
+            Icon::Heart,
+            Icon::RobloxPlus,
+        ] {
+            assert!(
+                coverage(&icon.drawing(), 20)
+                    .iter()
+                    .any(|alpha| *alpha > 200),
+                "{icon:?}"
+            );
         }
     }
 }

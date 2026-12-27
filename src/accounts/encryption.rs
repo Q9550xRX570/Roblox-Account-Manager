@@ -77,18 +77,25 @@ struct Sealed {
 }
 
 fn unpack(package: &Value) -> Result<Sealed, DecryptError> {
-    let fields = package
-        .as_object()
-        .ok_or(DecryptError::Malformed("The encrypted payload is not an object."))?;
+    let fields = package.as_object().ok_or(DecryptError::Malformed(
+        "The encrypted payload is not an object.",
+    ))?;
     let field = |key: &str| {
-        let encoded = fields.get(key).and_then(Value::as_str).ok_or(DecryptError::Malformed(
-            "The encrypted payload is missing required fields.",
-        ))?;
+        let encoded = fields
+            .get(key)
+            .and_then(Value::as_str)
+            .ok_or(DecryptError::Malformed(
+                "The encrypted payload is missing required fields.",
+            ))?;
         BASE64.decode(encoded).map_err(|_| {
             DecryptError::Malformed("The encrypted payload contains invalid encoded data.")
         })
     };
-    Ok(Sealed { nonce: field("nonce")?, tag: field("tag")?, data: field("ciphertext")? })
+    Ok(Sealed {
+        nonce: field("nonce")?,
+        tag: field("tag")?,
+        data: field("ciphertext")?,
+    })
 }
 
 fn open(key: &Key, sealed: &Sealed) -> Option<Value> {
@@ -108,7 +115,10 @@ fn open(key: &Key, sealed: &Sealed) -> Option<Value> {
 }
 
 fn machine_id(identifiers: &[String]) -> String {
-    Sha256::digest(identifiers.join("-").as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+    Sha256::digest(identifiers.join("-").as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// A key that only exists on this computer.
@@ -122,7 +132,9 @@ impl HardwareKey {
     /// Reading the hardware takes a moment, the result is kept for the whole run.
     pub fn new() -> Self {
         static CURRENT: OnceLock<HardwareKey> = OnceLock::new();
-        CURRENT.get_or_init(|| Self::from_machine_id(machine_id(&machine::identifiers()))).clone()
+        CURRENT
+            .get_or_init(|| Self::from_machine_id(machine_id(&machine::identifiers())))
+            .clone()
     }
 
     fn from_machine_id(machine_id: String) -> Self {
@@ -137,10 +149,9 @@ impl HardwareKey {
         }
         // Older versions read the hardware differently.
         let mut tried = vec![self.machine_id.clone()];
-        for identifiers in [
-            machine::identifiers_v264 as fn() -> Vec<String>,
-            || vec![machine::host_name(), machine::architecture()],
-        ] {
+        for identifiers in [machine::identifiers_v264 as fn() -> Vec<String>, || {
+            vec![machine::host_name(), machine::architecture()]
+        }] {
             let id = machine_id(&identifiers());
             if tried.contains(&id) {
                 continue;
@@ -175,9 +186,16 @@ impl PasswordKey {
 
     pub fn from_salt_bytes(password: &str, salt: &[u8]) -> Self {
         let key = derive(password.as_bytes(), salt);
-        let latin: Option<Vec<u8>> = password.chars().map(|c| u8::try_from(u32::from(c)).ok()).collect();
+        let latin: Option<Vec<u8>> = password
+            .chars()
+            .map(|c| u8::try_from(u32::from(c)).ok())
+            .collect();
         let legacy = latin.map(|latin| {
-            if latin == password.as_bytes() { key } else { derive(&latin, salt) }
+            if latin == password.as_bytes() {
+                key
+            } else {
+                derive(&latin, salt)
+            }
         });
         Self { key, legacy }
     }
@@ -195,14 +213,17 @@ impl PasswordKey {
             Some(encoding) if encoding == "utf-8" => Some(self.key),
             Some(_) => None,
         };
-        key.and_then(|key| open(&key, &sealed)).ok_or(DecryptError::Password)
+        key.and_then(|key| open(&key, &sealed))
+            .ok_or(DecryptError::Password)
     }
 }
 
 /// Python skips every character that is not base64.
 fn decode_salt(salt: &str) -> Result<Vec<u8>, String> {
-    let clean: String =
-        salt.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')).collect();
+    let clean: String = salt
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='))
+        .collect();
     BASE64.decode(clean).map_err(|error| error.to_string())
 }
 
@@ -266,11 +287,16 @@ impl EncryptionConfig {
             Err(_) => Map::new(),
         };
         values.shift_remove("password_hash");
-        Self { path, values: Mutex::new(values) }
+        Self {
+            path,
+            values: Mutex::new(values),
+        }
     }
 
     fn values(&self) -> std::sync::MutexGuard<'_, Map<String, Value>> {
-        self.values.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.values
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub fn snapshot(&self) -> Map<String, Value> {
@@ -310,7 +336,11 @@ impl EncryptionConfig {
     }
 
     pub fn salt(&self) -> Option<String> {
-        self.values().get("salt").and_then(Value::as_str).filter(|salt| !salt.is_empty()).map(str::to_owned)
+        self.values()
+            .get("salt")
+            .and_then(Value::as_str)
+            .filter(|salt| !salt.is_empty())
+            .map(str::to_owned)
     }
 
     pub fn set(&self, method: Method, salt: Option<&str>) -> io::Result<()> {
@@ -319,7 +349,11 @@ impl EncryptionConfig {
             values.insert("encryption_enabled".into(), (method != Method::None).into());
             values.insert(
                 "encryption_method".into(),
-                if method == Method::None { Value::Null } else { method.name().into() },
+                if method == Method::None {
+                    Value::Null
+                } else {
+                    method.name().into()
+                },
             );
             values.insert("setup_completed".into(), true.into());
             values.shift_remove("salt");
@@ -333,7 +367,10 @@ impl EncryptionConfig {
 
 /// 64 hexadecimal digits, which the key derivation reads as base64 like the original.
 pub fn new_salt() -> String {
-    random_bytes::<32>().iter().map(|byte| format!("{byte:02x}")).collect()
+    random_bytes::<32>()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Random salt in regular base64.
@@ -362,7 +399,10 @@ mod tests {
     #[test]
     fn older_password_files_use_the_latin_key() {
         let key = PasswordKey::new("ñ", SALT).unwrap();
-        let old = Value::Object(seal(&derive(&[0xF1], &decode_salt(SALT).unwrap()), &json!({"a": 1})));
+        let old = Value::Object(seal(
+            &derive(&[0xF1], &decode_salt(SALT).unwrap()),
+            &json!({"a": 1}),
+        ));
         assert_eq!(key.open(&old), Ok(json!({"a": 1})));
         assert!(PasswordKey::new("日", SALT).unwrap().open(&old).is_err());
     }
@@ -370,8 +410,15 @@ mod tests {
     #[test]
     fn damaged_packages_are_told_apart_from_wrong_keys() {
         let key = PasswordKey::new("x", SALT).unwrap();
-        for broken in [json!([]), json!({"nonce": "AA=="}), json!({"nonce": "?", "tag": "", "ciphertext": ""})] {
-            assert!(matches!(key.open(&broken), Err(DecryptError::Malformed(_))), "{broken}");
+        for broken in [
+            json!([]),
+            json!({"nonce": "AA=="}),
+            json!({"nonce": "?", "tag": "", "ciphertext": ""}),
+        ] {
+            assert!(
+                matches!(key.open(&broken), Err(DecryptError::Malformed(_))),
+                "{broken}"
+            );
         }
         let mut sealed = key.seal(&json!({"a": 1}));
         sealed["tag"] = json!(BASE64.encode([0u8; 16]));
@@ -381,7 +428,10 @@ mod tests {
     #[test]
     fn hardware_key_opens_files_of_older_versions() {
         let key = HardwareKey::from_machine_id("current".into());
-        let old = derive(machine_id(&[machine::host_name(), machine::architecture()]).as_bytes(), HARDWARE_SALT);
+        let old = derive(
+            machine_id(&[machine::host_name(), machine::architecture()]).as_bytes(),
+            HARDWARE_SALT,
+        );
         let sealed = Value::Object(seal(&old, &json!({"a": 1})));
         assert_eq!(key.open(&sealed), Ok(json!({"a": 1})));
         let other = Value::Object(seal(&derive(b"other", HARDWARE_SALT), &json!({"a": 1})));
@@ -395,7 +445,10 @@ mod tests {
         assert!(!config.is_setup_complete());
         config.set(Method::Password, Some("abc")).unwrap();
         let config = EncryptionConfig::load(folder.path());
-        assert_eq!((config.method(), config.salt()), (Method::Password, Some("abc".into())));
+        assert_eq!(
+            (config.method(), config.salt()),
+            (Method::Password, Some("abc".into()))
+        );
         config.set(Method::None, None).unwrap();
         let config = EncryptionConfig::load(folder.path());
         assert_eq!((config.method(), config.salt()), (Method::None, None));
@@ -410,6 +463,10 @@ mod tests {
             r#"{"encryption_enabled": true, "encryption_method": "password", "password_hash": "x"}"#,
         )
         .unwrap();
-        assert!(!EncryptionConfig::load(folder.path()).snapshot().contains_key("password_hash"));
+        assert!(
+            !EncryptionConfig::load(folder.path())
+                .snapshot()
+                .contains_key("password_hash")
+        );
     }
 }

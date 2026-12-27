@@ -30,7 +30,10 @@ const PACKAGES: [(&str, &str); 22] = [
     ("content-textures2.zip", "content/textures"),
     ("content-models.zip", "content/models"),
     ("content-platform-fonts.zip", "PlatformContent/pc/fonts"),
-    ("content-platform-dictionaries.zip", "PlatformContent/pc/shared_compression_dictionaries"),
+    (
+        "content-platform-dictionaries.zip",
+        "PlatformContent/pc/shared_compression_dictionaries",
+    ),
     ("content-terrain.zip", "PlatformContent/pc/terrain"),
     ("content-textures3.zip", "PlatformContent/pc/textures"),
     ("extracontent-luapackages.zip", "ExtraContent/LuaPackages"),
@@ -72,14 +75,31 @@ impl Order {
     pub fn load(settings: &Settings) -> Result<Self, String> {
         let default = default_folder();
         if !settings.flag("roblox_downloader_customizations", false) {
-            return Ok(Self { version: None, folder: default, replace: true });
+            return Ok(Self {
+                version: None,
+                folder: default,
+                replace: true,
+            });
         }
-        let version = settings.text("roblox_downloader_version").trim().to_lowercase();
-        let version = (!version.is_empty() && version != "live").then(|| full_name(&version)).transpose()?;
+        let version = settings
+            .text("roblox_downloader_version")
+            .trim()
+            .to_lowercase();
+        let version = (!version.is_empty() && version != "live")
+            .then(|| full_name(&version))
+            .transpose()?;
         let folder = settings.text("roblox_downloader_location");
-        let folder = if folder.trim().is_empty() { default.clone() } else { paths::expand(folder.trim()) };
+        let folder = if folder.trim().is_empty() {
+            default.clone()
+        } else {
+            paths::expand(folder.trim())
+        };
         let replace = paths::absolute(&folder) == paths::absolute(&default);
-        Ok(Self { version, folder, replace })
+        Ok(Self {
+            version,
+            folder,
+            replace,
+        })
     }
 }
 
@@ -94,13 +114,19 @@ fn full_name(version: &str) -> Result<String, String> {
 }
 
 fn ask(url: &str) -> Result<Reply, String> {
-    Request::get(url).timeout(30).send().map_err(|error| error.to_string())
+    Request::get(url)
+        .timeout(30)
+        .send()
+        .map_err(|error| error.to_string())
 }
 
 fn latest_version() -> Result<String, String> {
     let reply = ask(LATEST)?;
     if !reply.ok() {
-        return Err(format!("Roblox did not return its latest version (HTTP {}).", reply.status));
+        return Err(format!(
+            "Roblox did not return its latest version (HTTP {}).",
+            reply.status
+        ));
     }
     let answer = reply.json().map_err(|error| error.to_string())?;
     match answer["clientVersionUpload"].as_str() {
@@ -118,7 +144,10 @@ fn find_packages(version: &str) -> Result<(String, Vec<(&'static str, &'static s
         reply = ask(&format!("{address}rbxPkgManifest.txt"))?;
     }
     if !reply.ok() {
-        return Err(format!("Failed to fetch the Roblox package manifest (HTTP {}).", reply.status));
+        return Err(format!(
+            "Failed to fetch the Roblox package manifest (HTTP {}).",
+            reply.status
+        ));
     }
     let text = reply.text();
     let mut lines = text.lines().map(str::trim);
@@ -128,7 +157,10 @@ fn find_packages(version: &str) -> Result<(String, Vec<(&'static str, &'static s
     let mut packages = Vec::new();
     for name in lines.filter(|line| line.ends_with(".zip")) {
         let package = PACKAGES.into_iter().find(|(known, _)| *known == name);
-        packages.push(package.ok_or_else(|| format!("The manifest contains an unsupported package: {name}"))?);
+        packages.push(
+            package
+                .ok_or_else(|| format!("The manifest contains an unsupported package: {name}"))?,
+        );
     }
     // The program comes last: without it an unfinished download is recognized.
     let main = packages.iter().position(|(name, _)| *name == MAIN_PACKAGE);
@@ -140,9 +172,10 @@ fn find_packages(version: &str) -> Result<(String, Vec<(&'static str, &'static s
 /// Removes a folder, but nothing that a link leads to.
 fn remove_folder(folder: &Path) -> Result<(), String> {
     match fs::symlink_metadata(folder) {
-        Ok(entry) if entry.is_symlink() => {
-            Err(format!("Refused to remove unsafe version path: {}", folder.display()))
-        }
+        Ok(entry) if entry.is_symlink() => Err(format!(
+            "Refused to remove unsafe version path: {}",
+            folder.display()
+        )),
         Ok(_) => fs::remove_dir_all(folder).map_err(|error| error.to_string()),
         Err(_) => Ok(()),
     }
@@ -151,9 +184,13 @@ fn remove_folder(folder: &Path) -> Result<(), String> {
 /// Removes the other versions of the player. Roblox Studio stays.
 fn remove_others(folder: &Path, version: &str) -> Result<(), String> {
     let mut failures = Vec::new();
-    for entry in fs::read_dir(folder).map_err(|error| error.to_string())?.flatten() {
+    for entry in fs::read_dir(folder)
+        .map_err(|error| error.to_string())?
+        .flatten()
+    {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let other = name.to_lowercase().starts_with("version-") && !name.eq_ignore_ascii_case(version);
+        let other =
+            name.to_lowercase().starts_with("version-") && !name.eq_ignore_ascii_case(version);
         if !other || !entry.path().is_dir() || entry.path().join(STUDIO).exists() {
             continue;
         }
@@ -165,7 +202,10 @@ fn remove_others(folder: &Path, version: &str) -> Result<(), String> {
     if failures.is_empty() {
         return Ok(());
     }
-    Err(format!("Failed to remove old Roblox versions. Close Roblox and try again.\n{}", failures.join("\n")))
+    Err(format!(
+        "Failed to remove old Roblox versions. Close Roblox and try again.\n{}",
+        failures.join("\n")
+    ))
 }
 
 /// `progress` gets the finished part in percent and what is done right now.
@@ -194,7 +234,10 @@ fn download_version(order: Order, progress: &impl Fn(u8, &str)) -> Result<Done, 
 
     progress(1, "Fetching package manifest");
     let (address, packages) = find_packages(&version)?;
-    say!("[Roblox Downloader] Downloading {version} with {} packages.", packages.len());
+    say!(
+        "[Roblox Downloader] Downloading {version} with {} packages.",
+        packages.len()
+    );
     fs::create_dir_all(&target).map_err(write)?;
     let installed = (|| {
         fs::write(target.join("AppSettings.xml"), APP_SETTINGS).map_err(write)?;
@@ -202,34 +245,52 @@ fn download_version(order: Order, progress: &impl Fn(u8, &str)) -> Result<Done, 
         if target.join(PROGRAM).exists() {
             return Ok(());
         }
-        Err(format!("Installation is incomplete. {PROGRAM} was not found."))
+        Err(format!(
+            "Installation is incomplete. {PROGRAM} was not found."
+        ))
     })();
     if installed.is_err() {
         let _ = fs::remove_dir_all(&target);
     }
     installed?;
     progress(100, "Download complete");
-    say!("[Roblox Downloader] Installed {version} to {}", target.display());
+    say!(
+        "[Roblox Downloader] Installed {version} to {}",
+        target.display()
+    );
     Ok(Done::Downloaded(target))
 }
 
-fn install(address: &str, packages: &[(&str, &str)], target: &Path, progress: &impl Fn(u8, &str)) -> Result<(), String> {
+fn install(
+    address: &str,
+    packages: &[(&str, &str)],
+    target: &Path,
+    progress: &impl Fn(u8, &str),
+) -> Result<(), String> {
     let part = 96.0 / packages.len() as f64;
     let file = target.join("package.tmp");
     for (index, (name, folder)) in packages.iter().enumerate() {
         let start = 2.0 + index as f64 * part;
         let task = format!("Downloading {name}");
         progress(start as u8, &task);
-        let reply = Request::get(format!("{address}{name}")).timeout(120).download();
+        let reply = Request::get(format!("{address}{name}"))
+            .timeout(120)
+            .download();
         let reply = reply.map_err(|error| error.to_string())?;
         if reply.status != 200 {
-            return Err(format!("{name} could not be downloaded (HTTP {}).", reply.status));
+            return Err(format!(
+                "{name} could not be downloaded (HTTP {}).",
+                reply.status
+            ));
         }
         let report = |done: f64| progress((start + part * 0.8 * done) as u8, &task);
-        reply.save(&file, report).map_err(|error| error.to_string())?;
+        reply
+            .save(&file, report)
+            .map_err(|error| error.to_string())?;
         let task = format!("Extracting {name}");
         let report = |done: f64| progress((start + part * (0.8 + 0.2 * done)) as u8, &task);
-        archive::extract(&file, &target.join(folder), report).map_err(|error| format!("{name}: {error}"))?;
+        archive::extract(&file, &target.join(folder), report)
+            .map_err(|error| format!("{name}: {error}"))?;
         fs::remove_file(&file).map_err(|error| error.to_string())?;
     }
     Ok(())
@@ -249,15 +310,24 @@ mod tests {
             if url == LATEST {
                 return testing::reply(200, r#"{"clientVersionUpload":"version-0123ABCD"}"#);
             }
-            let Some(name) = url.strip_prefix(&format!("{FILES}/channel/common/version-0123abcd-")) else {
+            let Some(name) = url.strip_prefix(&format!("{FILES}/channel/common/version-0123abcd-"))
+            else {
                 return testing::reply(403, "");
             };
             match name {
                 "rbxPkgManifest.txt" => testing::reply(200, manifest),
-                MAIN_PACKAGE => Ok(Reply { status: 200, body: archive::pack(&[(PROGRAM, "MZ")]), ..Reply::default() }),
+                MAIN_PACKAGE => Ok(Reply {
+                    status: 200,
+                    body: archive::pack(&[(PROGRAM, "MZ")]),
+                    ..Reply::default()
+                }),
                 "content-fonts.zip" => {
                     let body = archive::pack(&[("families\\Arial.json", "{}")]);
-                    Ok(Reply { status: 200, body, ..Reply::default() })
+                    Ok(Reply {
+                        status: 200,
+                        body,
+                        ..Reply::default()
+                    })
                 }
                 _ => testing::reply(404, ""),
             }
@@ -266,25 +336,39 @@ mod tests {
 
     fn order(folder: &Path, version: &str, replace: bool) -> Order {
         let version = (!version.is_empty()).then(|| version.to_owned());
-        Order { version, folder: folder.to_owned(), replace }
+        Order {
+            version,
+            folder: folder.to_owned(),
+            replace,
+        }
     }
 
-    const MANIFEST: &str = "v0\r\nRobloxApp.zip\r\nabc\r\n1\r\n2\r\ncontent-fonts.zip\r\ndef\r\n3\r\n4\r\n";
+    const MANIFEST: &str =
+        "v0\r\nRobloxApp.zip\r\nabc\r\n1\r\n2\r\ncontent-fonts.zip\r\ndef\r\n3\r\n4\r\n";
 
     #[test]
     fn a_version_is_installed_once() {
         let folder = tempfile::tempdir().unwrap();
         let versions = folder.path().join("Versions");
-        for (old, file) in [("version-old", PROGRAM), ("version-studio", STUDIO), ("Other", PROGRAM)] {
+        for (old, file) in [
+            ("version-old", PROGRAM),
+            ("version-studio", STUDIO),
+            ("Other", PROGRAM),
+        ] {
             fs::create_dir_all(versions.join(old)).unwrap();
             fs::write(versions.join(old).join(file), "").unwrap();
         }
         servers(MANIFEST);
         let steps = RefCell::new(Vec::new());
-        let done = download(order(&versions, "", true), |percent, task| steps.borrow_mut().push((percent, task.to_owned())));
+        let done = download(order(&versions, "", true), |percent, task| {
+            steps.borrow_mut().push((percent, task.to_owned()))
+        });
         let target = versions.join("version-0123abcd");
         assert_eq!(done, Ok(Done::Downloaded(target.clone())));
-        assert_eq!(fs::read_to_string(target.join("content/fonts/families/Arial.json")).unwrap(), "{}");
+        assert_eq!(
+            fs::read_to_string(target.join("content/fonts/families/Arial.json")).unwrap(),
+            "{}"
+        );
         assert!(target.join(PROGRAM).exists() && target.join("AppSettings.xml").exists());
         assert_eq!(fs::read_dir(&target).unwrap().count(), 3);
         assert!(!versions.join("version-old").exists());
@@ -307,13 +391,28 @@ mod tests {
             servers(manifest);
             download(order(folder.path(), "", false), |_, _| {}).unwrap_err()
         };
-        assert_eq!(fail("v0\nRobloxApp.zip\nssl.zip\n"), "ssl.zip could not be downloaded (HTTP 404).");
-        assert_eq!(fail("v0\nssl.zip\n"), "The selected version is not WindowsPlayer.");
-        assert_eq!(fail("v0\n../x.zip\n"), "The manifest contains an unsupported package: ../x.zip");
-        assert_eq!(fail("v1\n"), "Roblox returned an unsupported package manifest.");
+        assert_eq!(
+            fail("v0\nRobloxApp.zip\nssl.zip\n"),
+            "ssl.zip could not be downloaded (HTTP 404)."
+        );
+        assert_eq!(
+            fail("v0\nssl.zip\n"),
+            "The selected version is not WindowsPlayer."
+        );
+        assert_eq!(
+            fail("v0\n../x.zip\n"),
+            "The manifest contains an unsupported package: ../x.zip"
+        );
+        assert_eq!(
+            fail("v1\n"),
+            "Roblox returned an unsupported package manifest."
+        );
         testing::set(|_| testing::reply(500, ""));
         let error = download(order(folder.path(), "version-1", false), |_, _| {}).unwrap_err();
-        assert_eq!(error, "Failed to fetch the Roblox package manifest (HTTP 500).");
+        assert_eq!(
+            error,
+            "Failed to fetch the Roblox package manifest (HTTP 500)."
+        );
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
     }
 
@@ -321,14 +420,31 @@ mod tests {
     fn the_settings_choose_version_and_folder() {
         let folder = tempfile::tempdir().unwrap();
         let settings = Settings::new(folder.path());
-        settings.save("roblox_downloader_version", "ABC123").unwrap();
-        settings.save("roblox_downloader_location", "/games").unwrap();
-        assert_eq!(Order::load(&settings), Ok(order(&default_folder(), "", true)));
-        settings.save("roblox_downloader_customizations", true).unwrap();
-        assert_eq!(Order::load(&settings), Ok(order(Path::new("/games"), "version-abc123", false)));
-        settings.save("roblox_downloader_version", " Live ").unwrap();
+        settings
+            .save("roblox_downloader_version", "ABC123")
+            .unwrap();
+        settings
+            .save("roblox_downloader_location", "/games")
+            .unwrap();
+        assert_eq!(
+            Order::load(&settings),
+            Ok(order(&default_folder(), "", true))
+        );
+        settings
+            .save("roblox_downloader_customizations", true)
+            .unwrap();
+        assert_eq!(
+            Order::load(&settings),
+            Ok(order(Path::new("/games"), "version-abc123", false))
+        );
+        settings
+            .save("roblox_downloader_version", " Live ")
+            .unwrap();
         settings.save("roblox_downloader_location", "").unwrap();
-        assert_eq!(Order::load(&settings), Ok(order(&default_folder(), "", true)));
+        assert_eq!(
+            Order::load(&settings),
+            Ok(order(&default_folder(), "", true))
+        );
         settings.save("roblox_downloader_version", "../x").unwrap();
         assert!(Order::load(&settings).is_err());
     }

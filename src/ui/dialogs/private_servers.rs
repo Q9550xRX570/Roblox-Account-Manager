@@ -34,7 +34,9 @@ pub struct PrivateServers {
 }
 
 fn tell(app: &mut App, turn: u64, news: impl FnOnce(&mut PrivateServers, &mut Core)) {
-    let Some((id, mut dialog)) = app.core.dialogs.take_out::<PrivateServers>() else { return };
+    let Some((id, mut dialog)) = app.core.dialogs.take_out::<PrivateServers>() else {
+        return;
+    };
     if dialog.turn == turn {
         news(&mut dialog, &mut app.core);
     }
@@ -79,20 +81,27 @@ impl PrivateServers {
         let account = core.store.get(name).unwrap_or_default();
         self.loading = true;
         self.status = "Loading private servers...".into();
-        let (turn, stop, place_id) = (self.turn, self.work.0.clone(), self.place_id.trim().to_owned());
+        let (turn, stop, place_id) = (
+            self.turn,
+            self.work.0.clone(),
+            self.place_id.trim().to_owned(),
+        );
         let tasks = core.tasks.clone();
         let found = move |server: Server| {
             tasks.post(move |app| {
                 tell(app, turn, |dialog, _| {
                     dialog.servers.push(server);
                     dialog.selected.get_or_insert(0);
-                    dialog.status = format!("{} private server(s). Loading...", dialog.servers.len());
+                    dialog.status =
+                        format!("{} private server(s). Loading...", dialog.servers.len());
                 });
             });
         };
         core.tasks.run(
             "private servers",
-            move || private_servers::load(&account.cookie, &account.user_id, &place_id, &stop, &found),
+            move || {
+                private_servers::load(&account.cookie, &account.user_id, &place_id, &stop, &found)
+            },
             move |app, result| tell(app, turn, |dialog, core| dialog.loaded(core, result)),
         );
     }
@@ -111,31 +120,50 @@ impl PrivateServers {
 
     /// Uses the link of the selected server. Asks when there is none yet.
     fn use_link(&mut self, core: &mut Core, what: Use) -> bool {
-        let Some(server) = self.selected.and_then(|index| self.servers.get(index)) else { return true };
+        let Some(server) = self.selected.and_then(|index| self.servers.get(index)) else {
+            return true;
+        };
         if !server.link.is_empty() {
             return self.finish(core, what, &server.clone());
         }
         let turn = self.turn;
         let text = "This server has no join link. Generate a new join code?\n\nThis replaces the server's \
                     current join code on Roblox.";
-        core.open(Message::question("Generate Private Server Link", text, false, move |app| {
-            tell(app, turn, |dialog, core| dialog.new_link(core, what));
-        }));
+        core.open(Message::question(
+            "Generate Private Server Link",
+            text,
+            false,
+            move |app| {
+                tell(app, turn, |dialog, core| dialog.new_link(core, what));
+            },
+        ));
         true
     }
 
     fn new_link(&mut self, core: &Core, what: Use) {
-        let Some(server) = self.selected.and_then(|index| self.servers.get(index)).cloned() else { return };
+        let Some(server) = self
+            .selected
+            .and_then(|index| self.servers.get(index))
+            .cloned()
+        else {
+            return;
+        };
         self.waiting = Some(what);
         self.status = "Generating private server link...".into();
-        let account = self.accounts.get(self.account).and_then(|name| core.store.get(name)).unwrap_or_default();
+        let account = self
+            .accounts
+            .get(self.account)
+            .and_then(|name| core.store.get(name))
+            .unwrap_or_default();
         let (turn, stop, id) = (self.turn, self.work.0.clone(), server.id.clone());
         core.tasks.run(
             "private server link",
             move || private_servers::new_link(&account.cookie, &server.id, &server.place_id, &stop),
             move |app, result| {
                 let mut close = false;
-                tell(app, turn, |dialog, core| close = !dialog.link_ready(core, &id, result));
+                tell(app, turn, |dialog, core| {
+                    close = !dialog.link_ready(core, &id, result)
+                });
                 if close {
                     app.core.dialogs.close::<Self>();
                 }
@@ -144,10 +172,14 @@ impl PrivateServers {
     }
 
     fn link_ready(&mut self, core: &mut Core, id: &str, result: Outcome<String>) -> bool {
-        let Some(what) = self.waiting.take() else { return true };
+        let Some(what) = self.waiting.take() else {
+            return true;
+        };
         match result {
             Ok(link) => {
-                let Some(server) = self.servers.iter_mut().find(|server| server.id == id) else { return true };
+                let Some(server) = self.servers.iter_mut().find(|server| server.id == id) else {
+                    return true;
+                };
                 server.link = link;
                 let server = server.clone();
                 self.finish(core, what, &server)
@@ -190,12 +222,24 @@ impl PrivateServers {
         let header = area(inner.min.x, inner.min.y, inner.width(), HEADER);
         for ((x, width), name) in columns.into_iter().zip(["Game", "Server Name", "Status"]) {
             let cell = area(x + 5.0, header.min.y, width - 8.0, HEADER);
-            text::label(ui.painter(), cell, Align2::LEFT_CENTER, name, FIELD_FONT, s.text);
+            text::label(
+                ui.painter(),
+                cell,
+                Align2::LEFT_CENTER,
+                name,
+                FIELD_FONT,
+                s.text,
+            );
         }
         let list = Rect::from_min_max(pos2(inner.min.x, header.max.y), inner.max);
         let servers = &self.servers;
         let selected = &mut self.selected;
-        Rows { height: 22.0, count: servers.len(), reveal: None }.show(ui, "servers", list, |ui, index, row| {
+        Rows {
+            height: 22.0,
+            count: servers.len(),
+            reveal: None,
+        }
+        .show(ui, "servers", list, |ui, index, row| {
             let server = &servers[index];
             let response = ui.interact(row, ui.scope_id().with(index), Sense::click());
             if response.is_pointer_button_down_on() {
@@ -205,13 +249,26 @@ impl PrivateServers {
                 ui.painter().rect_filled(row, 0.0, s.select);
             }
             let state = if server.active { "Active" } else { "Inactive" };
-            for ((x, width), value) in columns.into_iter().zip([&server.game, &server.name, state]) {
+            for ((x, width), value) in columns.into_iter().zip([&server.game, &server.name, state])
+            {
                 let cell = area(x + 5.0, row.min.y, width - 10.0, row.height());
                 let elide = Elide::Right;
-                text::elided(ui.painter(), cell, Align2::LEFT_CENTER, value, FIELD_FONT, s.text, elide);
+                text::elided(
+                    ui.painter(),
+                    cell,
+                    Align2::LEFT_CENTER,
+                    value,
+                    FIELD_FONT,
+                    s.text,
+                    elide,
+                );
             }
             if server.link.is_empty() {
-                tip(ui, &response, "Roblox did not provide a join link for this server.");
+                tip(
+                    ui,
+                    &response,
+                    "Roblox did not provide a join link for this server.",
+                );
             }
         });
     }
@@ -248,12 +305,27 @@ impl Dialog for PrivateServers {
         let rest = right - left - 47.0 - 45.0 - button_width - 4.0 * 6.0;
         let field = (rest / 2.0).floor();
         let label = |ui: &Ui, x: f32, width: f32, name: &str| {
-            text::label(ui.painter(), area(x, 12.0, width, 34.0), Align2::LEFT_CENTER, name, FIELD_FONT, s.text);
+            text::label(
+                ui.painter(),
+                area(x, 12.0, width, 34.0),
+                Align2::LEFT_CENTER,
+                name,
+                FIELD_FONT,
+                s.text,
+            );
         };
         label(ui, left, 47.0, "Account");
         let account = area(left + 53.0, 13.0, field, 32.0);
         let mut reload = false;
-        if let Some(account) = combo(ui, "account", account, &self.accounts, self.account, FIELD_FONT, true) {
+        if let Some(account) = combo(
+            ui,
+            "account",
+            account,
+            &self.accounts,
+            self.account,
+            FIELD_FONT,
+            true,
+        ) {
             self.account = account;
             reload = true;
         }
@@ -267,20 +339,36 @@ impl Dialog for PrivateServers {
             self.reset();
         }
         reload |= response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-        reload |= refresh.show(ui, area(right - button_width, 13.0, button_width, 32.0)).clicked();
+        reload |= refresh
+            .show(ui, area(right - button_width, 13.0, button_width, 32.0))
+            .clicked();
         if reload {
             self.load(core);
         }
 
         let bottom = window.max.y - 44.0;
-        self.table(ui, Rect::from_min_max(pos2(left, 52.0), pos2(right, bottom - 29.0)));
+        self.table(
+            ui,
+            Rect::from_min_max(pos2(left, 52.0), pos2(right, bottom - 29.0)),
+        );
         let status = area(left, bottom - 23.0, right - left, 17.0);
-        text::label(ui.painter(), status, Align2::LEFT_CENTER, &self.status, FIELD_FONT, s.muted);
+        text::label(
+            ui.painter(),
+            status,
+            Align2::LEFT_CENTER,
+            &self.status,
+            FIELD_FONT,
+            s.muted,
+        );
 
         let server = self.selected.and_then(|index| self.servers.get(index));
         let ready = server.is_some() && self.waiting.is_none();
         let missing = server.is_some_and(|server| server.link.is_empty());
-        let hint = if ready && missing { "This server needs a new join link." } else { "" };
+        let hint = if ready && missing {
+            "This server needs a new join link."
+        } else {
+            ""
+        };
         let mut x = left;
         let mut keep = true;
         for (name, what) in [("Copy Link", Use::Copy), ("Apply to Field", Use::Apply)] {
@@ -293,6 +381,8 @@ impl Dialog for PrivateServers {
         }
         let close = dialog_button("Close").font(Font::regular(11.0));
         let width = close.width(ui.painter());
-        keep && !close.show(ui, area(right - width, bottom, width, 32.0)).clicked()
+        keep && !close
+            .show(ui, area(right - width, bottom, width, 32.0))
+            .clicked()
     }
 }

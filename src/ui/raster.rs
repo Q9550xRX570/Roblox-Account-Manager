@@ -10,7 +10,9 @@
 
 use std::collections::HashMap;
 
-use egui::epaint::{ClippedShape, Primitive, StrokeKind, TextShape, Vertex, textures::TextureFilter};
+use egui::epaint::{
+    ClippedShape, Primitive, StrokeKind, TextShape, Vertex, textures::TextureFilter,
+};
 use egui::{Color32, Context, Mesh, Rect, Shape, TextureId, TexturesDelta};
 
 use super::glyphs::GlyphPainter;
@@ -82,7 +84,11 @@ pub struct Renderer {
 
 impl Renderer {
     pub fn new(glyphs: GlyphPainter) -> Self {
-        Self { textures: HashMap::new(), pending_free: Vec::new(), glyphs }
+        Self {
+            textures: HashMap::new(),
+            pending_free: Vec::new(),
+            glyphs,
+        }
     }
 
     /// Takes over new and changed textures. Call before [`Self::paint`].
@@ -99,11 +105,17 @@ impl Renderer {
                     None => {
                         self.textures.insert(
                             *id,
-                            Texture { size: [w, h], pixels: image.pixels().to_vec(), smooth },
+                            Texture {
+                                size: [w, h],
+                                pixels: image.pixels().to_vec(),
+                                smooth,
+                            },
                         );
                     }
                     Some([x, y]) => {
-                        let Some(texture) = self.textures.get_mut(id) else { continue };
+                        let Some(texture) = self.textures.get_mut(id) else {
+                            continue;
+                        };
                         let stride = texture.size[0];
                         if x + w > stride || y + h > texture.size[1] {
                             continue;
@@ -159,7 +171,13 @@ impl Renderer {
         self.flush(ctx, canvas, &mut waiting, scale);
     }
 
-    fn flush(&self, ctx: &Context, canvas: &mut Canvas<'_>, waiting: &mut Vec<ClippedShape>, scale: f32) {
+    fn flush(
+        &self,
+        ctx: &Context,
+        canvas: &mut Canvas<'_>,
+        waiting: &mut Vec<ClippedShape>,
+        scale: f32,
+    ) {
         if waiting.is_empty() {
             return;
         }
@@ -171,7 +189,8 @@ impl Renderer {
             match primitive.primitive {
                 Primitive::Mesh(mesh) => self.draw_mesh(canvas, clip, &mesh, scale),
                 Primitive::Clear(rect) => {
-                    let area = Clip::from_rect(rect, scale, canvas.width, canvas.height).intersect(clip);
+                    let area =
+                        Clip::from_rect(rect, scale, canvas.width, canvas.height).intersect(clip);
                     fill(canvas, area, Color32::BLACK);
                 }
                 Primitive::Callback(_) => {}
@@ -182,7 +201,10 @@ impl Renderer {
     /// Draws laid out text with [`GlyphPainter`], see there for the reason.
     fn draw_text(&mut self, canvas: &mut Canvas<'_>, clip: Clip, text: &TextShape, scale: f32) {
         let galley = &text.galley;
-        let atlas_size = self.textures.get(&TextureId::default()).map_or([1, 1], |t| t.size);
+        let atlas_size = self
+            .textures
+            .get(&TextureId::default())
+            .map_or([1, 1], |t| t.size);
         let origin = [(text.pos.x * scale).round(), (text.pos.y * scale).round()];
         let recolor = |color: Color32, letter: bool| {
             let color = match text.override_text_color {
@@ -190,16 +212,24 @@ impl Renderer {
                 _ if color == Color32::PLACEHOLDER => text.fallback_color,
                 _ => color,
             };
-            if text.opacity_factor < 1.0 { color.gamma_multiply(text.opacity_factor) } else { color }
+            if text.opacity_factor < 1.0 {
+                color.gamma_multiply(text.opacity_factor)
+            } else {
+                color
+            }
         };
         let job = &galley.job;
         let mut chars = job.text.char_indices();
         for row in &galley.rows {
             let row_pos = [origin[0] + row.pos.x * scale, origin[1] + row.pos.y * scale];
             let visuals = &row.row.visuals;
-            let visible = row_pos[1] < clip.y1 as f32 && row_pos[1] + row.size.y * scale > clip.y0 as f32;
+            let visible =
+                row_pos[1] < clip.y1 as f32 && row_pos[1] + row.size.y * scale > clip.y0 as f32;
             let moved = |vertex: &Vertex, letter: bool| Vertex {
-                pos: egui::pos2(row_pos[0] + vertex.pos.x * scale, row_pos[1] + vertex.pos.y * scale),
+                pos: egui::pos2(
+                    row_pos[0] + vertex.pos.x * scale,
+                    row_pos[1] + vertex.pos.y * scale,
+                ),
                 uv: egui::pos2(
                     vertex.uv.x / atlas_size[0] as f32,
                     vertex.uv.y / atlas_size[1] as f32,
@@ -221,7 +251,12 @@ impl Renderer {
                     .flatten()
                     .copied()
                     .collect(),
-                vertices: visuals.mesh.vertices.iter().map(|v| moved(v, false)).collect(),
+                vertices: visuals
+                    .mesh
+                    .vertices
+                    .iter()
+                    .map(|v| moved(v, false))
+                    .collect(),
                 texture_id: TextureId::default(),
             };
             let decorated = visible && visuals.mesh.vertices.len() > letters.len();
@@ -241,7 +276,9 @@ impl Renderer {
                     .or(job.sections.last())
                     .map(|s| &s.format);
                 let first = glyph.first_vertex as usize;
-                let Some(corners) = visuals.mesh.vertices.get(first..first + 4) else { continue };
+                let Some(corners) = visuals.mesh.vertices.get(first..first + 4) else {
+                    continue;
+                };
                 let color = recolor(corners[0].color, true);
                 let x = row_pos[0] + glyph.pos.x * scale;
                 let y = (row_pos[1] + glyph.pos.y * scale).round() as i32;
@@ -273,9 +310,18 @@ impl Renderer {
                         v0: a.uv.y,
                         u1: b.uv.x,
                         v1: b.uv.y,
-                        color: if glyph.is_color { Color32::WHITE } else { color },
+                        color: if glyph.is_color {
+                            Color32::WHITE
+                        } else {
+                            color
+                        },
                     };
-                    draw_quad(canvas, clip, &quad, self.textures.get(&TextureId::default()));
+                    draw_quad(
+                        canvas,
+                        clip,
+                        &quad,
+                        self.textures.get(&TextureId::default()),
+                    );
                 }
             }
             if row.ends_with_newline {
@@ -325,7 +371,12 @@ fn is_plain(rect: &egui::epaint::RectShape) -> bool {
         && (rect.stroke.is_empty() || rect.stroke_kind == StrokeKind::Inside)
 }
 
-fn draw_plain_rect(canvas: &mut Canvas<'_>, clip: Clip, shape: &egui::epaint::RectShape, scale: f32) {
+fn draw_plain_rect(
+    canvas: &mut Canvas<'_>,
+    clip: Clip,
+    shape: &egui::epaint::RectShape,
+    scale: f32,
+) {
     let r = Clip::from_rect(shape.rect, scale, i32::MAX as usize, i32::MAX as usize);
     // `from_rect` clamps to the canvas origin, keep the real edges for borders.
     let px = |v: f32| (v * scale).round().clamp(-1.0e6, 1.0e6) as i32;
@@ -445,7 +496,9 @@ struct Quad {
 
 impl Quad {
     fn detect(vertices: &[Vertex], indices: &[u32], scale: f32) -> Option<Self> {
-        let [a, b, c, d, e, f] = *indices else { return None };
+        let [a, b, c, d, e, f] = *indices else {
+            return None;
+        };
         // Two triangles sharing an edge: (0 1 2)(2 1 3) from text and images.
         if c != d || b != e {
             return None;
@@ -499,10 +552,20 @@ fn draw_quad(canvas: &mut Canvas<'_>, clip: Clip, quad: &Quad, texture: Option<&
         return;
     }
     let (sx0, sy0, sx1, sy1) = (quad.u0 * tw, quad.v0 * th, quad.u1 * tw, quad.v1 * th);
-    let (step_x, step_y) = ((sx1 - sx0) / (x1 - x0) as f32, (sy1 - sy0) / (y1 - y0) as f32);
+    let (step_x, step_y) = (
+        (sx1 - sx0) / (x1 - x0) as f32,
+        (sy1 - sy0) / (y1 - y0) as f32,
+    );
     let whole = |v: f32| (v - v.round()).abs() < 0.01;
     if (step_x - 1.0).abs() < 1.0e-3 && (step_y - 1.0).abs() < 1.0e-3 && whole(sx0) && whole(sy0) {
-        copy_quad(canvas, area, (x0, y0), (sx0.round() as i32, sy0.round() as i32), texture, quad.color);
+        copy_quad(
+            canvas,
+            area,
+            (x0, y0),
+            (sx0.round() as i32, sy0.round() as i32),
+            texture,
+            quad.color,
+        );
         return;
     }
     for y in area.y0..area.y1 {
@@ -510,7 +573,11 @@ fn draw_quad(canvas: &mut Canvas<'_>, clip: Clip, quad: &Quad, texture: Option<&
         let span = row(canvas, y, area.x0, area.x1);
         for (n, pixel) in span.iter_mut().enumerate() {
             let u = sx0 + (area.x0 - x0 + n as i32) as f32 * step_x + 0.5 * step_x;
-            let texel = if texture.smooth { sample_smooth(texture, u, v) } else { sample_nearest(texture, u, v) };
+            let texel = if texture.smooth {
+                sample_smooth(texture, u, v)
+            } else {
+                sample_nearest(texture, u, v)
+            };
             *pixel = over_color(*pixel, tint(texel, quad.color));
         }
     }
@@ -526,7 +593,13 @@ fn draw_letter(
     color: Color32,
 ) {
     let (x0, y0) = (column + bitmap.left, baseline + bitmap.top);
-    let area = Clip { x0, y0, x1: x0 + bitmap.width as i32, y1: y0 + bitmap.height as i32 }.intersect(clip);
+    let area = Clip {
+        x0,
+        y0,
+        x1: x0 + bitmap.width as i32,
+        y1: y0 + bitmap.height as i32,
+    }
+    .intersect(clip);
     if area.is_empty() || color.a() == 0 {
         return;
     }
@@ -607,11 +680,20 @@ struct Corner {
 /// neighbouring triangles agree on every shared edge.
 #[inline(always)]
 fn edge_x(a: &Corner, b: &Corner, y: f32) -> f32 {
-    let (a, b) = if (a.y, a.x) <= (b.y, b.x) { (a, b) } else { (b, a) };
+    let (a, b) = if (a.y, a.x) <= (b.y, b.x) {
+        (a, b)
+    } else {
+        (b, a)
+    };
     a.x + (b.x - a.x) * ((y - a.y) / (b.y - a.y))
 }
 
-fn draw_triangle(canvas: &mut Canvas<'_>, clip: Clip, mut c: [Corner; 3], texture: Option<&Texture>) {
+fn draw_triangle(
+    canvas: &mut Canvas<'_>,
+    clip: Clip,
+    mut c: [Corner; 3],
+    texture: Option<&Texture>,
+) {
     let area = (c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[2].x - c[0].x) * (c[1].y - c[0].y);
     if area == 0.0 || !area.is_finite() {
         return;
@@ -619,7 +701,11 @@ fn draw_triangle(canvas: &mut Canvas<'_>, clip: Clip, mut c: [Corner; 3], textur
     let flat_uv = c[0].u == c[1].u && c[0].v == c[1].v && c[0].u == c[2].u && c[0].v == c[2].v;
     let flat_color = c[0].color == c[1].color && c[0].color == c[2].color;
     let base = c;
-    c.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap_or(std::cmp::Ordering::Equal));
+    c.sort_by(|a, b| {
+        (a.y, a.x)
+            .partial_cmp(&(b.y, b.x))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     let y0 = ((c[0].y - 0.5).ceil() as i32).max(clip.y0);
     let y1 = ((c[2].y - 0.5).ceil() as i32).min(clip.y1);
@@ -649,8 +735,16 @@ fn draw_triangle(canvas: &mut Canvas<'_>, clip: Clip, mut c: [Corner; 3], textur
     };
     let planes = [channel(0), channel(1), channel(2), channel(3)];
     let uv = [
-        plane(base[0].u * size[0], base[1].u * size[0], base[2].u * size[0]),
-        plane(base[0].v * size[1], base[1].v * size[1], base[2].v * size[1]),
+        plane(
+            base[0].u * size[0],
+            base[1].u * size[0],
+            base[2].u * size[0],
+        ),
+        plane(
+            base[0].v * size[1],
+            base[1].v * size[1],
+            base[2].v * size[1],
+        ),
     ];
 
     for y in y0..y1 {
@@ -661,7 +755,11 @@ fn draw_triangle(canvas: &mut Canvas<'_>, clip: Clip, mut c: [Corner; 3], textur
         } else {
             edge_x(&c[1], &c[2], cy)
         };
-        let (left, right) = if long < short { (long, short) } else { (short, long) };
+        let (left, right) = if long < short {
+            (long, short)
+        } else {
+            (short, long)
+        };
         let x0 = ((left - 0.5).ceil() as i32).max(clip.x0);
         let x1 = ((right - 0.5).ceil() as i32).min(clip.x1);
         if x0 >= x1 {
@@ -673,7 +771,12 @@ fn draw_triangle(canvas: &mut Canvas<'_>, clip: Clip, mut c: [Corner; 3], textur
             continue;
         }
         let at = |p: &(f32, f32, f32)| p.0 + p.1 * (x0 as f32 + 0.5) + p.2 * cy;
-        let mut value = [at(&planes[0]), at(&planes[1]), at(&planes[2]), at(&planes[3])];
+        let mut value = [
+            at(&planes[0]),
+            at(&planes[1]),
+            at(&planes[2]),
+            at(&planes[3]),
+        ];
         let mut coords = [at(&uv[0]), at(&uv[1])];
         for pixel in span {
             let color = Color32::from_rgba_premultiplied(
@@ -705,28 +808,59 @@ mod tests {
 
     fn canvas(pixels: &mut [u32], width: usize) -> Canvas<'_> {
         let height = pixels.len() / width;
-        Canvas { pixels, width, height }
+        Canvas {
+            pixels,
+            width,
+            height,
+        }
     }
 
     #[test]
     fn blending_is_exact_at_the_ends() {
         assert_eq!(over(0x0012_3456, 0, 0), 0x0012_3456);
         assert_eq!(over(0x0012_3456, 0x00AB_CDEF, 255), 0x00AB_CDEF);
-        assert_eq!(over_color(0x00FF_FFFF, Color32::from_rgba_premultiplied(20, 0, 0, 0)), 0x00FF_FFFF);
+        assert_eq!(
+            over_color(0x00FF_FFFF, Color32::from_rgba_premultiplied(20, 0, 0, 0)),
+            0x00FF_FFFF
+        );
     }
 
     #[test]
     fn shared_edges_are_painted_once() {
         let mut pixels = vec![0u32; 16 * 16];
         let mut target = canvas(&mut pixels, 16);
-        let clip = Clip { x0: 0, y0: 0, x1: 16, y1: 16 };
+        let clip = Clip {
+            x0: 0,
+            y0: 0,
+            x1: 16,
+            y1: 16,
+        };
         let half = Color32::from_rgba_premultiplied(100, 100, 100, 128);
-        let at = |x: f32, y: f32| Corner { x, y, u: 0.0, v: 0.0, color: half };
-        draw_triangle(&mut target, clip, [at(1.3, 2.0), at(13.0, 1.1), at(3.7, 14.2)], None);
-        draw_triangle(&mut target, clip, [at(3.7, 14.2), at(13.0, 1.1), at(14.9, 13.6)], None);
+        let at = |x: f32, y: f32| Corner {
+            x,
+            y,
+            u: 0.0,
+            v: 0.0,
+            color: half,
+        };
+        draw_triangle(
+            &mut target,
+            clip,
+            [at(1.3, 2.0), at(13.0, 1.1), at(3.7, 14.2)],
+            None,
+        );
+        draw_triangle(
+            &mut target,
+            clip,
+            [at(3.7, 14.2), at(13.0, 1.1), at(14.9, 13.6)],
+            None,
+        );
         let painted: Vec<u32> = pixels.iter().copied().filter(|p| *p != 0).collect();
         assert!(painted.len() > 100);
-        assert!(painted.iter().all(|p| *p == pack(half)), "an edge was blended twice");
+        assert!(
+            painted.iter().all(|p| *p == pack(half)),
+            "an edge was blended twice"
+        );
     }
 
     #[test]
@@ -734,7 +868,12 @@ mod tests {
         for scale in [1.0, 1.25, 1.5] {
             let mut pixels = vec![0u32; 64 * 64];
             let mut target = canvas(&mut pixels, 64);
-            let clip = Clip { x0: 0, y0: 0, x1: 64, y1: 64 };
+            let clip = Clip {
+                x0: 0,
+                y0: 0,
+                x1: 64,
+                y1: 64,
+            };
             let shape = egui::epaint::RectShape::new(
                 Rect::from_min_max(pos2(4.0, 4.0), pos2(24.0, 24.0)),
                 0.0,
@@ -745,7 +884,10 @@ mod tests {
             draw_plain_rect(&mut target, clip, &shape, scale);
             let y = (14.0 * scale) as usize;
             let line: Vec<u32> = pixels[y * 64..(y + 1) * 64].to_vec();
-            let bright = line.iter().filter(|p| **p == pack(Color32::from_gray(200))).count();
+            let bright = line
+                .iter()
+                .filter(|p| **p == pack(Color32::from_gray(200)))
+                .count();
             assert_eq!(bright, 2 * (scale.round() as usize).max(1), "scale {scale}");
         }
     }

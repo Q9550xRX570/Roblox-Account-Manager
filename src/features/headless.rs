@@ -23,7 +23,12 @@ const CHECK_PAUSE: Duration = Duration::from_secs(1);
 /// Accounts whose windows are hidden as soon as they appear.
 pub fn auto_hide(settings: &Settings) -> Vec<String> {
     let names = settings.get(AUTO_HIDE);
-    let names = names.as_ref().and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    let names = names
+        .as_ref()
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str);
     let mut result: Vec<String> = Vec::new();
     for name in names {
         if !name.is_empty() && !result.iter().any(|known| known == name) {
@@ -34,7 +39,11 @@ pub fn auto_hide(settings: &Settings) -> Vec<String> {
 }
 
 /// The setting after some accounts were added or removed.
-pub fn change_auto_hide(settings: &Settings, names: &[String], hide: bool) -> (&'static str, Value) {
+pub fn change_auto_hide(
+    settings: &Settings,
+    names: &[String],
+    hide: bool,
+) -> (&'static str, Value) {
     let mut hidden = auto_hide(settings);
     hidden.retain(|known| !names.contains(known));
     if hide {
@@ -107,7 +116,9 @@ pub struct HeadlessManager {
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    value.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    value
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn lower(names: &[String]) -> HashSet<String> {
@@ -123,7 +134,14 @@ impl HeadlessManager {
         changed: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let (state, names) = (Mutex::default(), Mutex::default());
-        Self { store, owners, settings, changed: Box::new(changed), state, names }
+        Self {
+            store,
+            owners,
+            settings,
+            changed: Box::new(changed),
+            state,
+            names,
+        }
     }
 
     pub fn is_on(&self) -> bool {
@@ -137,7 +155,11 @@ impl HeadlessManager {
         }
         let stop = Stop::new();
         let auto_hide = lower(&auto_hide(&self.settings));
-        *state = Some(State { clients: Vec::new(), auto_hide, stop: StopGuard(stop.clone()) });
+        *state = Some(State {
+            clients: Vec::new(),
+            auto_hide,
+            stop: StopGuard(stop.clone()),
+        });
         drop(state);
 
         let (manager, ended) = (self.clone(), stop.clone());
@@ -155,7 +177,10 @@ impl HeadlessManager {
                 }
             }
         };
-        let threads = [("headless", Box::new(check) as Box<dyn FnOnce() + Send>), ("headless-scan", Box::new(scan))];
+        let threads = [
+            ("headless", Box::new(check) as Box<dyn FnOnce() + Send>),
+            ("headless-scan", Box::new(scan)),
+        ];
         for (name, work) in threads {
             if let Err(error) = thread::Builder::new().name(name.into()).spawn(work) {
                 say!("[ERROR] The Headless Manager could not start: {error}");
@@ -166,7 +191,9 @@ impl HeadlessManager {
 
     /// Shows every hidden window again.
     pub fn stop(&self) {
-        let Some(state) = lock(&self.state).take() else { return };
+        let Some(state) = lock(&self.state).take() else {
+            return;
+        };
         state.stop.0.stop();
         for client in state.clients.iter().filter(|client| client.hidden) {
             client.show();
@@ -176,13 +203,18 @@ impl HeadlessManager {
 
     /// The running clients that belong to a user, oldest first.
     pub fn clients(&self) -> Vec<Client> {
-        lock(&self.state).as_ref().map(|state| state.clients.clone()).unwrap_or_default()
+        lock(&self.state)
+            .as_ref()
+            .map(|state| state.clients.clone())
+            .unwrap_or_default()
     }
 
     fn change(&self, pids: &[u32], change: impl Fn(&mut Client)) {
         if let Some(state) = lock(&self.state).as_mut() {
             let clients = state.clients.iter_mut();
-            clients.filter(|client| pids.contains(&client.identity.pid)).for_each(change);
+            clients
+                .filter(|client| pids.contains(&client.identity.pid))
+                .for_each(change);
         }
     }
 
@@ -194,7 +226,9 @@ impl HeadlessManager {
     }
 
     pub fn is_hidden(&self, pid: u32) -> bool {
-        self.clients().iter().any(|client| client.identity.pid == pid && client.hidden)
+        self.clients()
+            .iter()
+            .any(|client| client.identity.pid == pid && client.hidden)
     }
 
     /// Lets a hidden window be shown until [`Self::resume`].
@@ -216,7 +250,9 @@ impl HeadlessManager {
     pub fn set_auto_hide(self: &Arc<Self>, added: &[String]) -> usize {
         let (names, added) = (lower(&auto_hide(&self.settings)), lower(added));
         let clients = self.clients();
-        let clients = clients.iter().filter(|client| added.contains(&client.username.to_lowercase()));
+        let clients = clients
+            .iter()
+            .filter(|client| added.contains(&client.username.to_lowercase()));
         let pids: Vec<u32> = clients.map(|client| client.identity.pid).collect();
         match lock(&self.state).as_mut() {
             Some(state) => state.auto_hide = names,
@@ -226,7 +262,9 @@ impl HeadlessManager {
         if !added.is_empty() {
             // Also finds clients the last scan did not know an account for.
             let manager = self.clone();
-            let _ = thread::Builder::new().name("headless-scan".into()).spawn(move || manager.scan());
+            let _ = thread::Builder::new()
+                .name("headless-scan".into())
+                .spawn(move || manager.scan());
         }
         pids.len()
     }
@@ -235,7 +273,11 @@ impl HeadlessManager {
     fn check(&self) {
         // The windows of a client can change at any time, but listing them is only worth
         // it when some are hidden.
-        for client in self.clients().iter().filter(|client| client.hidden && !client.paused) {
+        for client in self
+            .clients()
+            .iter()
+            .filter(|client| client.hidden && !client.paused)
+        {
             for window in client.windows().iter().filter(|window| window.visible) {
                 screen::hide_window(window.handle);
             }
@@ -258,7 +300,9 @@ impl HeadlessManager {
         let accounts = self.store.accounts();
         let mut found = Vec::new();
         for client in &running {
-            let Some(user_id) = owners.get(&client.identity.pid) else { continue };
+            let Some(user_id) = owners.get(&client.identity.pid) else {
+                continue;
+            };
             let saved = accounts.iter().find(|account| account.user_id == *user_id);
             let (username, note) = match saved {
                 Some(account) => (account.username.clone(), account.note.trim().to_owned()),
@@ -268,20 +312,36 @@ impl HeadlessManager {
                 },
             };
             let (identity, user_id) = (client.identity, user_id.clone());
-            found.push(Client { identity, user_id, username, note, hidden: false, kept: false, paused: false });
+            found.push(Client {
+                identity,
+                user_id,
+                username,
+                note,
+                hidden: false,
+                kept: false,
+                paused: false,
+            });
         }
 
         let mut state = lock(&self.state);
         let Some(state) = state.as_mut() else { return };
         let before = std::mem::take(&mut state.clients);
         for mut client in found {
-            if let Some(known) = before.iter().find(|known| known.identity == client.identity) {
-                (client.hidden, client.kept, client.paused) = (known.hidden, known.kept, known.paused);
+            if let Some(known) = before
+                .iter()
+                .find(|known| known.identity == client.identity)
+            {
+                (client.hidden, client.kept, client.paused) =
+                    (known.hidden, known.kept, known.paused);
             }
             let automatic = state.auto_hide.contains(&client.username.to_lowercase());
             if automatic && !client.hidden && !client.kept {
                 client.hidden = true;
-                say!("[INFO] Headless Manager auto-hid {} (PID {}).", client.username, client.identity.pid);
+                say!(
+                    "[INFO] Headless Manager auto-hid {} (PID {}).",
+                    client.username,
+                    client.identity.pid
+                );
                 client.hide();
             }
             state.clients.push(client);
@@ -315,7 +375,11 @@ mod tests {
         assert!(manager.clients().is_empty(), "the manager is off");
 
         let auto_hide = lower(&auto_hide(&settings));
-        *lock(&manager.state) = Some(State { clients: Vec::new(), auto_hide, stop: StopGuard::default() });
+        *lock(&manager.state) = Some(State {
+            clients: Vec::new(),
+            auto_hide,
+            stop: StopGuard::default(),
+        });
         manager.scan();
         assert!(!world.is_visible(own));
         assert!(world.is_visible(other));
@@ -351,10 +415,23 @@ mod tests {
         assert_eq!(scan_pause(&settings), 10.0);
         settings.save(SCAN_PAUSE, 500).unwrap();
         assert_eq!(scan_pause(&settings), 60.0);
-        settings.save(AUTO_HIDE, json!(["b", "", 5, "b", "C"])).unwrap();
+        settings
+            .save(AUTO_HIDE, json!(["b", "", 5, "b", "C"]))
+            .unwrap();
         assert_eq!(auto_hide(&settings), ["b", "C"]);
-        let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
-        assert_eq!(change_auto_hide(&settings, &names(&["a", "C"]), true).1, json!(["a", "b", "C"]));
-        assert_eq!(change_auto_hide(&settings, &names(&["b", "x"]), false).1, json!(["C"]));
+        let names = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            change_auto_hide(&settings, &names(&["a", "C"]), true).1,
+            json!(["a", "b", "C"])
+        );
+        assert_eq!(
+            change_auto_hide(&settings, &names(&["b", "x"]), false).1,
+            json!(["C"])
+        );
     }
 }

@@ -10,8 +10,8 @@ use serde_json::Value;
 use crate::accounts::store::AccountStore;
 use crate::core::{Failure, Outcome, Settings};
 use crate::net::{NetError, Request};
-use crate::roblox::launch::{self, Destination, Launcher, Started};
 use crate::roblox::api;
+use crate::roblox::launch::{self, Destination, Launcher, Started};
 use crate::say;
 
 /// Codes of failures that every other account would run into as well.
@@ -42,13 +42,23 @@ pub fn launch_delay(settings: &Settings) -> Duration {
 
 impl LaunchService {
     pub fn new(store: Arc<AccountStore>, settings: Settings) -> Self {
-        Self { store, settings, turn: Mutex::new(()), gate: Box::new(|| Ok(())), prepare: Box::new(|| Ok(())) }
+        Self {
+            store,
+            settings,
+            turn: Mutex::new(()),
+            gate: Box::new(|| Ok(())),
+            prepare: Box::new(|| Ok(())),
+        }
     }
 
     fn launcher(&self) -> Launcher {
         let kind = self.settings.text("roblox_launcher");
         Launcher {
-            kind: if kind.is_empty() { "default".into() } else { kind },
+            kind: if kind.is_empty() {
+                "default".into()
+            } else {
+                kind
+            },
             custom_path: self.settings.text("custom_roblox_launcher_path"),
         }
     }
@@ -64,7 +74,10 @@ impl LaunchService {
     }
 
     pub fn launch(&self, username: &str, target: &Destination) -> Outcome<Launched> {
-        let _turn = self.turn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _turn = self
+            .turn
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         (self.gate)()?;
         let Some(account) = self.store.get(username) else {
             say!("[ERROR] Account '{username}' not found");
@@ -75,16 +88,28 @@ impl LaunchService {
             ));
         };
         (self.prepare)().inspect_err(|failure| {
-            say!("[ERROR] Pre-launch settings apply failed: {} {}", failure.code, failure.message);
+            say!(
+                "[ERROR] Pre-launch settings apply failed: {} {}",
+                failure.code,
+                failure.message
+            );
         })?;
         let started = launch::launch(username, &account.cookie, target, &self.launcher())?;
         // Roblox accepted the cookie for this launch, so it works.
-        let user_id = self.store.record_launch(username, &account.cookie, &started.tracker, started.time);
+        let user_id =
+            self.store
+                .record_launch(username, &account.cookie, &started.tracker, started.time);
         Ok(Launched { started, user_id })
     }
 
     /// Starts one account after the other. `action` begins the summary, for example "Joined".
-    pub fn launch_all(&self, task: &str, action: &str, usernames: &[String], target: &Destination) -> Outcome {
+    pub fn launch_all(
+        &self,
+        task: &str,
+        action: &str,
+        usernames: &[String],
+        target: &Destination,
+    ) -> Outcome {
         let mut failures: Vec<(&String, Failure)> = Vec::new();
         let mut worked = 0;
         let delay = launch_delay(&self.settings);
@@ -109,19 +134,30 @@ impl LaunchService {
             if let Some(next) = usernames.get(index + 1)
                 && !delay.is_zero()
             {
-                say!("[INFO] Waiting {}s before launching {next}...", delay.as_secs_f64());
+                say!(
+                    "[INFO] Waiting {}s before launching {next}...",
+                    delay.as_secs_f64()
+                );
                 thread::sleep(delay);
             }
         }
         let summary = format!("{action} {worked}/{} accounts.", usernames.len());
         say!("[INFO] {task} done: {summary}");
-        let Some((_, first)) = failures.first() else { return Ok(()) };
+        let Some((_, first)) = failures.first() else {
+            return Ok(());
+        };
         let lines: Vec<String> = failures
             .iter()
-            .map(|(username, failure)| format!("{username}: {} - {}", failure.code, failure.message))
+            .map(|(username, failure)| {
+                format!("{username}: {} - {}", failure.code, failure.message)
+            })
             .collect();
         let result = if worked > 0 {
-            Failure::new("PARTIAL_LAUNCH_FAILURE", "Some Accounts Failed to Launch", summary)
+            Failure::new(
+                "PARTIAL_LAUNCH_FAILURE",
+                "Some Accounts Failed to Launch",
+                summary,
+            )
         } else {
             first.clone()
         };
@@ -130,7 +166,10 @@ impl LaunchService {
 
     /// Joins the game another player is in.
     pub fn join_user(&self, usernames: &[String], target: &str) -> Outcome {
-        say!("[INFO] join_user: {} accounts -> join {target}", usernames.len());
+        say!(
+            "[INFO] join_user: {} accounts -> join {target}",
+            usernames.len()
+        );
         let fail = |code: &str, title: &str, message: String| {
             say!("[WARNING] join_user: {message}");
             Failure::new(code, title, message)
@@ -143,7 +182,11 @@ impl LaunchService {
             )
         })?;
         let first = usernames.first().map(String::as_str).unwrap_or_default();
-        let cookie = self.store.get(first).map(|account| account.cookie).filter(|cookie| !cookie.is_empty());
+        let cookie = self
+            .store
+            .get(first)
+            .map(|account| account.cookie)
+            .filter(|cookie| !cookie.is_empty());
         let cookie = cookie.ok_or_else(|| {
             fail(
                 "COOKIE_MISSING",
@@ -160,7 +203,11 @@ impl LaunchService {
             .retryable()
         })?;
         if !presence.in_game {
-            return Err(fail("TARGET_NOT_IN_GAME", "User Is Not In Game", format!("{target} is not in a game.")));
+            return Err(fail(
+                "TARGET_NOT_IN_GAME",
+                "User Is Not In Game",
+                format!("{target} is not in a game."),
+            ));
         }
         let place_id = presence.place_id.ok_or_else(|| {
             fail(
@@ -179,9 +226,16 @@ impl LaunchService {
 
     /// Joins the public server with the fewest players.
     pub fn join_small_server(&self, usernames: &[String], place_id: &str) -> Outcome {
-        say!("[INFO] join_small_server: {} accounts -> place {place_id}", usernames.len());
+        say!(
+            "[INFO] join_small_server: {} accounts -> place {place_id}",
+            usernames.len()
+        );
         let job_id = smallest_server(place_id)?;
-        let target = Destination { place_id: place_id.into(), job_id, ..Destination::default() };
+        let target = Destination {
+            place_id: place_id.into(),
+            job_id,
+            ..Destination::default()
+        };
         self.launch_all("join_small_server", "Joined", usernames, &target)
     }
 }
@@ -203,28 +257,38 @@ fn smallest_server(place_id: &str) -> Outcome<String> {
         .detail(detail)
         .retryable()
     };
-    let url = format!("https://games.roblox.com/v1/games/{place_id}/servers/Public?sortOrder=Asc&limit=100");
-    let reply = Request::get(&url).timeout(10).send().map_err(|error| match error {
-        NetError::Timeout(detail) => Failure::new(
-            "SERVER_LIST_TIMEOUT",
-            "Server List Timed Out",
-            "Roblox did not return the server list in time.",
-        )
-        .detail(detail)
-        .retryable(),
-        error => failed(error.to_string()),
-    })?;
+    let url = format!(
+        "https://games.roblox.com/v1/games/{place_id}/servers/Public?sortOrder=Asc&limit=100"
+    );
+    let reply = Request::get(&url)
+        .timeout(10)
+        .send()
+        .map_err(|error| match error {
+            NetError::Timeout(detail) => Failure::new(
+                "SERVER_LIST_TIMEOUT",
+                "Server List Timed Out",
+                "Roblox did not return the server list in time.",
+            )
+            .detail(detail)
+            .retryable(),
+            error => failed(error.to_string()),
+        })?;
     if !reply.ok() {
         return Err(failed(format!("HTTP {}", reply.status)));
     }
     let answer = reply.json().map_err(|error| failed(error.to_string()))?;
     let number = |server: &Value, key: &str| server.get(key).and_then(Value::as_i64);
-    let servers = answer.get("data").and_then(Value::as_array).into_iter().flatten();
+    let servers = answer
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
     let free = servers.filter(|server| {
         number(server, "playing").unwrap_or(0) < number(server, "maxPlayers").unwrap_or(1)
     });
     let smallest = free.min_by_key(|server| number(server, "playing").unwrap_or(999));
-    let Some((server, job_id)) = smallest.and_then(|server| Some((server, server.get("id")?.as_str()?)))
+    let Some((server, job_id)) =
+        smallest.and_then(|server| Some((server, server.get("id")?.as_str()?)))
     else {
         say!("[WARNING] join_small_server: No joinable servers found for place {place_id}");
         return Err(Failure::new(
@@ -267,11 +331,21 @@ mod tests {
         let service = service(folder.path());
         set(|_| reply(500, ""));
         let failure = service
-            .launch_all("join", "Joined", &names(&["A", "gone"]), &Destination::default())
+            .launch_all(
+                "join",
+                "Joined",
+                &names(&["A", "gone"]),
+                &Destination::default(),
+            )
             .unwrap_err();
         assert_eq!(failure.detail.lines().count(), 2);
-        assert!(failure.detail.ends_with("gone: ACCOUNT_NOT_FOUND - The account 'gone' is no longer available."));
-        let single = service.launch_all("join", "Joined", &names(&["gone"]), &Destination::default());
+        assert!(
+            failure
+                .detail
+                .ends_with("gone: ACCOUNT_NOT_FOUND - The account 'gone' is no longer available.")
+        );
+        let single =
+            service.launch_all("join", "Joined", &names(&["gone"]), &Destination::default());
         assert_eq!(single.unwrap_err().code, "ACCOUNT_NOT_FOUND");
     }
 
@@ -280,9 +354,18 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut service = service(folder.path());
         service.gate = Box::new(|| Err(Failure::new("MULTI_ROBLOX_STOPPED", "T", "M")));
-        let failure =
-            service.launch_all("join", "Joined", &names(&["A", "B", "C"]), &Destination::default()).unwrap_err();
-        assert_eq!((failure.code.as_str(), failure.detail.lines().count()), ("MULTI_ROBLOX_STOPPED", 1));
+        let failure = service
+            .launch_all(
+                "join",
+                "Joined",
+                &names(&["A", "B", "C"]),
+                &Destination::default(),
+            )
+            .unwrap_err();
+        assert_eq!(
+            (failure.code.as_str(), failure.detail.lines().count()),
+            ("MULTI_ROBLOX_STOPPED", 1)
+        );
     }
 
     #[test]

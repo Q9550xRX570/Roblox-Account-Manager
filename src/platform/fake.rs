@@ -72,7 +72,9 @@ static STATE: Mutex<State> = Mutex::new(State {
 static TURN: Mutex<()> = Mutex::new(());
 
 fn state() -> MutexGuard<'static, State> {
-    STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub struct World {
@@ -85,7 +87,10 @@ impl World {
         let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let logs = folder.join("logs");
         fs::create_dir_all(&logs).unwrap();
-        *state() = State { logs: Some(logs.clone()), ..State::default() };
+        *state() = State {
+            logs: Some(logs.clone()),
+            ..State::default()
+        };
         Self { logs, _turn: turn }
     }
 
@@ -96,7 +101,9 @@ impl World {
 
     pub fn end(&self, pid: u32) {
         let mut state = state();
-        state.programs.retain(|program| program.running.identity.pid != pid);
+        state
+            .programs
+            .retain(|program| program.running.identity.pid != pid);
         state.windows.retain(|open| open.window.pid != pid);
     }
 
@@ -104,10 +111,23 @@ impl World {
     pub fn window(&self, pid: u32, title: &str) -> Handle {
         let mut state = state();
         let handle = Handle(state.windows.len() as isize + 0x100);
-        let window =
-            Window { handle, pid, title: title.into(), visible: true, owned: false, width: 800, height: 600 };
+        let window = Window {
+            handle,
+            pid,
+            title: title.into(),
+            visible: true,
+            owned: false,
+            width: 800,
+            height: 600,
+        };
         let position = [10, 20];
-        state.windows.push(OpenWindow { window, position, maximized: false, smallest: [0, 0], shy: false });
+        state.windows.push(OpenWindow {
+            window,
+            position,
+            maximized: false,
+            smallest: [0, 0],
+            shy: false,
+        });
         state.front = Some(handle);
         handle
     }
@@ -131,7 +151,12 @@ impl World {
     /// Left, top, width and height.
     pub fn area(&self, window: Handle) -> [i32; 4] {
         let area = |open: &mut OpenWindow| {
-            [open.position[0], open.position[1], open.window.width, open.window.height]
+            [
+                open.position[0],
+                open.position[1],
+                open.window.width,
+                open.window.height,
+            ]
         };
         with(window, area).unwrap()
     }
@@ -144,18 +169,32 @@ impl World {
     /// Lets a program keep its log open.
     pub fn keep_open(&self, pid: u32, log: &str) {
         let mut state = state();
-        let files = fs::read_dir(&self.logs).unwrap().flatten().map(|entry| entry.path());
-        let path = files.into_iter().find(|path| path.to_string_lossy().contains(&format!("_{log}_last"))).unwrap();
+        let files = fs::read_dir(&self.logs)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path());
+        let path = files
+            .into_iter()
+            .find(|path| path.to_string_lossy().contains(&format!("_{log}_last")))
+            .unwrap();
         state.file_users.push((path, pid));
     }
 
     fn change(&self, pid: u32, change: impl FnOnce(&mut Program)) {
         let mut state = state();
-        change(state.programs.iter_mut().find(|program| program.running.identity.pid == pid).unwrap());
+        change(
+            state
+                .programs
+                .iter_mut()
+                .find(|program| program.running.identity.pid == pid)
+                .unwrap(),
+        );
     }
 
     pub fn describe(&self, pid: u32, description: &str) {
-        self.change(pid, |program| program.description = Some(description.to_owned()));
+        self.change(pid, |program| {
+            program.description = Some(description.to_owned())
+        });
     }
 
     pub fn stick(&self, pid: u32) {
@@ -171,8 +210,15 @@ impl World {
     }
 
     pub fn log(&self, time: i64, name: &str, text: &str) {
-        let stamp = DateTime::from_timestamp(time, 0).unwrap().format("%Y%m%dT%H%M%SZ");
-        fs::write(self.logs.join(format!("0.1_{stamp}_Player_{name}_last.log")), text).unwrap();
+        let stamp = DateTime::from_timestamp(time, 0)
+            .unwrap()
+            .format("%Y%m%dT%H%M%SZ");
+        fs::write(
+            self.logs
+                .join(format!("0.1_{stamp}_Player_{name}_last.log")),
+            text,
+        )
+        .unwrap();
     }
 
     /// From now on Roblox works: opening a link starts a client. The first one gets `pid`.
@@ -201,13 +247,20 @@ impl World {
 
     /// Gives a program an object. The description is what Handle64 shows.
     pub fn hold(&self, pid: u32, value: &str, description: &str) {
-        state().handles.push((pid, value.to_owned(), description.to_owned()));
+        state()
+            .handles
+            .push((pid, value.to_owned(), description.to_owned()));
     }
 
     /// The values of the objects a program has.
     pub fn held(&self, pid: u32) -> Vec<String> {
         let state = state();
-        state.handles.iter().filter(|(owner, ..)| *owner == pid).map(|(_, value, _)| value.clone()).collect()
+        state
+            .handles
+            .iter()
+            .filter(|(owner, ..)| *owner == pid)
+            .map(|(_, value, _)| value.clone())
+            .collect()
     }
 
     /// The programs that were ended, in order.
@@ -225,8 +278,17 @@ impl Drop for World {
 /// Also works from the threads a test starts.
 pub fn start(pid: u32, time: f64, line: &str) -> Identity {
     let created = ((time + 11_644_473_600.0) * 1e7) as u64;
-    let running = Running { identity: Identity { pid, created }, memory: 0, time: 0 };
-    let program = Program { running, line: line.to_owned(), description: None, stuck: false };
+    let running = Running {
+        identity: Identity { pid, created },
+        memory: 0,
+        time: 0,
+    };
+    let program = Program {
+        running,
+        line: line.to_owned(),
+        description: None,
+        stuck: false,
+    };
     state().programs.push(program);
     running.identity
 }
@@ -236,22 +298,38 @@ pub fn logs() -> Option<PathBuf> {
 }
 
 pub fn processes(_names: &[&str]) -> Vec<Running> {
-    state().programs.iter().map(|program| program.running).collect()
+    state()
+        .programs
+        .iter()
+        .map(|program| program.running)
+        .collect()
 }
 
 pub fn command_line(pid: u32) -> Option<String> {
     let state = state();
-    state.programs.iter().find(|program| program.running.identity.pid == pid).map(|program| program.line.clone())
+    state
+        .programs
+        .iter()
+        .find(|program| program.running.identity.pid == pid)
+        .map(|program| program.line.clone())
 }
 
 pub fn description(pid: u32) -> Option<String> {
     let state = state();
-    state.programs.iter().find(|program| program.running.identity.pid == pid)?.description.clone()
+    state
+        .programs
+        .iter()
+        .find(|program| program.running.identity.pid == pid)?
+        .description
+        .clone()
 }
 
 pub fn kill_process(pid: u32) -> Result<(), String> {
     let mut state = state();
-    let index = state.programs.iter().position(|program| program.running.identity.pid == pid);
+    let index = state
+        .programs
+        .iter()
+        .position(|program| program.running.identity.pid == pid);
     let index = index.ok_or("There is no such program.")?;
     if state.programs[index].stuck {
         return Err("Access is denied.".into());
@@ -268,7 +346,9 @@ pub fn open_link(link: &str) -> io::Result<()> {
     state.next = pid.map(|pid| pid + 1);
     drop(state);
     if let Some(pid) = pid {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
         start(pid, now.as_secs_f64(), link);
     }
     Ok(())
@@ -280,22 +360,39 @@ pub fn start_program(_program: &Path, arguments: &[&str]) -> io::Result<()> {
 
 pub fn trim_memory(pid: u32) -> bool {
     let mut state = state();
-    let program = state.programs.iter_mut().find(|program| program.running.identity.pid == pid);
+    let program = state
+        .programs
+        .iter_mut()
+        .find(|program| program.running.identity.pid == pid);
     program.map(|program| program.running.memory /= 2).is_some()
 }
 
 pub fn file_users(path: &Path) -> Vec<u32> {
-    state().file_users.iter().filter(|(used, _)| used == path).map(|(_, pid)| *pid).collect()
+    state()
+        .file_users
+        .iter()
+        .filter(|(used, _)| used == path)
+        .map(|(_, pid)| *pid)
+        .collect()
 }
 
 fn with<T>(window: Handle, change: impl FnOnce(&mut OpenWindow) -> T) -> Option<T> {
     let mut state = state();
-    state.windows.iter_mut().find(|open| open.window.handle == window).map(change)
+    state
+        .windows
+        .iter_mut()
+        .find(|open| open.window.handle == window)
+        .map(change)
 }
 
 pub fn windows_of(pids: &[u32]) -> Vec<Window> {
     let state = state();
-    state.windows.iter().filter(|open| pids.contains(&open.window.pid)).map(|open| open.window.clone()).collect()
+    state
+        .windows
+        .iter()
+        .filter(|open| pids.contains(&open.window.pid))
+        .map(|open| open.window.clone())
+        .collect()
 }
 
 pub fn title_of(window: Handle) -> String {
@@ -319,7 +416,9 @@ pub fn conceal_window(window: Handle) {
 }
 
 pub fn maximize_window(window: Handle) {
-    with(window, |open| (open.window.visible, open.maximized) = (true, true));
+    with(window, |open| {
+        (open.window.visible, open.maximized) = (true, true)
+    });
 }
 
 pub fn restore_size(window: Handle) {
@@ -329,11 +428,16 @@ pub fn restore_size(window: Handle) {
 pub fn round_corners(_window: Handle) {}
 
 pub fn placement_of(window: Handle) -> Option<WindowPlacement> {
-    with(window, |open| WindowPlacement { show: u32::from(open.maximized), ..Default::default() })
+    with(window, |open| WindowPlacement {
+        show: u32::from(open.maximized),
+        ..Default::default()
+    })
 }
 
 pub fn place_window(window: Handle, placement: &WindowPlacement) {
-    with(window, |open| (open.window.visible, open.maximized) = (true, placement.show == 1));
+    with(window, |open| {
+        (open.window.visible, open.maximized) = (true, placement.show == 1)
+    });
 }
 
 pub fn foreground_window() -> Option<Handle> {
@@ -364,7 +468,12 @@ pub fn cursor() -> [i32; 2] {
 }
 
 pub fn work_area() -> Option<ScreenArea> {
-    Some(ScreenArea { left: 0, top: 0, right: 1920, bottom: 1040 })
+    Some(ScreenArea {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1040,
+    })
 }
 
 pub fn frame_of(_window: Handle) -> Option<[i32; 2]> {
@@ -389,7 +498,9 @@ pub fn key_of(letter: char) -> Option<u16> {
         'ı' => Some(0x49),
         'i' => Some(0xDE),
         'ş' => Some(0xBA),
-        letter => letter.is_ascii_alphanumeric().then(|| letter.to_ascii_uppercase() as u16),
+        letter => letter
+            .is_ascii_alphanumeric()
+            .then(|| letter.to_ascii_uppercase() as u16),
     }
 }
 
@@ -430,7 +541,10 @@ pub struct NamedMutex {
 impl NamedMutex {
     pub fn create(name: &str) -> io::Result<Self> {
         state().mutexes.push(name.to_owned());
-        Ok(Self { name: name.to_owned(), owned: true })
+        Ok(Self {
+            name: name.to_owned(),
+            owned: true,
+        })
     }
 }
 
@@ -470,18 +584,25 @@ pub struct TrustedProgram;
 impl TrustedProgram {
     pub fn copy(source: &Path, organization: &str) -> io::Result<Self> {
         let signed = signer_of(source).as_deref() == Some(organization);
-        if signed { Ok(Self) } else { Err(io::Error::other("wrong signature")) }
+        if signed {
+            Ok(Self)
+        } else {
+            Err(io::Error::other("wrong signature"))
+        }
     }
 
     pub fn run(&self, arguments: &[&str], _limit: Duration) -> io::Result<(i32, String)> {
         let pid: u32 = arguments[2].parse().unwrap();
         let mut state = state();
         if arguments[3] == "-c" {
-            state.handles.retain(|(owner, value, _)| (*owner, value.as_str()) != (pid, arguments[4]));
+            state
+                .handles
+                .retain(|(owner, value, _)| (*owner, value.as_str()) != (pid, arguments[4]));
         }
         let handles = state.handles.iter().filter(|(owner, ..)| *owner == pid);
-        let lines: Vec<String> =
-            handles.map(|(_, value, description)| format!("{value:>5}: {description}")).collect();
+        let lines: Vec<String> = handles
+            .map(|(_, value, description)| format!("{value:>5}: {description}"))
+            .collect();
         Ok((0, lines.join("\n")))
     }
 }

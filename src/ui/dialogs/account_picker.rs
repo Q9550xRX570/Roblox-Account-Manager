@@ -55,7 +55,10 @@ impl AccountPicker {
 
     /// Names of the chosen accounts.
     pub fn chosen(&self) -> Vec<String> {
-        self.selection.rows().map(|row| self.accounts[row].username.clone()).collect()
+        self.selection
+            .rows()
+            .map(|row| self.accounts[row].username.clone())
+            .collect()
     }
 
     pub fn count(&self) -> usize {
@@ -66,15 +69,24 @@ impl AccountPicker {
     pub fn show_tabs(&mut self, core: &Core, ui: &mut Ui, rect: Rect) {
         let font = Font::regular(10.0);
         let names = std::iter::once(None).chain(self.groups.iter().map(|name| Some(name.as_str())));
-        let tabs: Vec<(Option<&str>, f32)> =
-            names.map(|name| (name, button(name.unwrap_or("All")).font(font).width(ui.painter()))).collect();
+        let tabs: Vec<(Option<&str>, f32)> = names
+            .map(|name| {
+                (
+                    name,
+                    button(name.unwrap_or("All")).font(font).width(ui.painter()),
+                )
+            })
+            .collect();
         let length = tabs.iter().map(|(_, width)| width + 4.0).sum::<f32>() - 4.0;
         let mut picked = None;
         strip(ui, "groups", rect, vec2(length, 24.0), |ui, corner| {
             let mut x = corner.x;
             for (name, width) in &tabs {
                 let look = Look::TextTab(self.group.as_deref() == *name);
-                let tab = button(name.unwrap_or("All")).id(("group", name)).look(look).font(font);
+                let tab = button(name.unwrap_or("All"))
+                    .id(("group", name))
+                    .look(look)
+                    .font(font);
                 if tab.show(ui, area(x, corner.y, *width, 24.0)).clicked() {
                     picked = Some(name.map(str::to_owned));
                 }
@@ -92,19 +104,36 @@ impl AccountPicker {
         if self.accounts.is_empty() {
             let line = area(inner.min.x + 9.0, inner.min.y, inner.width() - 9.0, 22.0);
             let color = style().muted;
-            text::label(ui.painter(), line, egui::Align2::LEFT_CENTER, self.empty, SMALL, color);
+            text::label(
+                ui.painter(),
+                line,
+                egui::Align2::LEFT_CENTER,
+                self.empty,
+                SMALL,
+                color,
+            );
             return false;
         }
-        let list = ListBox { height: ROW, count: self.accounts.len(), selection: &mut self.selection };
+        let list = ListBox {
+            height: ROW,
+            count: self.accounts.len(),
+            selection: &mut self.selection,
+        };
         let clicks = list.show(ui, "accounts", inner, |ui, index, rect, selected| {
             let account = &self.accounts[index];
             let current = core.store.get(&account.username);
-            let flagged = self.warns && current.is_some_and(|account| account.cookie_valid == Some(false));
+            let flagged =
+                self.warns && current.is_some_and(|account| account.cookie_valid == Some(false));
             let row = AccountRow::new(core, ui, rect, &account.user_id, selected, flagged);
             let name = row.name(&account.username);
             row.note(&account.note);
             if flagged {
-                row.explain(ui, name, &account.username, &core.cookie_status(&account.username, true));
+                row.explain(
+                    ui,
+                    name,
+                    &account.username,
+                    &core.cookie_status(&account.username, true),
+                );
             }
         });
         clicks.double.is_some()
@@ -113,6 +142,10 @@ impl AccountPicker {
     /// Tabs with the list below them.
     pub fn show(&mut self, core: &Core, ui: &mut Ui, rect: Rect) -> bool {
         self.show_tabs(core, ui, area(rect.min.x, rect.min.y, rect.width(), 28.0));
-        self.show_list(core, ui, Rect::from_min_max(pos2(rect.min.x, rect.min.y + 36.0), rect.max))
+        self.show_list(
+            core,
+            ui,
+            Rect::from_min_max(pos2(rect.min.x, rect.min.y + 36.0), rect.max),
+        )
     }
 }

@@ -2,24 +2,28 @@
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    DwmSetWindowAttribute,
 };
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-    KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-    MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL,
-    MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, MapVirtualKeyW, SendInput, SetActiveWindow, SetFocus,
-    VIRTUAL_KEY,
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, MAPVK_VK_TO_VSC,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
+    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN,
+    MOUSEEVENTF_XUP, MOUSEINPUT, MapVirtualKeyW, SendInput, SetActiveWindow, SetFocus, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GW_OWNER, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindow,
-    GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HWND_TOP, IsIconic, IsWindow,
-    IsWindowVisible, IsZoomed, PostMessageW, SC_MINIMIZE, SC_RESTORE, SMTO_ABORTIFHUNG, SMTO_BLOCK,
-    SMTO_ERRORONEXIT, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow, SetWindowPlacement, SetWindowPos, ShowWindow,
-    ShowWindowAsync, WINDOWPLACEMENT, WINDOWPLACEMENT_FLAGS, WM_SETTEXT, WM_SYSCOMMAND,
+    BringWindowToTop, EnumWindows, GW_OWNER, GetClientRect, GetCursorPos, GetForegroundWindow,
+    GetWindow, GetWindowPlacement, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    HWND_TOP, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW, SC_MINIMIZE, SC_RESTORE,
+    SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow,
+    SetWindowPlacement, SetWindowPos, ShowWindow, ShowWindowAsync, WINDOWPLACEMENT,
+    WINDOWPLACEMENT_FLAGS, WM_SETTEXT, WM_SYSCOMMAND,
 };
 use windows::core::{BOOL, HSTRING};
 
@@ -55,13 +59,17 @@ pub fn windows_of(pids: &[u32]) -> Vec<Window> {
     if pids.is_empty() {
         return Vec::new();
     }
-    let mut search = Search { pids, found: Vec::new() };
+    let mut search = Search {
+        pids,
+        found: Vec::new(),
+    };
     // SAFETY: `search` outlives the call, and only `visit` uses it meanwhile.
     let _ = unsafe { EnumWindows(Some(visit), LPARAM(&raw mut search as isize)) };
     let describe = |(hwnd, pid): (HWND, u32)| {
         let area = area_of(hwnd)?;
         // SAFETY: a window that is gone is an error.
-        let (visible, owner) = unsafe { (IsWindowVisible(hwnd).as_bool(), GetWindow(hwnd, GW_OWNER)) };
+        let (visible, owner) =
+            unsafe { (IsWindowVisible(hwnd).as_bool(), GetWindow(hwnd, GW_OWNER)) };
         Some(Window {
             handle: handle(hwnd),
             pid,
@@ -78,7 +86,9 @@ pub fn windows_of(pids: &[u32]) -> Vec<Window> {
 fn area_of(hwnd: HWND) -> Option<RECT> {
     let mut area = RECT::default();
     // SAFETY: the area lives until the call returns.
-    unsafe { GetWindowRect(hwnd, &mut area) }.ok().map(|()| area)
+    unsafe { GetWindowRect(hwnd, &mut area) }
+        .ok()
+        .map(|()| area)
 }
 
 pub fn title_of(handle: Handle) -> String {
@@ -96,7 +106,14 @@ pub fn window_exists(handle: Handle) -> bool {
 
 fn command(handle: Handle, command: u32) {
     // SAFETY: the message has no pointers.
-    let _ = unsafe { PostMessageW(Some(hwnd(handle)), WM_SYSCOMMAND, WPARAM(command as usize), LPARAM(0)) };
+    let _ = unsafe {
+        PostMessageW(
+            Some(hwnd(handle)),
+            WM_SYSCOMMAND,
+            WPARAM(command as usize),
+            LPARAM(0),
+        )
+    };
 }
 
 /// Hides a window and lets its program rest as if it was minimized. Does not wait.
@@ -127,7 +144,10 @@ pub fn maximize_window(handle: Handle) {
 }
 
 pub fn placement_of(handle: Handle) -> Option<WindowPlacement> {
-    let mut found = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    let mut found = WINDOWPLACEMENT {
+        length: size_of::<WINDOWPLACEMENT>() as u32,
+        ..Default::default()
+    };
     // SAFETY: `found` is valid and tells its size.
     unsafe { GetWindowPlacement(hwnd(handle), &mut found) }.ok()?;
     let area = found.rcNormalPosition;
@@ -149,7 +169,12 @@ pub fn place_window(handle: Handle, placement: &WindowPlacement) {
         showCmd: placement.show,
         ptMinPosition: point(placement.minimized),
         ptMaxPosition: point(placement.maximized),
-        rcNormalPosition: RECT { left, top, right, bottom },
+        rcNormalPosition: RECT {
+            left,
+            top,
+            right,
+            bottom,
+        },
     };
     // SAFETY: the placement is valid and tells its size.
     let _ = unsafe { SetWindowPlacement(hwnd(handle), &placement) };
@@ -174,8 +199,15 @@ pub fn focus_window(target: Handle) -> bool {
     unsafe {
         let own = GetCurrentThreadId();
         let mut joined = Vec::new();
-        for other in [GetWindowThreadProcessId(window, None), GetWindowThreadProcessId(GetForegroundWindow(), None)] {
-            if other != 0 && other != own && !joined.contains(&other) && AttachThreadInput(own, other, true).as_bool() {
+        for other in [
+            GetWindowThreadProcessId(window, None),
+            GetWindowThreadProcessId(GetForegroundWindow(), None),
+        ] {
+            if other != 0
+                && other != own
+                && !joined.contains(&other)
+                && AttachThreadInput(own, other, true).as_bool()
+            {
                 joined.push(other);
             }
         }
@@ -198,7 +230,15 @@ pub fn set_title(handle: Handle, title: &str) -> bool {
     // SAFETY: both values live until the call returns.
     let delivered = unsafe {
         let text = LPARAM(title.as_ptr() as isize);
-        SendMessageTimeoutW(hwnd(handle), WM_SETTEXT, WPARAM(0), text, how, 250, Some(&mut accepted))
+        SendMessageTimeoutW(
+            hwnd(handle),
+            WM_SETTEXT,
+            WPARAM(0),
+            text,
+            how,
+            250,
+            Some(&mut accepted),
+        )
     };
     delivered.0 != 0 && accepted != 0
 }
@@ -211,8 +251,15 @@ fn send(input: INPUT) -> bool {
 /// Presses or releases something. The wheel only turns when it is pressed.
 pub fn send_input(press: Press, down: bool) -> bool {
     let mouse = |flags, data: i32| {
-        let input = MOUSEINPUT { mouseData: data as u32, dwFlags: flags, ..Default::default() };
-        send(INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: input } })
+        let input = MOUSEINPUT {
+            mouseData: data as u32,
+            dwFlags: flags,
+            ..Default::default()
+        };
+        send(INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 { mi: input },
+        })
     };
     match press {
         Press::Mouse(button) => {
@@ -227,9 +274,7 @@ pub fn send_input(press: Press, down: bool) -> bool {
         }
         Press::Wheel { up } => !down || mouse(MOUSEEVENTF_WHEEL, if up { 120 } else { -120 }),
         Press::Key { code, extended } => key(code, extended, down),
-        Press::Letter(letter) => {
-            key_of(letter).is_some_and(|code| key(code, false, down))
-        }
+        Press::Letter(letter) => key_of(letter).is_some_and(|code| key(code, false, down)),
     }
 }
 
@@ -238,15 +283,26 @@ fn key(code: u16, extended: bool, down: bool) -> bool {
     // SAFETY: has no requirements.
     let place = unsafe { MapVirtualKeyW(u32::from(code), MAPVK_VK_TO_VSC) } as u16;
     let mut flags = KEYBD_EVENT_FLAGS(0);
-    for (wanted, flag) in [(!down, KEYEVENTF_KEYUP), (extended, KEYEVENTF_EXTENDEDKEY), (place != 0, KEYEVENTF_SCANCODE)]
-    {
+    for (wanted, flag) in [
+        (!down, KEYEVENTF_KEYUP),
+        (extended, KEYEVENTF_EXTENDEDKEY),
+        (place != 0, KEYEVENTF_SCANCODE),
+    ] {
         if wanted {
             flags |= flag;
         }
     }
     let code = VIRTUAL_KEY(if place == 0 { code } else { 0 });
-    let input = KEYBDINPUT { wVk: code, wScan: place, dwFlags: flags, ..Default::default() };
-    send(INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: input } })
+    let input = KEYBDINPUT {
+        wVk: code,
+        wScan: place,
+        dwFlags: flags,
+        ..Default::default()
+    };
+    send(INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: input },
+    })
 }
 
 /// The position of the mouse in pixels.
@@ -260,11 +316,29 @@ pub fn cursor() -> [i32; 2] {
 /// The screen with the mouse, without the taskbar.
 pub fn work_area() -> Option<ScreenArea> {
     let [x, y] = cursor();
-    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
     // SAFETY: `info` is valid and tells its size.
-    let found = unsafe { GetMonitorInfoW(MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST), &mut info) };
-    let RECT { left, top, right, bottom } = info.rcWork;
-    found.as_bool().then_some(ScreenArea { left, top, right, bottom })
+    let found = unsafe {
+        GetMonitorInfoW(
+            MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST),
+            &mut info,
+        )
+    };
+    let RECT {
+        left,
+        top,
+        right,
+        bottom,
+    } = info.rcWork;
+    found.as_bool().then_some(ScreenArea {
+        left,
+        top,
+        right,
+        bottom,
+    })
 }
 
 /// Undoes maximizing and minimizing.
@@ -285,7 +359,10 @@ pub fn frame_of(handle: Handle) -> Option<[i32; 2]> {
     let mut inner = RECT::default();
     // SAFETY: the area lives until the call returns.
     unsafe { GetClientRect(hwnd(handle), &mut inner) }.ok()?;
-    Some([outer.right - outer.left - inner.right, outer.bottom - outer.top - inner.bottom])
+    Some([
+        outer.right - outer.left - inner.right,
+        outer.bottom - outer.top - inner.bottom,
+    ])
 }
 
 /// Changes the size. Returns the size the window took, programs can have a smallest one.
@@ -301,7 +378,18 @@ pub fn resize_window(handle: Handle, width: i32, height: i32) -> Option<[i32; 2]
 pub fn stack_window(handle: Handle, behind: Option<Handle>, x: i32, y: i32) -> bool {
     let behind = behind.map_or(HWND_TOP, hwnd);
     // SAFETY: a window that is gone is an error.
-    unsafe { SetWindowPos(hwnd(handle), Some(behind), x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE) }.is_ok()
+    unsafe {
+        SetWindowPos(
+            hwnd(handle),
+            Some(behind),
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    }
+    .is_ok()
 }
 
 /// Windows 11 draws small windows without round corners unless it is told to.
@@ -310,6 +398,11 @@ pub fn round_corners(handle: Handle) {
     let size = size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32;
     // SAFETY: the value lives until the call returns and has the size.
     let _ = unsafe {
-        DwmSetWindowAttribute(hwnd(handle), DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), size)
+        DwmSetWindowAttribute(
+            hwnd(handle),
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&raw const round).cast(),
+            size,
+        )
     };
 }

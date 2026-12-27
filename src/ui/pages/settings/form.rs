@@ -8,11 +8,13 @@ use crate::ui::app::Core;
 use crate::ui::fonts::Font;
 use crate::ui::style::style;
 use crate::ui::text;
-use crate::ui::widgets::{Button, FIELD_FONT, Field, Look, NumberField, area, button, check_box, radio, tip};
+use crate::ui::widgets::{
+    Button, FIELD_FONT, Field, Look, NumberField, area, button, check_box, radio, tip,
+};
 
-const GAP: f32 = 6.0;
-const SIDE: f32 = 16.0;
-const TOP: f32 = 14.0;
+pub const GAP: f32 = 6.0;
+pub const SIDE: f32 = 16.0;
+pub const TOP: f32 = 14.0;
 /// How far controls that belong to the one above are moved to the right.
 pub const INDENT: f32 = 20.0;
 /// Width of the names in front of fields.
@@ -63,7 +65,13 @@ impl Default for Number<'_> {
 impl<'a> Form<'a> {
     pub fn new(core: &'a mut Core, ui: &'a mut Ui, origin: Pos2, width: f32) -> Self {
         let origin = pos2(origin.x + SIDE, origin.y);
-        Self { core, ui, origin, width: width - 2.0 * SIDE, next: TOP }
+        Self {
+            core,
+            ui,
+            origin,
+            width: width - 2.0 * SIDE,
+            next: TOP,
+        }
     }
 
     /// Height of everything together.
@@ -87,7 +95,13 @@ impl<'a> Form<'a> {
     pub fn section(&mut self, title: &str) {
         let row = self.row(20.0);
         let row = Rect::from_min_max(pos2(row.min.x + 2.0, row.min.y + 8.0), row.max);
-        text::spaced(self.ui.painter(), row, title, Font::bold(9.0), style().muted);
+        text::spaced(
+            self.ui.painter(),
+            row,
+            title,
+            Font::bold(9.0),
+            style().muted,
+        );
     }
 
     /// A small explanation over the whole width.
@@ -101,17 +115,40 @@ impl<'a> Form<'a> {
         let lines = text::wrap(self.ui.ctx(), words, font, self.width);
         let row = self.row(14.0 + (lines.len().max(1) - 1) as f32 * 13.0);
         for (index, line) in lines.iter().enumerate() {
-            let place = area(row.min.x, row.min.y + (index as f32 * 13.3).floor(), self.width, 14.0);
-            text::label(self.ui.painter(), place, Align2::LEFT_CENTER, line, font, color);
+            let place = area(
+                row.min.x,
+                row.min.y + (index as f32 * 13.3).floor(),
+                self.width,
+                14.0,
+            );
+            text::label(
+                self.ui.painter(),
+                place,
+                Align2::LEFT_CENTER,
+                line,
+                font,
+                color,
+            );
         }
     }
 
     /// The name of a control, on its left side.
     pub fn caption(&mut self, row: Rect, caption: &str, hint: &str) -> Rect {
-        let place = text::label(self.ui.painter(), row, Align2::LEFT_CENTER, caption, FIELD_FONT, style().text);
+        let place = text::label(
+            self.ui.painter(),
+            row,
+            Align2::LEFT_CENTER,
+            caption,
+            FIELD_FONT,
+            style().text,
+        );
         if !hint.is_empty() {
             let place = area(row.min.x, row.min.y, place.width(), row.height());
-            let response = self.ui.interact(place, self.ui.scope_id().with(("caption", caption)), Sense::hover());
+            let response = self.ui.interact(
+                place,
+                self.ui.scope_id().with(("caption", caption)),
+                Sense::hover(),
+            );
             tip(self.ui, &response, hint);
         }
         place
@@ -127,7 +164,10 @@ impl<'a> Form<'a> {
     /// Divides a row into a field and a button behind it.
     pub fn split(row: Rect, button: f32) -> (Rect, Rect) {
         let left = row.max.x - button;
-        (row.with_max_x(left - GAP), area(left, row.min.y + 1.0, button, 32.0))
+        (
+            row.with_max_x(left - GAP),
+            area(left, row.min.y + 1.0, button, 32.0),
+        )
     }
 
     /// A text field with the look of this page.
@@ -142,14 +182,32 @@ impl<'a> Form<'a> {
     }
 
     /// A text field for a setting.
-    pub fn text_setting(&mut self, rect: Rect, key: &str, text: &mut String, placeholder: &str, enabled: bool) {
-        if self.field(rect, key, text, |field| field.placeholder(placeholder).enabled(enabled)).changed() {
+    pub fn text_setting(
+        &mut self,
+        rect: Rect,
+        key: &str,
+        text: &mut String,
+        placeholder: &str,
+        enabled: bool,
+    ) {
+        if self
+            .field(rect, key, text, |field| {
+                field.placeholder(placeholder).enabled(enabled)
+            })
+            .changed()
+        {
             self.core.save_setting(key, text.as_str());
         }
     }
 
     /// Returns the new state when the user changed it.
-    pub fn check_box(&mut self, caption: &str, on: bool, enabled: bool, hint: &str) -> Option<bool> {
+    pub fn check_box(
+        &mut self,
+        caption: &str,
+        on: bool,
+        enabled: bool,
+        hint: &str,
+    ) -> Option<bool> {
         let row = self.row(15.0);
         let mut new = on;
         check_box(self.ui, row, caption, &mut new, enabled, hint).then_some(new)
@@ -174,7 +232,11 @@ impl<'a> Form<'a> {
         let row = self.row(28.0);
         let settings = &self.core.settings;
         let before = settings.number(number.key, number.default, number.range.clone());
-        self.caption(row.with_min_x(row.min.x + number.indent), number.caption, number.hint);
+        self.caption(
+            row.with_min_x(row.min.x + number.indent),
+            number.caption,
+            number.hint,
+        );
         let place = Rect::from_min_max(pos2(row.max.x - number.width, row.min.y), row.max);
         let field = NumberField::new(number.key, number.range)
             .step(number.step)

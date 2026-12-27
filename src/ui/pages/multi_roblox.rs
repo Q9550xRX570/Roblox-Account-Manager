@@ -31,7 +31,11 @@ pub struct MultiRobloxPage {
 
 impl MultiRobloxPage {
     pub fn new(core: &Core) -> Self {
-        Self { has_tool: core.multi_roblox.tool().is_some(), downloading: false, busy: false }
+        Self {
+            has_tool: core.multi_roblox.tool().is_some(),
+            downloading: false,
+            busy: false,
+        }
     }
 
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
@@ -45,37 +49,66 @@ impl MultiRobloxPage {
         let method = Method::load(&core.settings);
         label(line(10.0, 17.0), "Multi Roblox", Font::bold(13.0), s.text);
         let (status, color) = match core.multi_roblox.running() {
-            Some(running) if running == method => (format!("Status: Running ({})", method.name()), s.success),
+            Some(running) if running == method => {
+                (format!("Status: Running ({})", method.name()), s.success)
+            }
             _ => ("Status: Disabled".to_owned(), s.error),
         };
-        text::label(&painter, line(10.0, 17.0), Align2::RIGHT_CENTER, &status, SMALL, color);
+        text::label(
+            &painter,
+            line(10.0, 17.0),
+            Align2::RIGHT_CENTER,
+            &status,
+            SMALL,
+            color,
+        );
         let about = Font::regular(10.0);
         let lines = text::wrap(ui.ctx(), ABOUT, about, width);
         for (index, words) in lines.iter().enumerate() {
-            label(line(35.0 + (index as f32 * 13.3).floor(), 14.0), words, about, s.muted);
+            label(
+                line(35.0 + (index as f32 * 13.3).floor(), 14.0),
+                words,
+                about,
+                s.muted,
+            );
         }
         let more = (lines.len().max(1) - 1) as f32 * 13.0;
         let line = |top: f32, height: f32| line(top + more, height);
 
         let mut enabled = core.settings.flag("multi_roblox_enabled", false);
         let place = line(57.0, 16.0);
-        if CheckBox::new("Enable Multi Roblox").font(Font::bold(12.0)).show(ui, place, &mut enabled) {
+        if CheckBox::new("Enable Multi Roblox")
+            .font(Font::bold(12.0))
+            .show(ui, place, &mut enabled)
+        {
             core.act(move |app| app.set_multi_roblox(enabled));
         }
 
         let row = line(89.0, 17.0);
         label(row, "Method:", SMALL, s.muted);
-        let choices = [("Default", true, DEFAULT_TIP), ("Handle64", self.has_tool, HANDLE64_TIP)];
+        let choices = [
+            ("Default", true, DEFAULT_TIP),
+            ("Handle64", self.has_tool, HANDLE64_TIP),
+        ];
         let row = row.with_min_x(left + 88.0);
-        if let Some(index) = radio_row(ui, row, &choices, usize::from(method == Method::Handle64), 8.0) {
+        if let Some(index) = radio_row(
+            ui,
+            row,
+            &choices,
+            usize::from(method == Method::Handle64),
+            8.0,
+        ) {
             let method = [Method::Default, Method::Handle64][index];
             core.act(move |app| app.set_multi_roblox_method(method));
         }
 
         let row = line(116.0, 32.0);
         label(row, "Handle64:", SMALL, s.muted);
-        let (state, color) =
-            if self.has_tool { ("[handle64 found]", s.success) } else { ("[handle64 not found]", s.error) };
+        let (state, color) = if self.has_tool {
+            ("[handle64 found]", s.success)
+        } else {
+            ("[handle64 not found]", s.error)
+        };
         label(row.with_min_x(left + 88.0), state, about, color);
         let next = left + 88.0 + text::text_width(ui.ctx(), state, about).ceil() + 8.0;
         let caption = match (self.downloading, self.has_tool) {
@@ -83,10 +116,16 @@ impl MultiRobloxPage {
             (_, true) => "Downloaded",
             _ => "Download Handle64",
         };
-        let download =
-            button(caption).id("handle64").radius(3.0).enabled(!self.downloading && !self.has_tool).tip(DOWNLOAD_TIP);
+        let download = button(caption)
+            .id("handle64")
+            .radius(3.0)
+            .enabled(!self.downloading && !self.has_tool)
+            .tip(DOWNLOAD_TIP);
         let size = download.width(&painter);
-        if download.show(ui, area(next, row.min.y + 4.0, size, 32.0)).clicked() {
+        if download
+            .show(ui, area(next, row.min.y + 4.0, size, 32.0))
+            .clicked()
+        {
             core.act(App::download_handle64);
         }
     }

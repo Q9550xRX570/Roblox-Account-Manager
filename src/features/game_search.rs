@@ -28,7 +28,11 @@ fn id(value: Option<&Value>) -> String {
         Some(Value::String(text)) => text.clone(),
         _ => String::new(),
     };
-    if is_place_id(&text) { text } else { String::new() }
+    if is_place_id(&text) {
+        text
+    } else {
+        String::new()
+    }
 }
 
 fn failure(message: &str) -> Failure {
@@ -36,14 +40,27 @@ fn failure(message: &str) -> Failure {
 }
 
 fn get(url: &str) -> Outcome<Value> {
-    let reply = Request::get(url).timeout(10).send().map_err(|error| match error {
-        NetError::Other(_) => failure("Roblox returned an unexpected game list. Try searching again."),
-        _ => failure("Could not connect to Roblox. Check your connection and try again."),
-    })?;
+    let reply = Request::get(url)
+        .timeout(10)
+        .send()
+        .map_err(|error| match error {
+            NetError::Other(_) => {
+                failure("Roblox returned an unexpected game list. Try searching again.")
+            }
+            _ => failure("Could not connect to Roblox. Check your connection and try again."),
+        })?;
     match reply.status {
         200 => {}
-        429 => return Err(failure("Roblox is limiting game searches. Wait a moment and try again.")),
-        _ => return Err(failure("Could not load games from Roblox. Try searching again.")),
+        429 => {
+            return Err(failure(
+                "Roblox is limiting game searches. Wait a moment and try again.",
+            ));
+        }
+        _ => {
+            return Err(failure(
+                "Could not load games from Roblox. Try searching again.",
+            ));
+        }
     }
     let answer = reply.json().ok().filter(Value::is_object);
     answer.ok_or_else(|| failure("Roblox returned an unexpected game list. Try searching again."))
@@ -56,12 +73,24 @@ pub fn search(query: &str, session: &str, next: &str) -> Outcome<Vec<Page>> {
     let (records, next) = if query.is_empty() {
         let url = format!("https://apis.roblox.com/explore-api/v1/get-sorts?sessionId={session}");
         let answer = get(&url)?;
-        let sorts = answer.get("sorts").and_then(Value::as_array).ok_or_else(wrong)?;
-        let is = |sort: &&Value, key: &str, value: &str| sort.get(key).and_then(Value::as_str) == Some(value);
-        let mut sorts = sorts.iter().filter(|sort| is(sort, "contentType", "Games")).peekable();
+        let sorts = answer
+            .get("sorts")
+            .and_then(Value::as_array)
+            .ok_or_else(wrong)?;
+        let is = |sort: &&Value, key: &str, value: &str| {
+            sort.get(key).and_then(Value::as_str) == Some(value)
+        };
+        let mut sorts = sorts
+            .iter()
+            .filter(|sort| is(sort, "contentType", "Games"))
+            .peekable();
         let first = sorts.peek().copied();
-        let popular = sorts.find(|sort| is(sort, "sortId", "top-playing-now")).or(first);
-        let games = popular.and_then(|sort| sort.get("games")?.as_array()).cloned();
+        let popular = sorts
+            .find(|sort| is(sort, "sortId", "top-playing-now"))
+            .or(first);
+        let games = popular
+            .and_then(|sort| sort.get("games")?.as_array())
+            .cloned();
         (games.unwrap_or_default(), String::new())
     } else {
         let mut url = format!(
@@ -72,14 +101,20 @@ pub fn search(query: &str, session: &str, next: &str) -> Outcome<Vec<Page>> {
             url += &format!("&pageToken={}", encode(next));
         }
         let answer = get(&url)?;
-        let groups = answer.get("searchResults").and_then(Value::as_array).ok_or_else(wrong)?;
+        let groups = answer
+            .get("searchResults")
+            .and_then(Value::as_array)
+            .ok_or_else(wrong)?;
         let records = groups
             .iter()
             .filter(|group| group.get("contentGroupType").and_then(Value::as_str) == Some("Game"))
             .filter_map(|group| group.get("contents")?.as_array())
             .flatten()
             .cloned();
-        let next = answer.get("nextPageToken").and_then(Value::as_str).unwrap_or_default();
+        let next = answer
+            .get("nextPageToken")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         (records.collect(), next.to_owned())
     };
     let mut known = HashSet::new();
@@ -88,8 +123,13 @@ pub fn search(query: &str, session: &str, next: &str) -> Outcome<Vec<Page>> {
     if !query.is_empty() {
         games.truncate(PAGE_SIZE);
     }
-    let mut pages: Vec<Page> =
-        games.chunks(PAGE_SIZE).map(|games| Page { games: games.to_vec(), next: String::new() }).collect();
+    let mut pages: Vec<Page> = games
+        .chunks(PAGE_SIZE)
+        .map(|games| Page {
+            games: games.to_vec(),
+            next: String::new(),
+        })
+        .collect();
     if pages.is_empty() {
         pages.push(Page::default());
     }
@@ -106,7 +146,8 @@ fn read_game(record: &Value) -> Option<Game> {
         name: record.get("name")?.as_str()?.trim().to_owned(),
         private_server: String::new(),
     };
-    (!game.universe_id.is_empty() && !game.place_id.is_empty() && !game.name.is_empty()).then_some(game)
+    (!game.universe_id.is_empty() && !game.place_id.is_empty() && !game.name.is_empty())
+        .then_some(game)
 }
 
 /// Addresses of the pictures, by universe ID.
@@ -118,7 +159,12 @@ fn picture_urls(universes: &[String]) -> HashMap<String, String> {
             batch.join(",")
         );
         let Ok(answer) = get(&url) else { continue };
-        for entry in answer.get("data").and_then(Value::as_array).into_iter().flatten() {
+        for entry in answer
+            .get("data")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             let done = entry.get("state").and_then(Value::as_str) == Some("Completed");
             let image = entry.get("imageUrl").and_then(Value::as_str);
             if let (true, Some(image)) = (done, image) {
@@ -131,20 +177,30 @@ fn picture_urls(universes: &[String]) -> HashMap<String, String> {
 
 /// Pictures are only loaded from Roblox's own servers.
 fn is_picture_url(url: &str) -> bool {
-    let host = url.strip_prefix("https://").and_then(|rest| rest.split(['/', '?', '#']).next());
+    let host = url
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split(['/', '?', '#']).next());
     host.is_some_and(|host| host == "rbxcdn.com" || host.ends_with(".rbxcdn.com"))
 }
 
 /// Downloads the pictures of games, a few at a time.
 pub fn load_pictures(games: &[Game], stop: &Stop, found: &(dyn Fn(String, Vec<u8>) + Sync)) {
-    let universes: BTreeSet<&String> =
-        games.iter().map(|game| &game.universe_id).filter(|id| !id.is_empty()).collect();
+    let universes: BTreeSet<&String> = games
+        .iter()
+        .map(|game| &game.universe_id)
+        .filter(|id| !id.is_empty())
+        .collect();
     if universes.is_empty() || stop.is_stopped() {
         return;
     }
     let urls = picture_urls(&universes.into_iter().cloned().collect::<Vec<_>>());
     let queue = Mutex::new(urls.into_iter().filter(|(_, url)| is_picture_url(url)));
-    let next = || queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).next();
+    let next = || {
+        queue
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .next()
+    };
     let work = || {
         while let Some((universe, url)) = next() {
             if stop.is_stopped() {
@@ -169,25 +225,47 @@ pub fn load_pictures(games: &[Game], stop: &Stop, found: &(dyn Fn(String, Vec<u8
 pub fn complete(favorites: &[Game]) -> Vec<Game> {
     let mut universes: HashMap<String, String> = HashMap::new();
     for game in favorites {
-        let known = universes.get(&game.place_id).is_some_and(|universe| !universe.is_empty());
+        let known = universes
+            .get(&game.place_id)
+            .is_some_and(|universe| !universe.is_empty());
         if !known {
             let universe = if game.universe_id.is_empty() {
-                let url = format!("https://apis.roblox.com/universes/v1/places/{}/universe", game.place_id);
-                get(&url).map(|answer| id(answer.get("universeId"))).unwrap_or_default()
+                let url = format!(
+                    "https://apis.roblox.com/universes/v1/places/{}/universe",
+                    game.place_id
+                );
+                get(&url)
+                    .map(|answer| id(answer.get("universeId")))
+                    .unwrap_or_default()
             } else {
                 game.universe_id.clone()
             };
             universes.insert(game.place_id.clone(), universe);
         }
     }
-    let wanted: BTreeSet<&String> = universes.values().filter(|universe| !universe.is_empty()).collect();
+    let wanted: BTreeSet<&String> = universes
+        .values()
+        .filter(|universe| !universe.is_empty())
+        .collect();
     let wanted: Vec<String> = wanted.into_iter().cloned().collect();
     let mut names = HashMap::new();
     for batch in wanted.chunks(50) {
-        let url = format!("https://games.roblox.com/v1/games?universeIds={}", batch.join(","));
+        let url = format!(
+            "https://games.roblox.com/v1/games?universeIds={}",
+            batch.join(",")
+        );
         let Ok(answer) = get(&url) else { continue };
-        for entry in answer.get("data").and_then(Value::as_array).into_iter().flatten() {
-            let name = entry.get("name").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+        for entry in answer
+            .get("data")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let name = entry
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default();
             if !name.is_empty() {
                 names.insert(id(entry.get("id")), name.to_owned());
             }
@@ -195,8 +273,15 @@ pub fn complete(favorites: &[Game]) -> Vec<Game> {
     }
     let fill = |game: &Game| {
         let universe_id = universes.get(&game.place_id).cloned().unwrap_or_default();
-        let name = names.get(&universe_id).cloned().unwrap_or_else(|| game.name.clone());
-        Game { universe_id, name, ..game.clone() }
+        let name = names
+            .get(&universe_id)
+            .cloned()
+            .unwrap_or_else(|| game.name.clone());
+        Game {
+            universe_id,
+            name,
+            ..game.clone()
+        }
     };
     favorites.iter().map(fill).collect()
 }
@@ -209,7 +294,9 @@ mod tests {
     #[test]
     fn popular_games_are_split_into_pages() {
         let games: Vec<String> = (1..=45)
-            .map(|index| format!(r#"{{"universeId":{index},"rootPlaceId":{index},"name":" G{index} "}}"#))
+            .map(|index| {
+                format!(r#"{{"universeId":{index},"rootPlaceId":{index},"name":" G{index} "}}"#)
+            })
             .collect();
         let sorts = format!(
             r#"{{"sorts":[{{"contentType":"Games","sortId":"other","games":[]}},
@@ -218,14 +305,23 @@ mod tests {
         );
         set(move |_| reply(200, &sorts));
         let pages = search(" ", "s", "").unwrap();
-        assert_eq!(pages.iter().map(|page| page.games.len()).collect::<Vec<_>>(), [40, 5]);
+        assert_eq!(
+            pages
+                .iter()
+                .map(|page| page.games.len())
+                .collect::<Vec<_>>(),
+            [40, 5]
+        );
         assert_eq!(pages[0].games[0].name, "G1");
     }
 
     #[test]
     fn a_search_continues_with_its_token() {
         set(|request| {
-            assert!(request.url.contains("searchQuery=a%20b&") && request.url.ends_with("&pageToken=t%3D"));
+            assert!(
+                request.url.contains("searchQuery=a%20b&")
+                    && request.url.ends_with("&pageToken=t%3D")
+            );
             reply(
                 200,
                 r#"{"searchResults":[{"contentGroupType":"Game","contents":[
@@ -235,7 +331,10 @@ mod tests {
             )
         });
         let pages = search("a b", "s", "t=").unwrap();
-        assert_eq!((pages.len(), pages[0].games.len(), pages[0].next.as_str()), (1, 1, "next"));
+        assert_eq!(
+            (pages.len(), pages[0].games.len(), pages[0].next.as_str()),
+            (1, 1, "next")
+        );
     }
 
     #[test]

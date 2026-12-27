@@ -29,17 +29,28 @@ impl<T: Clone + PartialEq + Default> Stored<T> {
         write: fn(&T) -> Value,
     ) -> Self {
         let value = match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).ok().and_then(read).unwrap_or_else(|| {
-                atomic::quarantine(&path);
-                T::default()
-            }),
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .ok()
+                .and_then(read)
+                .unwrap_or_else(|| {
+                    atomic::quarantine(&path);
+                    T::default()
+                }),
             Err(_) => T::default(),
         };
-        Self { path, prefix, value: Mutex::new(value), write, version: AtomicU64::new(0) }
+        Self {
+            path,
+            prefix,
+            value: Mutex::new(value),
+            write,
+            version: AtomicU64::new(0),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, T> {
-        self.value.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.value
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub fn get(&self) -> T {

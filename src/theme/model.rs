@@ -77,7 +77,13 @@ pub struct Background {
 
 impl Default for Background {
     fn default() -> Self {
-        Self { enabled: false, path: String::new(), blur: 0, dim: 35, tint: Rgb(0x18, 0x18, 0x18) }
+        Self {
+            enabled: false,
+            path: String::new(),
+            blur: 0,
+            dim: 35,
+            tint: Rgb(0x18, 0x18, 0x18),
+        }
     }
 }
 
@@ -151,7 +157,9 @@ impl Theme {
             if !sources.contains(&changed) || self.customized.contains(&derived) {
                 continue;
             }
-            let unchanged = sources.iter().all(|r| self.colors[*r] == self.starting_colors[*r]);
+            let unchanged = sources
+                .iter()
+                .all(|r| self.colors[*r] == self.starting_colors[*r]);
             self.colors[derived] = if unchanged {
                 self.starting_colors[derived]
             } else {
@@ -169,14 +177,18 @@ impl Theme {
             return Err(ThemeError::new("The custom theme ID must be a valid UUID."));
         }
         if !(1..=80).contains(&self.name.trim().chars().count()) {
-            return Err(ThemeError::new("Enter a theme name between 1 and 80 characters."));
+            return Err(ThemeError::new(
+                "Enter a theme name between 1 and 80 characters.",
+            ));
         }
         if self.background.path.contains('\0') {
             return Err(ThemeError::new("The background path is invalid."));
         }
         for (name, value) in [("blur", self.background.blur), ("dim", self.background.dim)] {
             if value > 100 {
-                return Err(ThemeError::new(format!("Background {name} must be between 0 and 100.")));
+                return Err(ThemeError::new(format!(
+                    "Background {name} must be between 0 and 100."
+                )));
             }
         }
         Ok(())
@@ -214,7 +226,9 @@ impl Theme {
 
     pub fn from_json(data: &Value) -> Result<Self, ThemeError> {
         let object = data.as_object();
-        let version = object.and_then(|o| o.get("version")).and_then(Value::as_i64);
+        let version = object
+            .and_then(|o| o.get("version"))
+            .and_then(Value::as_i64);
         let (Some(object), Some(version)) = (object, version) else {
             return Err(ThemeError::new("Choose a valid RAM theme document."));
         };
@@ -239,7 +253,9 @@ impl Theme {
             name: match object.get("name") {
                 Some(Value::String(name)) => name.trim().to_owned(),
                 Some(_) => {
-                    return Err(ThemeError::new("Enter a theme name between 1 and 80 characters."));
+                    return Err(ThemeError::new(
+                        "Enter a theme name between 1 and 80 characters.",
+                    ));
                 }
                 None => return Err(incomplete()),
             },
@@ -247,7 +263,11 @@ impl Theme {
             background: background(object.get("background").ok_or_else(incomplete)?)?,
             customized: roles(object, "customized", "customized colors")?,
             starting_colors: palette(object, "starting_colors", "starting palette")?,
-            starting_customized: roles(object, "starting_customized", "starting customized colors")?,
+            starting_customized: roles(
+                object,
+                "starting_customized",
+                "starting customized colors",
+            )?,
             recovery: match object.get("recovery") {
                 None => BTreeMap::new(),
                 Some(value) => serde_json::from_value(value.clone())
@@ -265,7 +285,9 @@ fn palette(object: &Map<String, Value>, key: &str, label: &str) -> Result<Palett
     })?;
     Palette::from_json(value).map_err(|error| {
         ThemeError(match error {
-            PaletteError::Incomplete => format!("The {label} must contain every supported color role."),
+            PaletteError::Incomplete => {
+                format!("The {label} must contain every supported color role.")
+            }
             PaletteError::InvalidColor => {
                 format!("The {label} contains an invalid color. Use six-digit hexadecimal colors.")
             }
@@ -273,16 +295,27 @@ fn palette(object: &Map<String, Value>, key: &str, label: &str) -> Result<Palett
     })
 }
 
-fn roles(object: &Map<String, Value>, key: &str, label: &str) -> Result<BTreeSet<Role>, ThemeError> {
+fn roles(
+    object: &Map<String, Value>,
+    key: &str,
+    label: &str,
+) -> Result<BTreeSet<Role>, ThemeError> {
     let incomplete =
         || ThemeError::new("The theme document is incomplete or contains invalid fields.");
-    let names = object.get(key).and_then(Value::as_array).ok_or_else(incomplete)?;
+    let names = object
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(incomplete)?;
     let mut set = BTreeSet::new();
     for name in names {
         let name = name.as_str().ok_or_else(incomplete)?;
-        let role = Role::from_name(name).filter(|role| role.is_derived()).ok_or_else(|| {
-            ThemeError(format!("The {label} contains an unsupported advanced color role."))
-        })?;
+        let role = Role::from_name(name)
+            .filter(|role| role.is_derived())
+            .ok_or_else(|| {
+                ThemeError(format!(
+                    "The {label} contains an unsupported advanced color role."
+                ))
+            })?;
         set.insert(role);
     }
     Ok(set)
@@ -310,9 +343,12 @@ fn background(value: &Value) -> Result<Background, ThemeError> {
             .to_owned(),
         blur: amount("blur")?,
         dim: amount("dim")?,
-        tint: field("tint")?.as_str().and_then(Rgb::parse).ok_or_else(|| {
-            ThemeError::new("The surface tint must be a six-digit hexadecimal color.")
-        })?,
+        tint: field("tint")?
+            .as_str()
+            .and_then(Rgb::parse)
+            .ok_or_else(|| {
+                ThemeError::new("The surface tint must be a six-digit hexadecimal color.")
+            })?,
     })
 }
 
@@ -326,10 +362,16 @@ mod tests {
         theme.set_color(Role::Hover, Rgb(1, 2, 3));
         theme.set_color(Role::Input, Rgb(0x30, 0x30, 0x30));
         assert_eq!(theme.colors[Role::Hover], Rgb(1, 2, 3));
-        assert_eq!(theme.colors[Role::Raised], Rgb(0x30, 0x30, 0x30).mix(Rgb(0xED, 0xED, 0xED), 0.07));
+        assert_eq!(
+            theme.colors[Role::Raised],
+            Rgb(0x30, 0x30, 0x30).mix(Rgb(0xED, 0xED, 0xED), 0.07)
+        );
 
         theme.reset_color(Role::Input);
-        assert_eq!(theme.colors[Role::Raised], theme.starting_colors[Role::Raised]);
+        assert_eq!(
+            theme.colors[Role::Raised],
+            theme.starting_colors[Role::Raised]
+        );
         theme.reset_color(Role::Hover);
         assert_eq!(theme.colors, theme.starting_colors);
         assert!(theme.customized.is_empty());
@@ -341,8 +383,13 @@ mod tests {
         theme.id = "2f1c1c5e-6a5e-4a0c-9a3e-0f7f6c1f9f10".into();
         theme.name = "  Mine ".into();
         theme.set_color(Role::AccentText, Rgb(9, 9, 9));
-        theme.background =
-            Background { enabled: true, path: "a.png".into(), blur: 5, dim: 100, tint: Rgb(1, 1, 1) };
+        theme.background = Background {
+            enabled: true,
+            path: "a.png".into(),
+            blur: 5,
+            dim: 100,
+            tint: Rgb(1, 1, 1),
+        };
         let read = Theme::from_json(&theme.to_json().unwrap()).unwrap();
         assert_eq!(read.name, "Mine");
         assert_eq!(read.colors, theme.colors);
@@ -364,6 +411,11 @@ mod tests {
         assert!(broken(&|v| v["background"]["blur"] = json!(101)).contains("blur"));
         assert!(broken(&|v| v["customized"] = json!(["BG"])).contains("advanced color role"));
         assert!(broken(&|v| v["colors"]["BG"] = json!("red")).contains("invalid color"));
-        assert!(Theme::from_json(&json!([])).unwrap_err().0.contains("valid RAM theme"));
+        assert!(
+            Theme::from_json(&json!([]))
+                .unwrap_err()
+                .0
+                .contains("valid RAM theme")
+        );
     }
 }

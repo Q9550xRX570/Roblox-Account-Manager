@@ -17,8 +17,16 @@ const GAP: f32 = 6.0;
 fn interact(ui: &Ui, rect: Rect, label: &str, font: Font, enabled: bool) -> Response {
     let id = ui.scope_id().with(("choice", label));
     let width = (BOX + GAP + text::width(ui.painter(), label, font) + 2.0).min(rect.width());
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
-    ui.interact(area(rect.min.x, rect.min.y, width, rect.height()), id, sense)
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    ui.interact(
+        area(rect.min.x, rect.min.y, width, rect.height()),
+        id,
+        sense,
+    )
 }
 
 fn label(ui: &Ui, rect: Rect, label: &str, font: Font, color: Color32) {
@@ -36,7 +44,13 @@ pub struct CheckBox<'a> {
 
 impl<'a> CheckBox<'a> {
     pub fn new(caption: &'a str) -> Self {
-        Self { caption, font: FONT, color: None, enabled: true, tip: "" }
+        Self {
+            caption,
+            font: FONT,
+            color: None,
+            enabled: true,
+            tip: "",
+        }
     }
 
     pub fn font(mut self, font: Font) -> Self {
@@ -57,14 +71,23 @@ impl<'a> CheckBox<'a> {
             *checked = !*checked;
         }
         let s = style();
-        let mark = area(rect.min.x, rect.min.y + ((rect.height() - BOX) / 2.0).round(), BOX, BOX);
+        let mark = area(
+            rect.min.x,
+            rect.min.y + ((rect.height() - BOX) / 2.0).round(),
+            BOX,
+            BOX,
+        );
         let (fill, line) = match (self.enabled, *checked) {
             (false, _) => (s.select, s.line),
             (true, true) => (s.accent_bright, s.accent_bright),
             (true, false) => (s.input, s.line),
         };
         super::framed(ui.painter(), mark, fill, line);
-        let color = if self.enabled { self.color.unwrap_or(s.text) } else { s.muted };
+        let color = if self.enabled {
+            self.color.unwrap_or(s.text)
+        } else {
+            s.muted
+        };
         label(ui, rect, self.caption, self.font, color);
         tip(ui, &response, self.tip);
         changed
@@ -72,8 +95,20 @@ impl<'a> CheckBox<'a> {
 }
 
 /// The usual check box. Returns whether the user changed it.
-pub fn check_box(ui: &Ui, rect: Rect, caption: &str, checked: &mut bool, enabled: bool, hint: &str) -> bool {
-    CheckBox { enabled, tip: hint, ..CheckBox::new(caption) }.show(ui, rect, checked)
+pub fn check_box(
+    ui: &Ui,
+    rect: Rect,
+    caption: &str,
+    checked: &mut bool,
+    enabled: bool,
+    hint: &str,
+) -> bool {
+    CheckBox {
+        enabled,
+        tip: hint,
+        ..CheckBox::new(caption)
+    }
+    .show(ui, rect, checked)
 }
 
 /// Returns whether the user picked it.
@@ -81,14 +116,37 @@ pub fn radio(ui: &Ui, rect: Rect, caption: &str, checked: bool, enabled: bool, h
     let response = interact(ui, rect, caption, FONT, enabled);
     let s = style();
     let size = if checked { 17.0 } else { BOX };
-    let mark = area(rect.min.x, rect.min.y + ((rect.height() - size) / 2.0).floor(), size, size);
+    let mark = area(
+        rect.min.x,
+        rect.min.y + ((rect.height() - size) / 2.0).floor(),
+        size,
+        size,
+    );
     if checked {
-        ui.painter().rect(mark, 7.0, s.accent_bright, Stroke::new(2.0, s.input), StrokeKind::Inside);
+        ui.painter().rect(
+            mark,
+            7.0,
+            s.accent_bright,
+            Stroke::new(2.0, s.input),
+            StrokeKind::Inside,
+        );
     } else {
-        ui.painter().rect(mark, 7.0, s.input, Stroke::new(1.0, s.line), StrokeKind::Inside);
+        ui.painter().rect(
+            mark,
+            7.0,
+            s.input,
+            Stroke::new(1.0, s.line),
+            StrokeKind::Inside,
+        );
     }
     let color = if enabled { s.text } else { s.muted };
-    label(ui, rect.translate(vec2(size - BOX, 0.0)), caption, FONT, color);
+    label(
+        ui,
+        rect.translate(vec2(size - BOX, 0.0)),
+        caption,
+        FONT,
+        color,
+    );
     tip(ui, &response, hint);
     response.clicked()
 }
@@ -154,8 +212,16 @@ pub fn slider(
 
     let s = style();
     let middle = rect.min.y + (rect.height() / 2.0).floor();
-    ui.painter().rect_filled(area(rect.min.x, middle - 2.0, rect.width(), 4.0), 0.0, s.line);
+    ui.painter().rect_filled(
+        area(rect.min.x, middle - 2.0, rect.width(), 4.0),
+        0.0,
+        s.line,
+    );
     let left = rect.min.x + room * (*value as f32 - low) / (high - low).max(1.0);
-    ui.painter().rect_filled(area(left.round(), middle - 6.0, HANDLE, 12.0), 0.0, s.accent);
+    ui.painter().rect_filled(
+        area(left.round(), middle - 6.0, HANDLE, 12.0),
+        0.0,
+        s.accent,
+    );
     *value != before
 }

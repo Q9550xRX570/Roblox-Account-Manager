@@ -24,8 +24,10 @@ use crate::roblox::launch::Destination;
 use crate::say;
 
 /// Pages that answer whenever the internet works.
-const TEST_PAGES: [&str; 2] =
-    ["https://www.google.com/generate_204", "https://www.cloudflare.com/cdn-cgi/trace"];
+const TEST_PAGES: [&str; 2] = [
+    "https://www.google.com/generate_204",
+    "https://www.cloudflare.com/cdn-cgi/trace",
+];
 
 /// How an account is watched.
 #[derive(Clone, Debug, PartialEq)]
@@ -107,7 +109,11 @@ impl Config {
     }
 
     fn label(&self) -> String {
-        if self.join_user { format!("User {}", self.target_user) } else { format!("Place {}", self.place_id) }
+        if self.join_user {
+            format!("User {}", self.target_user)
+        } else {
+            format!("Place {}", self.place_id)
+        }
     }
 }
 
@@ -152,7 +158,9 @@ pub struct AutoRejoin {
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    value.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    value
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn random(low: f64, high: f64) -> f64 {
@@ -199,11 +207,13 @@ impl AutoRejoin {
     /// The watched accounts in the order they were added.
     pub fn configs(&self) -> Vec<(String, Config)> {
         let read = |(name, config): (&String, &Value)| (name.clone(), Config::from_json(config));
-        self.configs.with(|configs| configs.iter().map(read).collect())
+        self.configs
+            .with(|configs| configs.iter().map(read).collect())
     }
 
     pub fn config(&self, account: &str) -> Option<Config> {
-        self.configs.with(|configs| configs.get(account).map(Config::from_json))
+        self.configs
+            .with(|configs| configs.get(account).map(Config::from_json))
     }
 
     /// Watches the accounts from now on. A running account keeps its old values until the next start.
@@ -231,7 +241,10 @@ impl AutoRejoin {
     pub fn status(&self, account: &str) -> Status {
         let workers = lock(&self.workers);
         let Some(worker) = workers.get(account) else {
-            return Status { state: State::Inactive, detail: String::new() };
+            return Status {
+                state: State::Inactive,
+                detail: String::new(),
+            };
         };
         let detail = lock(&worker.status).clone();
         let state = if !worker.alive.load(Ordering::Acquire) {
@@ -248,9 +261,14 @@ impl AutoRejoin {
 
     /// Does nothing for accounts that are watched already or not set up.
     pub fn start(self: &Arc<Self>, account: &str) {
-        let Some(config) = self.config(account) else { return };
+        let Some(config) = self.config(account) else {
+            return;
+        };
         let mut workers = lock(&self.workers);
-        if workers.get(account).is_some_and(|worker| worker.alive.load(Ordering::Acquire)) {
+        if workers
+            .get(account)
+            .is_some_and(|worker| worker.alive.load(Ordering::Acquire))
+        {
             return;
         }
         let worker = Arc::new(Worker {
@@ -267,7 +285,10 @@ impl AutoRejoin {
             say!("[Auto-Rejoin] [{}] Worker stopped.", own.account);
             (service.changed)();
         };
-        match thread::Builder::new().name(format!("rejoin {account}")).spawn(work) {
+        match thread::Builder::new()
+            .name(format!("rejoin {account}"))
+            .spawn(work)
+        {
             Ok(_) => {
                 workers.insert(account.to_owned(), worker);
             }
@@ -301,9 +322,12 @@ impl AutoRejoin {
         {
             return answer;
         }
-        let answer = connectivity_pages(&self.settings)
-            .iter()
-            .any(|page| Request::get(page).timeout(3).send().is_ok_and(|reply| reply.status < 500));
+        let answer = connectivity_pages(&self.settings).iter().any(|page| {
+            Request::get(page)
+                .timeout(3)
+                .send()
+                .is_ok_and(|reply| reply.status < 500)
+        });
         *last = Some((Instant::now(), answer));
         answer
     }
@@ -312,13 +336,30 @@ impl AutoRejoin {
 /// The pages from the settings, or the usual ones without valid entries.
 pub fn connectivity_pages(settings: &Settings) -> Vec<String> {
     let own = settings.get("connectivity_check_urls");
-    let own = own.as_ref().and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    let own = own
+        .as_ref()
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str);
     let is_link = |link: &&str| {
-        let address = link.strip_prefix("https://").or_else(|| link.strip_prefix("http://"));
-        address.is_some_and(|address| address.starts_with(|letter: char| letter.is_ascii_alphanumeric() || letter == '['))
+        let address = link
+            .strip_prefix("https://")
+            .or_else(|| link.strip_prefix("http://"));
+        address.is_some_and(|address| {
+            address.starts_with(|letter: char| letter.is_ascii_alphanumeric() || letter == '[')
+        })
     };
-    let own: Vec<String> = own.map(str::trim).filter(is_link).map(str::to_owned).collect();
-    if own.is_empty() { TEST_PAGES.map(str::to_owned).to_vec() } else { own }
+    let own: Vec<String> = own
+        .map(str::trim)
+        .filter(is_link)
+        .map(str::to_owned)
+        .collect();
+    if own.is_empty() {
+        TEST_PAGES.map(str::to_owned).to_vec()
+    } else {
+        own
+    }
 }
 
 /// The worker was stopped or cannot go on.
@@ -327,7 +368,9 @@ struct End;
 enum Check {
     InGame,
     /// `server` is where the account is instead.
-    Gone { server: String },
+    Gone {
+        server: String,
+    },
     /// Roblox did not answer.
     Unknown,
 }
@@ -377,7 +420,11 @@ impl<'a> Run<'a> {
     }
 
     fn wait(&self, time: f64) -> Result<(), End> {
-        if self.worker.stop.wait(seconds(time)) { Err(End) } else { Ok(()) }
+        if self.worker.stop.wait(seconds(time)) {
+            Err(End)
+        } else {
+            Ok(())
+        }
     }
 
     /// Waits until the next check, never exactly as long as other accounts do.
@@ -461,7 +508,9 @@ impl<'a> Run<'a> {
 
     fn check_config(&mut self) -> Result<(), End> {
         let config = self.config();
-        if config.join_user && (config.target_user.is_empty() || config.target_user.parse() == Ok(0)) {
+        if config.join_user
+            && (config.target_user.is_empty() || config.target_user.parse() == Ok(0))
+        {
             return self.fail("ERROR: no target user");
         }
         if !config.join_user && config.place_id.is_empty() {
@@ -549,7 +598,11 @@ impl<'a> Run<'a> {
             return Ok(Some(Destination {
                 place_id: config.place_id.clone(),
                 private_server: config.private_server.clone(),
-                job_id: if config.job_id.is_empty() { server } else { config.job_id.clone() },
+                job_id: if config.job_id.is_empty() {
+                    server
+                } else {
+                    config.job_id.clone()
+                },
             }));
         }
         let user = &config.target_user;
@@ -563,7 +616,11 @@ impl<'a> Run<'a> {
         let problem = match self.presence(id)? {
             None => format!("Waiting: could not check {user}'s game"),
             Some(presence) if !presence.in_game => format!("Waiting: {user} is not in a game"),
-            Some(Presence { place_id: Some(place), game_id: Some(server), .. }) if place > 0 && !server.is_empty() => {
+            Some(Presence {
+                place_id: Some(place),
+                game_id: Some(server),
+                ..
+            }) if place > 0 && !server.is_empty() => {
                 return Ok(Some(Destination {
                     place_id: place.to_string(),
                     private_server: String::new(),
@@ -579,15 +636,26 @@ impl<'a> Run<'a> {
     /// Follows a client that runs already.
     fn adopt(&mut self) -> bool {
         let found = self.service.owners.clients_of(&self.user_id);
-        let Some(client) = found.last() else { return false };
-        self.log(format!("Adopted existing PID {} for user {}", client.pid, self.user_id));
+        let Some(client) = found.last() else {
+            return false;
+        };
+        self.log(format!(
+            "Adopted existing PID {} for user {}",
+            client.pid, self.user_id
+        ));
         self.clients = found;
         true
     }
 
     fn check(&self, target: &Destination) -> Result<Check, End> {
-        let gone = |server: Option<String>| Check::Gone { server: server.unwrap_or_default() };
-        if !self.clients.last().is_some_and(|client| clients::is_running(*client)) {
+        let gone = |server: Option<String>| Check::Gone {
+            server: server.unwrap_or_default(),
+        };
+        if !self
+            .clients
+            .last()
+            .is_some_and(|client| clients::is_running(*client))
+        {
             return Ok(gone(None));
         }
         let config = self.config();
@@ -605,10 +673,19 @@ impl<'a> Run<'a> {
         }
         // Games can have several places, all of them belong to the first one.
         let place: Option<i64> = target.place_id.parse().ok();
-        let same_game =
-            presence.in_game && place.is_some() && (presence.place_id == place || presence.root_place_id == place);
-        let other_server = config.join_user && presence.game_id.as_ref().is_some_and(|id| *id != target.job_id);
-        Ok(if same_game && !other_server { Check::InGame } else { gone(presence.game_id) })
+        let same_game = presence.in_game
+            && place.is_some()
+            && (presence.place_id == place || presence.root_place_id == place);
+        let other_server = config.join_user
+            && presence
+                .game_id
+                .as_ref()
+                .is_some_and(|id| *id != target.job_id);
+        Ok(if same_game && !other_server {
+            Check::InGame
+        } else {
+            gone(presence.game_id)
+        })
     }
 
     /// Returns whether all clients of the account are closed.
@@ -634,7 +711,9 @@ impl<'a> Run<'a> {
                 return Ok(true);
             }
             if let Err(problem) = kill_process(pid) {
-                self.log(format!("Failed to terminate PID {pid} (attempt {attempt}/3): {problem}"));
+                self.log(format!(
+                    "Failed to terminate PID {pid} (attempt {attempt}/3): {problem}"
+                ));
             }
             for _ in 0..12 {
                 if !clients::is_running(client) {
@@ -659,7 +738,10 @@ impl<'a> Run<'a> {
                 Err(TryLockError::WouldBlock) => self.wait(0.1)?,
             }
         };
-        let before: HashSet<Identity> = clients::running().iter().map(|client| client.identity).collect();
+        let before: HashSet<Identity> = clients::running()
+            .iter()
+            .map(|client| client.identity)
+            .collect();
         let Ok(launched) = self.service.launcher.launch(&self.worker.account, target) else {
             return Ok(false);
         };
@@ -681,7 +763,10 @@ impl<'a> Run<'a> {
                 .filter(|client| !before.contains(client) && is_own(client))
                 .collect();
             if let Some(client) = own.last() {
-                self.log(format!("Tracked PID {} for user {}.", client.pid, self.user_id));
+                self.log(format!(
+                    "Tracked PID {} for user {}.",
+                    client.pid, self.user_id
+                ));
                 if own.len() > 1 {
                     self.log(format!("Detected {} matching Roblox processes.", own.len()));
                 }
@@ -700,7 +785,11 @@ impl<'a> Run<'a> {
             return Ok(());
         }
         self.launches.push_back(now);
-        while self.launches.front().is_some_and(|first| now.duration_since(*first) >= seconds(120.0)) {
+        while self
+            .launches
+            .front()
+            .is_some_and(|first| now.duration_since(*first) >= seconds(120.0))
+        {
             self.launches.pop_front();
         }
         if self.launches.len() < 5 {
@@ -731,12 +820,25 @@ mod tests {
         let world = World::new(folder.path());
         let store = Arc::new(AccountStore::open(folder.path(), None).unwrap());
         let record = json!({"cookie": "c", "user_id": "33"});
-        store.insert("A", record.as_object().unwrap().clone(), false).unwrap();
+        store
+            .insert("A", record.as_object().unwrap().clone(), false)
+            .unwrap();
         let settings = Settings::new(folder.path());
         let launcher = Arc::new(LaunchService::new(store.clone(), settings.clone()));
         let owners = Arc::new(Owners::new(store.clone()));
-        let service = Arc::new(AutoRejoin::open(folder.path(), store, settings, launcher, owners, || {}));
-        Setup { service, world, _folder: folder }
+        let service = Arc::new(AutoRejoin::open(
+            folder.path(),
+            store,
+            settings,
+            launcher,
+            owners,
+            || {},
+        ));
+        Setup {
+            service,
+            world,
+            _folder: folder,
+        }
     }
 
     fn worker(config: Config) -> Worker {
@@ -750,19 +852,34 @@ mod tests {
     }
 
     fn place() -> Config {
-        Config { place_id: "10".into(), max_retries: 2, ..Config::default() }
+        Config {
+            place_id: "10".into(),
+            max_retries: 2,
+            ..Config::default()
+        }
     }
 
     fn user() -> Config {
-        Config { join_user: true, target_user: "77".into(), ..place() }
+        Config {
+            join_user: true,
+            target_user: "77".into(),
+            ..place()
+        }
     }
 
     fn run<'a>(setup: &'a Setup, worker: &'a Worker) -> Run<'a> {
-        Run { user_id: "33".into(), cookie: "c".into(), ..Run::new(&setup.service, worker) }
+        Run {
+            user_id: "33".into(),
+            cookie: "c".into(),
+            ..Run::new(&setup.service, worker)
+        }
     }
 
     fn now() -> f64 {
-        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64()
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64()
     }
 
     /// Answers every presence request with the next entry, the last one stays.
@@ -787,12 +904,29 @@ mod tests {
     #[test]
     fn settings_are_kept_like_the_original() {
         let setup = setup();
-        let config = Config { private_server: "code".into(), check_interval: 25, ..place() };
-        setup.service.save(&["A".into(), "B".into()], &config).unwrap();
+        let config = Config {
+            private_server: "code".into(),
+            check_interval: 25,
+            ..place()
+        };
+        setup
+            .service
+            .save(&["A".into(), "B".into()], &config)
+            .unwrap();
         setup.service.save(&["A".into()], &user()).unwrap();
-        assert_eq!(setup.service.configs(), [("A".into(), user()), ("B".into(), config)]);
+        assert_eq!(
+            setup.service.configs(),
+            [("A".into(), user()), ("B".into(), config)]
+        );
         let old = Config::from_json(&json!({"place_id": 5, "check_interval": "7", "job_id": null}));
-        assert_eq!(old, Config { place_id: "5".into(), check_interval: 7, ..Config::default() });
+        assert_eq!(
+            old,
+            Config {
+                place_id: "5".into(),
+                check_interval: 7,
+                ..Config::default()
+            }
+        );
         setup.service.remove("A").unwrap();
         assert_eq!(setup.service.configs().len(), 1);
     }
@@ -802,14 +936,29 @@ mod tests {
         let setup = setup();
         for (config, problem) in [
             (Config::default(), "ERROR: no place_id"),
-            (Config { join_user: true, ..Config::default() }, "ERROR: no target user"),
-            (Config { target_user: "0".into(), ..user() }, "ERROR: no target user"),
+            (
+                Config {
+                    join_user: true,
+                    ..Config::default()
+                },
+                "ERROR: no target user",
+            ),
+            (
+                Config {
+                    target_user: "0".into(),
+                    ..user()
+                },
+                "ERROR: no target user",
+            ),
         ] {
             let worker = worker(config);
             assert!(Run::new(&setup.service, &worker).follow().is_err());
             assert_eq!(*lock(&worker.status), problem);
         }
-        let other = Worker { account: "gone".into(), ..worker(place()) };
+        let other = Worker {
+            account: "gone".into(),
+            ..worker(place())
+        };
         assert!(Run::new(&setup.service, &other).follow().is_err());
         assert_eq!(*lock(&other.status), "ERROR: account not found");
     }
@@ -819,7 +968,10 @@ mod tests {
         let setup = setup();
         let worker = worker(place());
         let mut run = run(&setup, &worker);
-        let target = Destination { place_id: "10".into(), ..Destination::default() };
+        let target = Destination {
+            place_id: "10".into(),
+            ..Destination::default()
+        };
         let check = |answer: Value, run: &Run| {
             presences(&[answer]);
             match run.check(&target).ok().unwrap() {
@@ -832,7 +984,8 @@ mod tests {
         run.clients = vec![setup.world.start(1, now(), "")];
         assert_eq!(check(in_game(10, "s"), &run), "in game");
         assert_eq!(check(in_game(99, "s"), &run), "in game");
-        let elsewhere = json!({"userPresenceType": 2, "placeId": 99, "rootPlaceId": 99, "gameId": "s"});
+        let elsewhere =
+            json!({"userPresenceType": 2, "placeId": 99, "rootPlaceId": 99, "gameId": "s"});
         assert_eq!(check(elsewhere, &run), "gone s");
         assert_eq!(check(json!({"userPresenceType": 1}), &run), "gone ");
         set(|_| reply(500, ""));
@@ -856,13 +1009,23 @@ mod tests {
         }
         for (place, server) in [("10", "first"), ("20", "second")] {
             let target = run.destination("old".into()).ok().unwrap().unwrap();
-            assert_eq!((target.place_id.as_str(), target.job_id.as_str()), (place, server));
+            assert_eq!(
+                (target.place_id.as_str(), target.job_id.as_str()),
+                (place, server)
+            );
         }
         run.clients = vec![setup.world.start(1, now(), "")];
-        let target = |server: &str| Destination { place_id: "10".into(), job_id: server.into(), ..Destination::default() };
+        let target = |server: &str| Destination {
+            place_id: "10".into(),
+            job_id: server.into(),
+            ..Destination::default()
+        };
         presences(&[in_game(10, "first")]);
         assert!(matches!(run.check(&target("first")), Ok(Check::InGame)));
-        assert!(matches!(run.check(&target("other")), Ok(Check::Gone { .. })));
+        assert!(matches!(
+            run.check(&target("other")),
+            Ok(Check::Gone { .. })
+        ));
     }
 
     #[test]
@@ -893,19 +1056,28 @@ mod tests {
             url if url.contains("logout") => reply_with(403, "x-csrf-token", "t"),
             url if url.contains("authentication-ticket") => {
                 let mut answer = reply_with(200, "rbx-authentication-ticket", "T")?;
-                if request.headers.iter().all(|(name, _)| !name.eq_ignore_ascii_case("x-csrf-token")) {
+                if request
+                    .headers
+                    .iter()
+                    .all(|(name, _)| !name.eq_ignore_ascii_case("x-csrf-token"))
+                {
                     answer = reply_with(403, "x-csrf-token", "t")?;
                 }
                 Ok(answer)
             }
-            _ => reply(200, &json!({"userPresences": [in_game(10, "s")]}).to_string()),
+            _ => reply(
+                200,
+                &json!({"userPresences": [in_game(10, "s")]}).to_string(),
+            ),
         });
         let worker = Arc::new(worker(place()));
         let other = worker.clone();
         let user = thread::spawn(move || {
             let wait_for = |pid: u32| {
                 let start = Instant::now();
-                while fake::processes(&[]).iter().all(|client| client.identity.pid != pid)
+                while fake::processes(&[])
+                    .iter()
+                    .all(|client| client.identity.pid != pid)
                     || !lock(&other.status).starts_with("ACTIVE")
                 {
                     assert!(start.elapsed() < Duration::from_secs(10));
@@ -946,7 +1118,10 @@ mod tests {
     #[test]
     fn launches_stop_after_five_in_two_minutes() {
         let setup = setup();
-        let locked = worker(Config { temp_lock: true, ..place() });
+        let locked = worker(Config {
+            temp_lock: true,
+            ..place()
+        });
         let mut run = run(&setup, &locked);
         let start = Instant::now();
         for part in [0.0, 30.0, 60.0, 90.0, 120.0] {
@@ -996,7 +1171,12 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let settings = Settings::new(folder.path());
         assert_eq!(connectivity_pages(&settings).len(), 2);
-        settings.save("connectivity_check_urls", json!(["ftp://a", " https://b.c/d ", "http://", 5])).unwrap();
+        settings
+            .save(
+                "connectivity_check_urls",
+                json!(["ftp://a", " https://b.c/d ", "http://", 5]),
+            )
+            .unwrap();
         assert_eq!(connectivity_pages(&settings), ["https://b.c/d"]);
     }
 }

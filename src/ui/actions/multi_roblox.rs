@@ -24,7 +24,8 @@ impl App {
         let (key, value) = method.setting();
         self.core.save_setting(key, value);
         if method == Method::Handle64 && !security::is_admin() {
-            return self.ask_to_restart_as_admin(|app| app.set_multi_roblox_method(Method::Default));
+            return self
+                .ask_to_restart_as_admin(|app| app.set_multi_roblox_method(Method::Default));
         }
         self.update_multi_roblox();
     }
@@ -39,10 +40,14 @@ impl App {
         self.pages.multi_roblox.busy = true;
         let multi_roblox = self.core.multi_roblox.clone();
         let Some(method) = wanted else {
-            self.core.tasks.run("stop multi roblox", move || multi_roblox.stop(), |app, ()| {
-                app.pages.multi_roblox.busy = false;
-                app.update_multi_roblox();
-            });
+            self.core.tasks.run(
+                "stop multi roblox",
+                move || multi_roblox.stop(),
+                |app, ()| {
+                    app.pages.multi_roblox.busy = false;
+                    app.update_multi_roblox();
+                },
+            );
             return;
         };
         self.start_multi_roblox(method, true);
@@ -61,24 +66,30 @@ impl App {
             }
             multi_roblox.start(method, &launcher)
         };
-        self.core.tasks.run("start multi roblox", start, move |app, result| match result {
-            Ok(()) => {
-                app.pages.multi_roblox.busy = false;
-                app.update_multi_roblox();
-            }
-            Err(Refusal::RobloxIsRunning) if first => {
-                let text = "Roblox is currently running.\n\
+        self.core.tasks.run(
+            "start multi roblox",
+            start,
+            move |app, result| match result {
+                Ok(()) => {
+                    app.pages.multi_roblox.busy = false;
+                    app.update_multi_roblox();
+                }
+                Err(Refusal::RobloxIsRunning) if first => {
+                    let text = "Roblox is currently running.\n\
                     Multi Roblox (default) must be enabled before Roblox starts.\n\
                     Do you want to close all Roblox processes now?";
-                let question = Message::question(TITLE, text, true, move |app| app.start_multi_roblox(method, false));
-                app.core.open(question.otherwise(App::give_up_multi_roblox));
-            }
-            Err(Refusal::NeedsAdmin) => app.ask_to_restart_as_admin(App::give_up_multi_roblox),
-            Err(refusal) => {
-                app.core.show_error(TITLE, refusal.message());
-                app.give_up_multi_roblox();
-            }
-        });
+                    let question = Message::question(TITLE, text, true, move |app| {
+                        app.start_multi_roblox(method, false)
+                    });
+                    app.core.open(question.otherwise(App::give_up_multi_roblox));
+                }
+                Err(Refusal::NeedsAdmin) => app.ask_to_restart_as_admin(App::give_up_multi_roblox),
+                Err(refusal) => {
+                    app.core.show_error(TITLE, refusal.message());
+                    app.give_up_multi_roblox();
+                }
+            },
+        );
     }
 
     fn give_up_multi_roblox(&mut self) {
@@ -101,13 +112,18 @@ impl App {
                 .collect();
             let owner = active_window();
             let restart = move || security::restart_as_admin(owner, &arguments);
-            app.core.tasks.run("restart", restart, move |app, result| match result {
-                Ok(()) => app.quit(),
-                Err(error) => {
-                    app.core.show_error("Error", format!("Failed to restart as administrator:\n{error}"));
-                    otherwise(app);
-                }
-            });
+            app.core
+                .tasks
+                .run("restart", restart, move |app, result| match result {
+                    Ok(()) => app.quit(),
+                    Err(error) => {
+                        app.core.show_error(
+                            "Error",
+                            format!("Failed to restart as administrator:\n{error}"),
+                        );
+                        otherwise(app);
+                    }
+                });
         });
         self.core.open(question.otherwise(otherwise));
     }
@@ -115,9 +131,13 @@ impl App {
     pub fn download_handle64(&mut self) {
         self.pages.multi_roblox.downloading = true;
         let multi_roblox = self.core.multi_roblox.clone();
-        self.core.tasks.run("download handle64", move || multi_roblox.download_tool(), |app, _| {
-            app.pages.multi_roblox.downloading = false;
-            app.pages.multi_roblox.has_tool = app.core.multi_roblox.tool().is_some();
-        });
+        self.core.tasks.run(
+            "download handle64",
+            move || multi_roblox.download_tool(),
+            |app, _| {
+                app.pages.multi_roblox.downloading = false;
+                app.pages.multi_roblox.has_tool = app.core.multi_roblox.tool().is_some();
+            },
+        );
     }
 }

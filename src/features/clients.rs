@@ -20,7 +20,9 @@ const FRESH: Duration = Duration::from_millis(400);
 const LOG_DELAY: i64 = 60;
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    value.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    value
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The clients that run right now, oldest first.
@@ -70,9 +72,15 @@ fn tracker_pattern() -> Regex {
 /// The number in the command line that tells which launch started the client.
 pub fn tracker(pid: u32) -> Option<String> {
     let line = process::command_line(pid)?;
-    let numbers: HashSet<String> =
-        tracker_pattern().captures_iter(&line).map(|found| found[1].to_owned()).collect();
-    if numbers.len() == 1 { numbers.into_iter().next() } else { None }
+    let numbers: HashSet<String> = tracker_pattern()
+        .captures_iter(&line)
+        .map(|found| found[1].to_owned())
+        .collect();
+    if numbers.len() == 1 {
+        numbers.into_iter().next()
+    } else {
+        None
+    }
 }
 
 /// What the log file of a client tells.
@@ -95,7 +103,9 @@ fn logs_folder() -> PathBuf {
 
 /// The time in a name like `0.650.1_20241119T110101Z_Player_12345_last.log`.
 fn log_time(name: &str) -> Option<i64> {
-    let stamp = Regex::new(r"\d{8}T\d{6}Z").expect("a valid pattern").find(name)?;
+    let stamp = Regex::new(r"\d{8}T\d{6}Z")
+        .expect("a valid pattern")
+        .find(name)?;
     let time = NaiveDateTime::parse_from_str(stamp.as_str(), "%Y%m%dT%H%M%SZ").ok()?;
     Some(time.and_utc().timestamp())
 }
@@ -103,15 +113,26 @@ fn log_time(name: &str) -> Option<i64> {
 /// Reads who plays from the beginning of a log.
 fn read_log(path: &Path, time: i64) -> Option<Log> {
     let mut bytes = Vec::new();
-    File::open(path).ok()?.take(50_000).read_to_end(&mut bytes).ok()?;
+    File::open(path)
+        .ok()?
+        .take(50_000)
+        .read_to_end(&mut bytes)
+        .ok()?;
     let text = String::from_utf8_lossy(&bytes);
     let lower = text.to_ascii_lowercase();
     let user_id = lower.split_once("userid:")?.1.split(',').next()?.trim();
     if user_id.is_empty() || !user_id.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    let tracker = tracker_pattern().captures(&text).map(|found| found[1].to_owned());
-    Some(Log { path: path.to_owned(), time, user_id: user_id.to_owned(), tracker })
+    let tracker = tracker_pattern()
+        .captures(&text)
+        .map(|found| found[1].to_owned());
+    Some(Log {
+        path: path.to_owned(),
+        time,
+        user_id: user_id.to_owned(),
+        tracker,
+    })
 }
 
 /// The logs that name a user, of clients that were started in a period.
@@ -124,16 +145,28 @@ pub fn logs(from: i64, to: i64) -> Vec<Log> {
     let mut found = Vec::new();
     for entry in fs::read_dir(logs_folder()).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(time) = name.ends_with("_last.log").then(|| log_time(&name)).flatten() else { continue };
+        let Some(time) = name
+            .ends_with("_last.log")
+            .then(|| log_time(&name))
+            .flatten()
+        else {
+            continue;
+        };
         let path = entry.path();
         present.insert(path.clone());
         if !(from..=to).contains(&time) {
             continue;
         }
-        let Ok(data) = fs::metadata(&path) else { continue };
+        let Ok(data) = fs::metadata(&path) else {
+            continue;
+        };
         let (changed, size) = (data.modified().ok(), data.len());
         let log = match known.get(&path) {
-            Some((known_change, known_size, log)) if (*known_change, *known_size) == (changed, size) => log.clone(),
+            Some((known_change, known_size, log))
+                if (*known_change, *known_size) == (changed, size) =>
+            {
+                log.clone()
+            }
             _ => {
                 let log = read_log(&path, time);
                 known.insert(path, (changed, size, log.clone()));
@@ -188,22 +221,31 @@ pub struct Owners {
 
 impl Owners {
     pub fn new(store: Arc<AccountStore>) -> Self {
-        Self { store, known: Mutex::default() }
+        Self {
+            store,
+            known: Mutex::default(),
+        }
     }
 
     /// The user IDs of running clients. Clients that have not written a log yet are missing.
     pub fn of(&self, clients: &[Running]) -> HashMap<u32, String> {
         let found = self.known(clients).into_iter();
-        found.map(|(identity, owner)| (identity.pid, owner.user_id)).collect()
+        found
+            .map(|(identity, owner)| (identity.pid, owner.user_id))
+            .collect()
     }
 
     /// Like [`Self::of`], with how sure each answer is.
     pub fn known(&self, clients: &[Running]) -> HashMap<Identity, Owner> {
         let mut known = lock(&self.known);
         known.retain(|identity, _| clients.iter().any(|client| client.identity == *identity));
-        let open = |owner: Option<&Owner>| owner.is_none_or(|owner| owner.evidence < Evidence::OpenLog);
-        let unsure: Vec<Identity> =
-            clients.iter().map(|client| client.identity).filter(|identity| open(known.get(identity))).collect();
+        let open =
+            |owner: Option<&Owner>| owner.is_none_or(|owner| owner.evidence < Evidence::OpenLog);
+        let unsure: Vec<Identity> = clients
+            .iter()
+            .map(|client| client.identity)
+            .filter(|identity| open(known.get(identity)))
+            .collect();
         if unsure.is_empty() {
             return known.clone();
         }
@@ -213,10 +255,19 @@ impl Owners {
         let mut searching = Vec::new();
         for identity in unsure {
             let tracker = tracker(identity.pid);
-            let launch = launches.iter().find(|(number, _)| tracker.as_ref() == Some(number));
+            let launch = launches
+                .iter()
+                .find(|(number, _)| tracker.as_ref() == Some(number));
             if let Some((_, launch)) = launch {
                 let user_id = launch.user_id.clone();
-                known.insert(identity, Owner { user_id, evidence: Evidence::Launch, log: None });
+                known.insert(
+                    identity,
+                    Owner {
+                        user_id,
+                        evidence: Evidence::Launch,
+                        log: None,
+                    },
+                );
             } else {
                 searching.push((identity, tracker));
             }
@@ -225,9 +276,16 @@ impl Owners {
         // The others tell it in their logs. The surest way goes first for all of them, so
         // nobody guesses a log that belongs to another client.
         for way in [Evidence::Tracker, Evidence::OpenLog, Evidence::Time] {
-            let left = searching.iter().filter(|(identity, _)| open(known.get(identity))).count();
+            let left = searching
+                .iter()
+                .filter(|(identity, _)| open(known.get(identity)))
+                .count();
             // With several clients the time alone proves nothing.
-            let way = if way == Evidence::Time && left > 1 { Evidence::Guess } else { way };
+            let way = if way == Evidence::Time && left > 1 {
+                Evidence::Guess
+            } else {
+                way
+            };
             for (identity, tracker) in &searching {
                 if open(known.get(identity)) {
                     let owner = by_log(*identity, tracker.as_deref(), &known, way);
@@ -247,12 +305,22 @@ impl Owners {
         let clients = running();
         let owners = self.of(&clients);
         let own = clients.iter().map(|client| client.identity);
-        own.filter(|identity| owners.get(&identity.pid).is_some_and(|owner| owner == user_id)).collect()
+        own.filter(|identity| {
+            owners
+                .get(&identity.pid)
+                .is_some_and(|owner| owner == user_id)
+        })
+        .collect()
     }
 }
 
 /// Looks for the log of a client in one way.
-fn by_log(client: Identity, tracker: Option<&str>, known: &HashMap<Identity, Owner>, way: Evidence) -> Option<Owner> {
+fn by_log(
+    client: Identity,
+    tracker: Option<&str>,
+    known: &HashMap<Identity, Owner>,
+    way: Evidence,
+) -> Option<Owner> {
     // The time in the name has no fractions.
     let start = client.started().floor() as i64;
     let mut logs = logs(start, start + LOG_DELAY);
@@ -268,8 +336,12 @@ fn by_log(client: Identity, tracker: Option<&str>, known: &HashMap<Identity, Own
     });
     let mut evidence = way;
     let log = match way {
-        Evidence::Tracker => logs.into_iter().find(|log| tracker.is_some() && log.tracker.as_deref() == tracker),
-        Evidence::OpenLog => logs.into_iter().find(|log| process::file_users(&log.path).contains(&client.pid)),
+        Evidence::Tracker => logs
+            .into_iter()
+            .find(|log| tracker.is_some() && log.tracker.as_deref() == tracker),
+        Evidence::OpenLog => logs
+            .into_iter()
+            .find(|log| process::file_users(&log.path).contains(&client.pid)),
         _ => {
             // A log with another number belongs to another client.
             logs.retain(|log| tracker.is_none() || log.tracker.is_none());
@@ -279,14 +351,18 @@ fn by_log(client: Identity, tracker: Option<&str>, known: &HashMap<Identity, Own
             logs.into_iter().next()
         }
     }?;
-    Some(Owner { user_id: log.user_id, evidence, log: Some(log.path) })
+    Some(Owner {
+        user_id: log.user_id,
+        evidence,
+        log: Some(log.path),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::fake;
     use crate::accounts::store::testing::store;
+    use crate::platform::fake;
 
     #[test]
     fn owners_are_found_by_launch_and_by_log() {
@@ -294,14 +370,29 @@ mod tests {
         let world = fake::World::new(folder.path());
         let owners = Owners::new(store(folder.path()));
         owners.store.record_launch("A", "A", "777", 1000.0);
-        world.start(1, 1000.2, "RobloxPlayerBeta.exe roblox-player:1+browsertrackerid:777+x");
-        world.start(2, 1001.5, "RobloxPlayerBeta.exe roblox-player:1+browsertrackerid:888+x");
+        world.start(
+            1,
+            1000.2,
+            "RobloxPlayerBeta.exe roblox-player:1+browsertrackerid:777+x",
+        );
+        world.start(
+            2,
+            1001.5,
+            "RobloxPlayerBeta.exe roblox-player:1+browsertrackerid:888+x",
+        );
         world.start(3, 1002.0, "RobloxPlayerBeta.exe");
         // The second client has the slowest log, its number tells the logs apart.
-        world.log(1001, "a", "[time] BrowserTrackerId: 777 joined userid: 11, x");
+        world.log(
+            1001,
+            "a",
+            "[time] BrowserTrackerId: 777 joined userid: 11, x",
+        );
         world.log(1003, "c", "userid:33, name");
         let clients = running();
-        assert_eq!(owners.of(&clients), HashMap::from([(1, "11".into()), (2, "33".into())]));
+        assert_eq!(
+            owners.of(&clients),
+            HashMap::from([(1, "11".into()), (2, "33".into())])
+        );
         world.log(1004, "b", "browserTrackerId=888 UserId: 22, x");
         // An answer stays the same as long as the client runs.
         assert_eq!(owners.of(&clients).len(), 3);
@@ -325,7 +416,10 @@ mod tests {
         // A guess is corrected as soon as something better is known.
         world.keep_open(1, "a");
         world.keep_open(2, "b");
-        assert_eq!(owners.of(&running()), HashMap::from([(1, "11".into()), (2, "22".into())]));
+        assert_eq!(
+            owners.of(&running()),
+            HashMap::from([(1, "11".into()), (2, "22".into())])
+        );
         assert_eq!(evidence(&owners, first), Evidence::OpenLog);
         // The time is enough when only one client and one log are left.
         let third = world.start(3, 1010.0, "");
@@ -346,8 +440,14 @@ mod tests {
         assert_eq!(logs(0, 1000).len(), 1);
         world.log(500, "none", "now there is one: UserID: 8 , x");
         let found = logs(400, 600);
-        assert_eq!((found.len(), found[0].user_id.as_str(), found[0].time), (1, "8", 500));
-        assert_eq!(log_time("0.650.1_20241119T110101Z_Player_12345_last.log"), Some(1_732_014_061));
+        assert_eq!(
+            (found.len(), found[0].user_id.as_str(), found[0].time),
+            (1, "8", 500)
+        );
+        assert_eq!(
+            log_time("0.650.1_20241119T110101Z_Player_12345_last.log"),
+            Some(1_732_014_061)
+        );
     }
 
     #[test]
@@ -358,6 +458,12 @@ mod tests {
         world.start(2, 11.0, "");
         world.describe(1, "Something else");
         world.describe(2, "Roblox Game Client");
-        assert_eq!(running().iter().map(|client| client.identity.pid).collect::<Vec<_>>(), [2]);
+        assert_eq!(
+            running()
+                .iter()
+                .map(|client| client.identity.pid)
+                .collect::<Vec<_>>(),
+            [2]
+        );
     }
 }

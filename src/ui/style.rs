@@ -62,9 +62,14 @@ impl Style {
         let solid = |role: Role| Color32::from(palette[role]);
         let surface = |role: Role, alpha: u8| {
             let Rgb(r, g, b) = palette[role];
-            if media { Color32::from_rgba_unmultiplied(r, g, b, alpha) } else { solid(role) }
+            if media {
+                Color32::from_rgba_unmultiplied(r, g, b, alpha)
+            } else {
+                solid(role)
+            }
         };
-        let hex = |value: u32| Color32::from_rgb((value >> 16) as u8, (value >> 8) as u8, value as u8);
+        let hex =
+            |value: u32| Color32::from_rgb((value >> 16) as u8, (value >> 8) as u8, value as u8);
         Self {
             bg: surface(Role::Bg, 60),
             panel: surface(Role::Panel, 160),

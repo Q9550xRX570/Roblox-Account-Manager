@@ -23,10 +23,14 @@ fn first<'a>(pattern: &Regex, text: &'a str) -> Option<&'a str> {
 /// Reads the place and the code from a link with `privateServerLinkCode`.
 pub fn parse_vip(link: &str) -> Option<Target> {
     static VIP: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"roblox\.com/games/(\d+)/[^?#]*\?[^#]*privateServerLinkCode=([A-Za-z0-9]+)").unwrap()
+        Regex::new(r"roblox\.com/games/(\d+)/[^?#]*\?[^#]*privateServerLinkCode=([A-Za-z0-9]+)")
+            .unwrap()
     });
     let found = VIP.captures(link)?;
-    Some(Target { place_id: found[1].to_owned(), link_code: found[2].to_owned() })
+    Some(Target {
+        place_id: found[1].to_owned(),
+        link_code: found[2].to_owned(),
+    })
 }
 
 fn share_code(link: &str) -> Option<&str> {
@@ -36,7 +40,8 @@ fn share_code(link: &str) -> Option<&str> {
 }
 
 fn read_answer(text: &str) -> Option<Target> {
-    static PLACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""placeId"\s*:\s*(\d+)"#).unwrap());
+    static PLACE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#""placeId"\s*:\s*(\d+)"#).unwrap());
     static CODE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r#""(?:linkCode|privateServerLinkCode|accessCode|linkcode)"\s*:\s*"([A-Za-z0-9_\-]+)""#,
@@ -46,7 +51,10 @@ fn read_answer(text: &str) -> Option<Target> {
     let place_id = first(&PLACE, text)?.to_owned();
     let link_code = first(&CODE, text)?.to_owned();
     say!("[INFO] Resolved share link: placeId={place_id}");
-    Some(Target { place_id, link_code })
+    Some(Target {
+        place_id,
+        link_code,
+    })
 }
 
 /// Reads VIP links directly and asks Roblox about share links.
@@ -55,14 +63,23 @@ pub fn resolve(link: &str, cookie: Option<&str>) -> Option<Target> {
         return Some(target);
     }
     let code = share_code(link)?;
-    say!("[INFO] Resolving share link code: {}...", code.get(..8).unwrap_or(code));
+    say!(
+        "[INFO] Resolving share link code: {}...",
+        code.get(..8).unwrap_or(code)
+    );
     let cookie = cookie.filter(|cookie| !cookie.is_empty());
     let mut token = cookie.and_then(api::csrf_token);
-    for payload in [json!({"linkId": code, "linkType": "Server"}), json!({"code": code, "type": "Server"})] {
+    for payload in [
+        json!({"linkId": code, "linkType": "Server"}),
+        json!({"code": code, "type": "Server"}),
+    ] {
         // The second try is with the token Roblox sends along with a refusal.
         for attempt in 0..2 {
             let mut request = Request::post("https://apis.roblox.com/sharelinks/v1/resolve-link")
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                )
                 .timeout(10);
             if let Some(cookie) = cookie {
                 request = request.cookie(cookie);
@@ -100,7 +117,10 @@ mod tests {
     fn vip_links_need_no_request() {
         set(|request| panic!("unexpected request to {}", request.url));
         let link = "https://www.roblox.com/games/123/Some-Game?a=b&privateServerLinkCode=99ab";
-        let target = Target { place_id: "123".into(), link_code: "99ab".into() };
+        let target = Target {
+            place_id: "123".into(),
+            link_code: "99ab".into(),
+        };
         assert_eq!(resolve(link, None), Some(target));
         assert_eq!(resolve("https://example.com/", None), None);
     }
@@ -112,14 +132,21 @@ mod tests {
                 return reply(500, "");
             }
             assert!(String::from_utf8_lossy(&request.body).contains("abcdef0123"));
-            if request.headers.iter().any(|(name, value)| *name == "X-CSRF-TOKEN" && value == "t") {
+            if request
+                .headers
+                .iter()
+                .any(|(name, value)| *name == "X-CSRF-TOKEN" && value == "t")
+            {
                 reply(200, r#"{"data": {"placeId": 7, "linkCode": "code_-1"}}"#)
             } else {
                 reply_with(403, "x-csrf-token", "t")
             }
         });
         let link = "https://www.roblox.com/share?code=abcdef0123&type=Server";
-        let target = Target { place_id: "7".into(), link_code: "code_-1".into() };
+        let target = Target {
+            place_id: "7".into(),
+            link_code: "code_-1".into(),
+        };
         assert_eq!(resolve(link, Some("c")), Some(target));
     }
 }

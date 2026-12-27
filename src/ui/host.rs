@@ -13,7 +13,9 @@ use egui_winit::ActionRequested;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle};
+use winit::event_loop::{
+    ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle,
+};
 use winit::keyboard::ModifiersState;
 use winit::window::{CursorIcon, Icon, Window, WindowId, WindowLevel};
 
@@ -145,7 +147,9 @@ pub fn run<S: Shell>(
         modifiers: ModifiersState::empty(),
         failure: None,
     };
-    let result = event_loop.run_app(&mut host).map_err(|error| error.to_string());
+    let result = event_loop
+        .run_app(&mut host)
+        .map_err(|error| error.to_string());
     // Windows have to be gone before the display connection.
     host.open.clear();
     host.display = None;
@@ -174,7 +178,11 @@ impl<S: Shell> Host<S> {
 
         // Give the input back before the dialog goes away, otherwise another program
         // is brought to the front.
-        let blocker = wanted.iter().rev().find(|spec| spec.modal && spec.visible).map(|spec| spec.key);
+        let blocker = wanted
+            .iter()
+            .rev()
+            .find(|spec| spec.modal && spec.visible)
+            .map(|spec| spec.key);
         for (key, open) in &mut self.open {
             let enabled = blocker.is_none_or(|blocker| blocker == *key);
             if open.enabled != enabled {
@@ -223,7 +231,9 @@ impl<S: Shell> Host<S> {
             }
         }
         for (key, request) in self.shell.requests() {
-            let Some(open) = self.open.get_mut(&key) else { continue };
+            let Some(open) = self.open.get_mut(&key) else {
+                continue;
+            };
             match request {
                 WindowRequest::Focus => {
                     open.window.set_minimized(false);
@@ -241,7 +251,9 @@ impl<S: Shell> Host<S> {
             .and_then(|owner| owner.window.current_monitor())
             .or_else(|| event_loop.primary_monitor())
             .or_else(|| event_loop.available_monitors().next());
-        let scale = monitor.as_ref().map_or(1.0, |monitor| monitor.scale_factor());
+        let scale = monitor
+            .as_ref()
+            .map_or(1.0, |monitor| monitor.scale_factor());
 
         let mut attributes = Window::default_attributes()
             .with_title(spec.title.clone())
@@ -267,7 +279,9 @@ impl<S: Shell> Host<S> {
                 .with_undecorated_shadow(false)
                 .with_taskbar_icon(self.icon.clone());
             if spec.passive {
-                attributes = attributes.with_corner_preference(CornerPreference::RoundSmall).with_border_color(None);
+                attributes = attributes
+                    .with_corner_preference(CornerPreference::RoundSmall)
+                    .with_border_color(None);
             } else if !spec.framed {
                 attributes = attributes.with_corner_preference(CornerPreference::DoNotRound);
             }
@@ -278,7 +292,10 @@ impl<S: Shell> Host<S> {
 
         let size: PhysicalSize<u32> = LogicalSize::new(spec.size.x, spec.size.y).to_physical(scale);
         let position = match spec.placement {
-            Placement::At(at) => Some(PhysicalPosition::new(at.x.round() as i32, at.y.round() as i32)),
+            Placement::At(at) => Some(PhysicalPosition::new(
+                at.x.round() as i32,
+                at.y.round() as i32,
+            )),
             Placement::Over(key) => self.open.get(&key).and_then(|other| {
                 let at = other.window.outer_position().ok()?;
                 let around = other.window.outer_size();
@@ -309,12 +326,17 @@ impl<S: Shell> Host<S> {
             attributes = attributes.with_position(position);
         }
 
-        let window = Arc::new(event_loop.create_window(attributes).map_err(|e| e.to_string())?);
+        let window = Arc::new(
+            event_loop
+                .create_window(attributes)
+                .map_err(|e| e.to_string())?,
+        );
         if spec.passive {
             let _ = window.set_cursor_hittest(false);
         }
         let display = self.display.as_ref().ok_or("the display is not ready")?;
-        let surface = softbuffer::Surface::new(display, window.clone()).map_err(|e| e.to_string())?;
+        let surface =
+            softbuffer::Surface::new(display, window.clone()).map_err(|e| e.to_string())?;
         let input = egui_winit::State::new(
             self.ctx.clone(),
             viewport_id(spec.key),
@@ -337,9 +359,12 @@ impl<S: Shell> Host<S> {
     }
 
     fn paint(&mut self, event_loop: &ActiveEventLoop, key: WindowKey) {
-        let Some(open) = self.open.get_mut(&key) else { return };
+        let Some(open) = self.open.get_mut(&key) else {
+            return;
+        };
         let size = open.window.inner_size();
-        let (Some(width), Some(height)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
+        let (Some(width), Some(height)) =
+            (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
         else {
             // Minimized.
             open.repaint_at = None;
@@ -349,14 +374,17 @@ impl<S: Shell> Host<S> {
         egui_winit::update_viewport_info(&mut open.info, &self.ctx, &open.window, !open.shown);
         let mut input = open.input.take_egui_input(&open.window);
         input.viewports = std::iter::once((id, open.info.clone())).collect();
-        input.events.extend(super::widgets::take_injected(&self.ctx));
+        input
+            .events
+            .extend(super::widgets::take_injected(&self.ctx));
         open.info.events.clear();
 
         let shell = &mut self.shell;
         let output = self.ctx.run_ui(input, |ui| shell.show(key, ui));
         let scale = output.pixels_per_point;
         self.renderer.update_textures(output.textures_delta);
-        open.input.handle_platform_output(&open.window, output.platform_output);
+        open.input
+            .handle_platform_output(&open.window, output.platform_output);
         open.repaint_at = None;
         open.painted_at = Instant::now();
 
@@ -365,7 +393,11 @@ impl<S: Shell> Host<S> {
             let mut buffer = open.surface.buffer_mut()?;
             self.renderer.paint(
                 &self.ctx,
-                &mut Canvas { pixels: &mut buffer, width: pixels[0], height: pixels[1] },
+                &mut Canvas {
+                    pixels: &mut buffer,
+                    width: pixels[0],
+                    height: pixels[1],
+                },
                 shell.backdrop(key, pixels),
                 output.shapes,
                 scale,
@@ -438,7 +470,9 @@ impl<S: Shell> Host<S> {
     }
 
     fn scale_of(&self, key: WindowKey) -> f32 {
-        self.open.get(&key).map_or(1.0, |open| open.window.scale_factor() as f32)
+        self.open
+            .get(&key)
+            .map_or(1.0, |open| open.window.scale_factor() as f32)
     }
 }
 
@@ -446,8 +480,12 @@ impl<S: Shell> Host<S> {
 fn beside_mouse(size: PhysicalSize<u32>) -> PhysicalPosition<i32> {
     const EDGE: i32 = 8;
     let [x, y] = screen::cursor().map(|side| side + 5);
-    let Some(room) = screen::work_area() else { return PhysicalPosition::new(x, y) };
-    let place = |at: i32, size: u32, first: i32, last: i32| at.min(last - size as i32 - EDGE).max(first + EDGE);
+    let Some(room) = screen::work_area() else {
+        return PhysicalPosition::new(x, y);
+    };
+    let place = |at: i32, size: u32, first: i32, last: i32| {
+        at.min(last - size as i32 - EDGE).max(first + EDGE)
+    };
     PhysicalPosition::new(
         place(x, size.width, room.left, room.right),
         place(y, size.height, room.top, room.bottom),
@@ -455,7 +493,11 @@ fn beside_mouse(size: PhysicalSize<u32>) -> PhysicalPosition<i32> {
 }
 
 fn level(spec: &WindowSpec) -> WindowLevel {
-    if spec.on_top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }
+    if spec.on_top {
+        WindowLevel::AlwaysOnTop
+    } else {
+        WindowLevel::Normal
+    }
 }
 
 fn apply(open: &mut OpenWindow, spec: WindowSpec) {
@@ -475,7 +517,10 @@ fn apply(open: &mut OpenWindow, spec: WindowSpec) {
     if open.spec.placement != spec.placement
         && let Placement::At(at) = spec.placement
     {
-        window.set_outer_position(PhysicalPosition::new(at.x.round() as i32, at.y.round() as i32));
+        window.set_outer_position(PhysicalPosition::new(
+            at.x.round() as i32,
+            at.y.round() as i32,
+        ));
     }
     if open.spec.visible != spec.visible {
         window.set_visible(spec.visible);
@@ -522,7 +567,8 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
             }
             Wake::Repaint(id, at) => {
                 for (key, open) in &mut self.open {
-                    if viewport_id(*key) == id && open.repaint_at.is_none_or(|current| at < current) {
+                    if viewport_id(*key) == id && open.repaint_at.is_none_or(|current| at < current)
+                    {
                         open.repaint_at = Some(at);
                     }
                 }
@@ -531,13 +577,17 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        let Some(key) = self.keys.get(&id).copied() else { return };
+        let Some(key) = self.keys.get(&id).copied() else {
+            return;
+        };
         if matches!(event, WindowEvent::RedrawRequested) {
             self.paint(event_loop, key);
             return;
         }
         let scale = self.scale_of(key);
-        let Some(open) = self.open.get_mut(&key) else { return };
+        let Some(open) = self.open.get_mut(&key) else {
+            return;
+        };
         let news = match &event {
             WindowEvent::CloseRequested => open.enabled.then_some(WindowNews::CloseRequested),
             WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
@@ -566,7 +616,11 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
         if let WindowEvent::ModifiersChanged(modifiers) = &event {
             self.modifiers = modifiers.state();
         }
-        if let WindowEvent::KeyboardInput { event, is_synthetic: false, .. } = &event
+        if let WindowEvent::KeyboardInput {
+            event,
+            is_synthetic: false,
+            ..
+        } = &event
             && !blocked
             && let Some(input) = KeyInput::new(event, self.modifiers)
         {
@@ -589,8 +643,10 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
         }
         let acted = matches!(
             event,
-            WindowEvent::MouseInput { state: ElementState::Released, .. }
-                | WindowEvent::KeyboardInput { .. }
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                ..
+            } | WindowEvent::KeyboardInput { .. }
                 | WindowEvent::MouseWheel { .. }
         );
         if acted {
@@ -609,7 +665,8 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
         let mut next = self.wake_at;
         for open in self.open.values_mut() {
             if open.spec.placement == Placement::Mouse {
-                open.window.set_outer_position(beside_mouse(open.window.outer_size()));
+                open.window
+                    .set_outer_position(beside_mouse(open.window.outer_size()));
                 let again = now + FOLLOW;
                 next = Some(next.map_or(again, |next| next.min(again)));
             }

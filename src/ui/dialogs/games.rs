@@ -65,12 +65,21 @@ fn new_session() -> String {
     bytes[6] = bytes[6] & 0x0F | 0x40;
     bytes[8] = bytes[8] & 0x3F | 0x80;
     let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
 }
 
 /// Hands news to the open window.
 fn tell(app: &mut App, turn: u64, news: News) {
-    let Some(dialog) = app.core.dialogs.take_out::<GamesSelector>() else { return };
+    let Some(dialog) = app.core.dialogs.take_out::<GamesSelector>() else {
+        return;
+    };
     let (id, mut selector) = dialog;
     selector.receive(&mut app.core, turn, news);
     app.core.dialogs.put_in(id, selector);
@@ -130,8 +139,11 @@ impl GamesSelector {
     }
 
     fn load_pictures(&self, core: &Core, games: &[Game]) {
-        let missing: Vec<Game> =
-            games.iter().filter(|game| !self.pictures.contains_key(&game.universe_id)).cloned().collect();
+        let missing: Vec<Game> = games
+            .iter()
+            .filter(|game| !self.pictures.contains_key(&game.universe_id))
+            .cloned()
+            .collect();
         if missing.is_empty() {
             return;
         }
@@ -144,7 +156,9 @@ impl GamesSelector {
         let load = move || {
             game_search::load_pictures(&missing, &stop, &|universe, bytes| {
                 if let Some(picture) = pictures::decode(&bytes) {
-                    tasks.post(move |app| tell(app, turn, News::Picture(universe, Arc::new(picture))));
+                    tasks.post(move |app| {
+                        tell(app, turn, News::Picture(universe, Arc::new(picture)))
+                    });
                 }
             });
         };
@@ -213,7 +227,11 @@ impl GamesSelector {
         self.status = if count == 0 {
             "No games found. Try a different search.".into()
         } else {
-            let kind = if self.query.is_empty() { "popular games" } else { "games found" };
+            let kind = if self.query.is_empty() {
+                "popular games"
+            } else {
+                "games found"
+            };
             format!("{count} {kind}. Select a game to apply its Place ID.")
         };
     }
@@ -235,7 +253,14 @@ impl GamesSelector {
         let s = style();
         let left = rect.min.x;
         let line = |y: f32| area(left, y, rect.width(), 15.0);
-        text::label(ui.painter(), line(55.0), Align2::LEFT_CENTER, "Search games", LABEL, s.text);
+        text::label(
+            ui.painter(),
+            line(55.0),
+            Align2::LEFT_CENTER,
+            "Search games",
+            LABEL,
+            s.text,
+        );
         let search = dialog_button("Search").enabled(self.wanted.is_none());
         let width = search.width(ui.painter());
         let before = self.search.clone();
@@ -245,7 +270,9 @@ impl GamesSelector {
             .clear_button()
             .focus(!self.opened)
             .show(ui, area(left, 80.0, rect.width() - width - 10.0, 34.0));
-        let pressed = search.show(ui, area(rect.max.x - width, 81.0, width, 32.0)).clicked();
+        let pressed = search
+            .show(ui, area(rect.max.x - width, 81.0, width, 32.0))
+            .clicked();
         let entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
         if self.search != before {
             self.turn += 1;
@@ -255,7 +282,12 @@ impl GamesSelector {
             self.page = 0;
             self.selected = None;
             let searching = !self.search.trim().is_empty();
-            self.status = if searching { "Searching..." } else { "Loading popular games..." }.into();
+            self.status = if searching {
+                "Searching..."
+            } else {
+                "Loading popular games..."
+            }
+            .into();
             core.restart_timer(SEARCH_TIMER, Duration::from_millis(350), |app| {
                 if let Some((id, mut selector)) = app.core.dialogs.take_out::<Self>() {
                     selector.start_search(&mut app.core);
@@ -267,11 +299,22 @@ impl GamesSelector {
             field.request_focus();
             self.start_search(core);
         }
-        text::label(ui.painter(), line(124.0), Align2::LEFT_CENTER, &self.status, LABEL, s.muted);
+        text::label(
+            ui.painter(),
+            line(124.0),
+            Align2::LEFT_CENTER,
+            &self.status,
+            LABEL,
+            s.muted,
+        );
 
         let bottom = rect.max.y - 32.0;
         let list = Rect::from_min_max(pos2(left, 149.0), pos2(rect.max.x, bottom - 10.0));
-        let games = self.pages.get(self.page).map(|page| page.games.clone()).unwrap_or_default();
+        let games = self
+            .pages
+            .get(self.page)
+            .map(|page| page.games.clone())
+            .unwrap_or_default();
         let mut selected = self.selected.clone();
         let applied = self.game_list(core, ui, list, &games, &mut selected, false);
         if self.wanted.is_none() {
@@ -289,9 +332,21 @@ impl GamesSelector {
         }
         let label = format!("Page {}", self.page + 1);
         let place = area(left + width + 10.0, bottom, 100.0, 32.0);
-        let label = text::label(ui.painter(), place, Align2::LEFT_CENTER, &label, LABEL, s.muted);
+        let label = text::label(
+            ui.painter(),
+            place,
+            Align2::LEFT_CENTER,
+            &label,
+            LABEL,
+            s.muted,
+        );
         let width = next.width(ui.painter());
-        let at = area(place.min.x + label.width().ceil() + 10.0, bottom, width, 32.0);
+        let at = area(
+            place.min.x + label.width().ceil() + 10.0,
+            bottom,
+            width,
+            32.0,
+        );
         if next.show(ui, at).clicked() {
             self.open_page(core, self.page + 1);
         }
@@ -301,14 +356,28 @@ impl GamesSelector {
     fn favorites(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) -> bool {
         let s = style();
         let status = match self.favorites.len() {
-            0 => "No favorites yet. Use Add Favorite Game, or right-click a game in Browse.".to_owned(),
+            0 => "No favorites yet. Use Add Favorite Game, or right-click a game in Browse."
+                .to_owned(),
             1 => "1 favorite game.".to_owned(),
             count => format!("{count} favorite games."),
         };
         let line = area(rect.min.x, 55.0, rect.width() - 165.0, 39.0);
-        text::label(ui.painter(), line, Align2::LEFT_CENTER, &status, LABEL, s.muted);
-        let add = button("Add Favorite Game").icon(Icon::Plus).font(Font::regular(12.0)).no_focus_ring();
-        if add.show(ui, area(rect.max.x - 155.0, 55.0, 155.0, 39.0)).clicked() {
+        text::label(
+            ui.painter(),
+            line,
+            Align2::LEFT_CENTER,
+            &status,
+            LABEL,
+            s.muted,
+        );
+        let add = button("Add Favorite Game")
+            .icon(Icon::Plus)
+            .font(Font::regular(12.0))
+            .no_focus_ring();
+        if add
+            .show(ui, area(rect.max.x - 155.0, 55.0, 155.0, 39.0))
+            .clicked()
+        {
             core.open(AddFavorite::default());
         }
         let list = Rect::from_min_max(pos2(rect.min.x, 104.0), rect.max);
@@ -333,7 +402,13 @@ impl GamesSelector {
         let s = style();
         let list_view = self.list_view;
         // The wide layout changes when the scroll bar takes some of the room.
-        let columns = |width: f32| if list_view { 1 } else { ((width / CELL.x) as usize).max(1) };
+        let columns = |width: f32| {
+            if list_view {
+                1
+            } else {
+                ((width / CELL.x) as usize).max(1)
+            }
+        };
         let row = if list_view { LINE } else { CELL.y };
         let length = |width: f32| games.len().div_ceil(columns(width)) as f32 * row;
         let salt = if favorites { "favorites" } else { "games" };
@@ -348,7 +423,12 @@ impl GamesSelector {
             for (index, game) in games.iter().enumerate() {
                 let line = (index / columns) as f32;
                 let cell = if list_view {
-                    area(origin.x + 4.0, origin.y + line * LINE + 4.0, view.width() - 8.0, 88.0)
+                    area(
+                        origin.x + 4.0,
+                        origin.y + line * LINE + 4.0,
+                        view.width() - 8.0,
+                        88.0,
+                    )
                 } else {
                     let x = origin.x + (index % columns) as f32 * CELL.x;
                     Rect::from_min_size(pos2(x, origin.y + line * CELL.y), CELL)
@@ -360,16 +440,27 @@ impl GamesSelector {
                 if response.is_pointer_button_down_on() || response.secondary_clicked() {
                     *selected = Some(game.clone());
                 }
-                let is_selected = selected.as_ref().is_some_and(|selected| same(selected, game));
+                let is_selected = selected
+                    .as_ref()
+                    .is_some_and(|selected| same(selected, game));
                 if is_selected {
                     let border = Stroke::new(1.0, s.accent);
-                    ui.painter().rect(cell, 0.0, s.select, border, StrokeKind::Inside);
+                    ui.painter()
+                        .rect(cell, 0.0, s.select, border, StrokeKind::Inside);
                 } else if pointer_over(ui, cell) {
                     ui.painter().rect_filled(cell, 0.0, s.hover);
                 }
                 self.paint_game(ui, cell, game);
-                let private = if game.private_server.is_empty() { "" } else { "\nPrivate server" };
-                tip(ui, &response, &format!("{}\nPlace ID: {}{private}", game.name, game.place_id));
+                let private = if game.private_server.is_empty() {
+                    ""
+                } else {
+                    "\nPrivate server"
+                };
+                tip(
+                    ui,
+                    &response,
+                    &format!("{}\nPlace ID: {}{private}", game.name, game.place_id),
+                );
                 applied |= response.double_clicked();
                 if response.secondary_clicked()
                     && let Some(at) = response.interact_pointer_pos()
@@ -387,7 +478,11 @@ impl GamesSelector {
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(cell));
         let side = if self.list_view { 72.0 } else { 128.0 };
         let image = area(cell.min.x + 8.0, cell.min.y + 8.0, side, side);
-        let load = || self.pictures.get(&game.universe_id).map(|picture| (**picture).clone());
+        let load = || {
+            self.pictures
+                .get(&game.universe_id)
+                .map(|picture| (**picture).clone())
+        };
         // A picture that arrives later needs another name than the missing one.
         let known = self.pictures.contains_key(&game.universe_id);
         let square = pictures::Shape::Square;
@@ -400,7 +495,14 @@ impl GamesSelector {
             let width = text::width(&painter, "PRIVATE", font).ceil() + 10.0;
             let badge = area(image.min.x + 4.0, image.min.y + 4.0, width, 16.0);
             painter.rect_filled(badge, 0.0, s.accent);
-            text::label(&painter, badge, Align2::CENTER_CENTER, "PRIVATE", font, s.on_accent);
+            text::label(
+                &painter,
+                badge,
+                Align2::CENTER_CENTER,
+                "PRIVATE",
+                font,
+                s.on_accent,
+            );
         }
         let title = Font::bold(12.0);
         let (x, y) = if self.list_view {
@@ -414,9 +516,20 @@ impl GamesSelector {
         lines.truncate(most);
         paint_lines(ui, x, y, &lines, title, s.text);
         if self.list_view {
-            let private = if game.private_server.is_empty() { "" } else { "   Private server" };
+            let private = if game.private_server.is_empty() {
+                ""
+            } else {
+                "   Private server"
+            };
             let details = format!("Place ID: {}{private}", game.place_id);
-            paint_lines(ui, x, cell.min.y + 58.0, &[details], Font::regular(10.0), s.muted);
+            paint_lines(
+                ui,
+                x,
+                cell.min.y + 58.0,
+                &[details],
+                Font::regular(10.0),
+                s.muted,
+            );
         }
     }
 
@@ -426,7 +539,10 @@ impl GamesSelector {
             Ok(_) => {}
             Err(error) => {
                 let title = "Favorite Games";
-                return core.show_error(title, format!("The favorite game could not be saved:\n{error}"));
+                return core.show_error(
+                    title,
+                    format!("The favorite game could not be saved:\n{error}"),
+                );
             }
         }
         if let Some((id, mut selector)) = core.dialogs.take_out::<Self>() {
@@ -443,11 +559,18 @@ fn same(a: &Game, b: &Game) -> bool {
 fn game_menu(game: &Game, favorite: bool) -> Menu<Action> {
     let mut menu: Menu<Action> = Menu::default();
     let place_id = game.place_id.clone();
-    menu.add("Copy PlaceID", Box::new(move |app: &mut App| app.core.copy(place_id)));
+    menu.add(
+        "Copy PlaceID",
+        Box::new(move |app: &mut App| app.core.copy(place_id)),
+    );
     let game = game.clone();
     if favorite {
         let remove: Action = Box::new(move |app| {
-            if let Err(error) = app.core.favorites.remove(&game.place_id, &game.private_server) {
+            if let Err(error) = app
+                .core
+                .favorites
+                .remove(&game.place_id, &game.private_server)
+            {
                 let text = format!("The favorite game could not be removed:\n{error}");
                 app.core.show_error("Favorite Games", text);
             }
@@ -460,7 +583,11 @@ fn game_menu(game: &Game, favorite: bool) -> Menu<Action> {
         menu.add("Remove from Favorites", remove);
     } else {
         let add: Action = Box::new(move |app| {
-            say!("[SUCCESS] Added favorite: {} (Place {})", game.name, game.place_id);
+            say!(
+                "[SUCCESS] Added favorite: {} (Place {})",
+                game.name,
+                game.place_id
+            );
             GamesSelector::add_favorite(&mut app.core, game);
         });
         menu.add("Add to Favorites", add);
@@ -496,16 +623,39 @@ impl Dialog for GamesSelector {
         };
         self.opened = true;
 
-        check_box(ui, area(16.0, bottom + 8.0, 66.0, 15.0), "List View", &mut self.list_view, true, "");
-        let selected = if self.favorites_tab { &self.selected_favorite } else { &self.selected };
+        check_box(
+            ui,
+            area(16.0, bottom + 8.0, 66.0, 15.0),
+            "List View",
+            &mut self.list_view,
+            true,
+            "",
+        );
+        let selected = if self.favorites_tab {
+            &self.selected_favorite
+        } else {
+            &self.selected
+        };
         let ready = selected.is_some() && (self.favorites_tab || self.wanted.is_none());
-        let button = dialog_button("Apply to Field").font(Font::semibold(11.0)).look(Look::Primary).enabled(ready);
+        let button = dialog_button("Apply to Field")
+            .font(Font::semibold(11.0))
+            .look(Look::Primary)
+            .enabled(ready);
         let width = button.width(ui.painter());
         let right = window.max.x - 16.0;
-        apply |= button.show(ui, area(right - width, bottom, width, 32.0)).clicked();
-        let close = ButtonRow::wide(&["Close"]).default(None).show(ui, right - width - 10.0, bottom);
+        apply |= button
+            .show(ui, area(right - width, bottom, width, 32.0))
+            .clicked();
+        let close =
+            ButtonRow::wide(&["Close"])
+                .default(None)
+                .show(ui, right - width - 10.0, bottom);
         if apply && let Some(game) = selected.clone() {
-            core.act(move |app| app.pages.accounts.set_game(&game.place_id, &game.private_server));
+            core.act(move |app| {
+                app.pages
+                    .accounts
+                    .set_game(&game.place_id, &game.private_server)
+            });
             return false;
         }
         close.is_none()
@@ -532,7 +682,14 @@ impl Dialog for AddFavorite {
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
         let s = style();
         let label = |ui: &Ui, y: f32, label: &str, color| {
-            text::label(ui.painter(), area(16.0, y, 348.0, 15.0), Align2::LEFT_CENTER, label, LABEL, color);
+            text::label(
+                ui.painter(),
+                area(16.0, y, 348.0, 15.0),
+                Align2::LEFT_CENTER,
+                label,
+                LABEL,
+                color,
+            );
         };
         label(ui, 16.0, "Place ID", s.text);
         Field::new("place", &mut self.place_id)

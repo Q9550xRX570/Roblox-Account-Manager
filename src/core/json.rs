@@ -28,7 +28,10 @@ pub fn text<'a>(object: &'a Map<String, Value>, key: &str) -> &'a str {
 pub fn integer(value: &Value) -> Option<i64> {
     match value {
         Value::Number(number) => number.as_i64().or_else(|| {
-            number.as_f64().filter(|n| n.is_finite() && n.abs() < 9.0e15).map(|n| n.trunc() as i64)
+            number
+                .as_f64()
+                .filter(|n| n.is_finite() && n.abs() < 9.0e15)
+                .map(|n| n.trunc() as i64)
         }),
         Value::String(text) => text.trim().parse().ok(),
         Value::Bool(value) => Some(i64::from(*value)),
@@ -63,7 +66,15 @@ mod tests {
 
     #[test]
     fn python_truth() {
-        for value in [json!(null), json!(0), json!(0.0), json!(""), json!([]), json!({}), json!(false)] {
+        for value in [
+            json!(null),
+            json!(0),
+            json!(0.0),
+            json!(""),
+            json!([]),
+            json!({}),
+            json!(false),
+        ] {
             assert!(!truthy(&value), "{value}");
         }
         for value in [json!(1), json!("no"), json!([0]), json!(true)] {

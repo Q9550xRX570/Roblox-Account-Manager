@@ -36,7 +36,12 @@ mod tests {
         assert!(is_valid(&first) && is_valid(&second));
         assert_ne!(first, second);
         assert_eq!(&first[14..15], "4");
-        for wrong in ["", "../outside", "5A9C6B19-734A-5CFE-8053-18FFB1D8FA18", "5a9c6b19734a5cfe805318ffb1d8fa18"] {
+        for wrong in [
+            "",
+            "../outside",
+            "5A9C6B19-734A-5CFE-8053-18FFB1D8FA18",
+            "5a9c6b19734a5cfe805318ffb1d8fa18",
+        ] {
             assert!(!is_valid(wrong), "{wrong}");
         }
     }

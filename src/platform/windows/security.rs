@@ -12,16 +12,18 @@ use std::thread;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GENERIC_READ, GetLastError, HANDLE, HLOCAL, HWND,
-    INVALID_HANDLE_VALUE, LocalFree, SetLastError,
+    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GENERIC_READ, GetLastError, HANDLE, HLOCAL,
+    HWND, INVALID_HANDLE_VALUE, LocalFree, SetLastError,
 };
-use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+use windows::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
 use windows::Win32::Security::Cryptography::{CERT_NAME_ATTR_TYPE, CertGetNameStringW};
 use windows::Win32::Security::WinTrust::{
-    WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CACHE_ONLY_URL_RETRIEVAL,
-    WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY,
-    WTD_UI_NONE, WTHelperGetProvCertFromChain, WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData,
-    WinVerifyTrust,
+    WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
+    WTD_CACHE_ONLY_URL_RETRIEVAL, WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE,
+    WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE, WTHelperGetProvCertFromChain,
+    WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData, WinVerifyTrust,
 };
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows::Win32::Storage::FileSystem::{
@@ -53,7 +55,11 @@ fn quote(argument: &str) -> String {
             continue;
         }
         // Backslashes only mean something else in front of a quotation mark.
-        let count = if letter == '"' { backslashes * 2 + 1 } else { backslashes };
+        let count = if letter == '"' {
+            backslashes * 2 + 1
+        } else {
+            backslashes
+        };
         result.extend(std::iter::repeat_n('\\', count));
         result.push(letter);
         backslashes = 0;
@@ -66,17 +72,26 @@ fn quote(argument: &str) -> String {
 /// Starts this program again with administrator rights, Windows asks the user first.
 pub fn restart_as_admin(owner: isize, arguments: &[String]) -> io::Result<()> {
     let program = HSTRING::from(std::env::current_exe()?.as_path());
-    let line = HSTRING::from(arguments.iter().map(|argument| quote(argument)).collect::<Vec<_>>().join(" "));
+    let line = HSTRING::from(
+        arguments
+            .iter()
+            .map(|argument| quote(argument))
+            .collect::<Vec<_>>()
+            .join(" "),
+    );
     let folder = HSTRING::from(std::env::current_dir()?.as_path());
     let owner = (owner != 0).then_some(HWND(owner as *mut _));
     // SAFETY: the texts live until the call returns.
-    let result = unsafe { ShellExecuteW(owner, w!("runas"), &program, &line, &folder, SW_SHOWNORMAL) };
+    let result =
+        unsafe { ShellExecuteW(owner, w!("runas"), &program, &line, &folder, SW_SHOWNORMAL) };
     // Values up to 32 are errors.
     let code = result.0 as isize;
     if code > 32 {
         Ok(())
     } else {
-        Err(io::Error::other(format!("Windows did not start the elevated app (code {code}).")))
+        Err(io::Error::other(format!(
+            "Windows did not start the elevated app (code {code})."
+        )))
     }
 }
 
@@ -97,7 +112,10 @@ impl NamedMutex {
         unsafe {
             SetLastError(ERROR_SUCCESS);
             let handle = CreateMutexW(None, true, &name)?;
-            Ok(Self { handle, owned: GetLastError() != ERROR_ALREADY_EXISTS })
+            Ok(Self {
+                handle,
+                owned: GetLastError() != ERROR_ALREADY_EXISTS,
+            })
         }
     }
 }
@@ -129,14 +147,24 @@ impl FileLock {
         // Creating needs `write`, but only reading is asked for. So files that are
         // protected against changes work as well.
         let mut options = File::options();
-        options.write(true).create(true).truncate(false).access_mode(GENERIC_READ.0).share_mode(0);
-        Ok(Self { _file: options.open(path)? })
+        options
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .access_mode(GENERIC_READ.0)
+            .share_mode(0);
+        Ok(Self {
+            _file: options.open(path)?,
+        })
     }
 }
 
 /// Opens a program so nobody can change or replace it meanwhile.
 fn open_unchanged(path: &Path) -> io::Result<File> {
-    File::options().read(true).share_mode(FILE_SHARE_READ.0).open(path)
+    File::options()
+        .read(true)
+        .share_mode(FILE_SHARE_READ.0)
+        .open(path)
 }
 
 /// The organization that signed a file, when Windows trusts the signature.
@@ -144,7 +172,8 @@ fn signer(file: &File) -> Option<String> {
     let handle = HANDLE(file.as_raw_handle());
     let mut path = [0u16; 1024];
     // SAFETY: the file is open and the buffer knows its length.
-    let length = unsafe { GetFinalPathNameByHandleW(handle, &mut path, FILE_NAME_NORMALIZED) } as usize;
+    let length =
+        unsafe { GetFinalPathNameByHandleW(handle, &mut path, FILE_NAME_NORMALIZED) } as usize;
     if length == 0 || length >= path.len() {
         return None;
     }
@@ -170,7 +199,9 @@ fn signer(file: &File) -> Option<String> {
     // pointers into the state are only used before that.
     unsafe {
         let status = WinVerifyTrust(nobody, &mut action, (&raw mut data).cast());
-        let name = (status == 0).then(|| signer_name(data.hWVTStateData)).flatten();
+        let name = (status == 0)
+            .then(|| signer_name(data.hWVTStateData))
+            .flatten();
         data.dwStateAction = WTD_STATEACTION_CLOSE;
         WinVerifyTrust(nobody, &mut action, (&raw mut data).cast());
         name
@@ -197,8 +228,13 @@ unsafe fn signer_name(state: HANDLE) -> Option<String> {
         }
         let organization = c"2.5.4.10".as_ptr().cast();
         let mut name = [0u16; 256];
-        let length =
-            CertGetNameStringW((*certificate).pCert, CERT_NAME_ATTR_TYPE, 0, Some(organization), Some(&mut name));
+        let length = CertGetNameStringW(
+            (*certificate).pCert,
+            CERT_NAME_ATTR_TYPE,
+            0,
+            Some(organization),
+            Some(&mut name),
+        );
         // The end mark is counted.
         (length > 1).then(|| String::from_utf16_lossy(&name[..length as usize - 1]))
     }
@@ -231,13 +267,20 @@ fn protected_folder() -> io::Result<PathBuf> {
     getrandom::fill(&mut random).map_err(io::Error::other)?;
     let name: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
     // Nobody else can change the Windows folder, so the way to the new one is safe too.
-    let path = system_folders()[1].join("Temp").join(format!("ram-h64-{name}"));
+    let path = system_folders()[1]
+        .join("Temp")
+        .join(format!("ram-h64-{name}"));
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     // SAFETY: the descriptor is valid until it is freed at the end.
     unsafe {
         // Full access for the system and administrators, nothing inherited from above.
         let rights = w!("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(rights, SDDL_REVISION_1, &mut descriptor, None)?;
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            rights,
+            SDDL_REVISION_1,
+            &mut descriptor,
+            None,
+        )?;
         let attributes = SECURITY_ATTRIBUTES {
             nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
             lpSecurityDescriptor: descriptor.0,
@@ -261,7 +304,12 @@ pub struct TrustedProgram {
 
 impl TrustedProgram {
     pub fn copy(source: &Path, organization: &str) -> io::Result<Self> {
-        let untrusted = || io::Error::other(format!("{} is not signed by {organization}.", source.display()));
+        let untrusted = || {
+            io::Error::other(format!(
+                "{} is not signed by {organization}.",
+                source.display()
+            ))
+        };
         // The file cannot change while it is open, so what is checked is what is copied.
         let mut file = open_unchanged(source)?;
         if signer(&file).as_deref() != Some(organization) {
@@ -273,13 +321,19 @@ impl TrustedProgram {
 
         let folder = protected_folder()?;
         let path = folder.join(source.file_name().unwrap_or_default());
-        let mut copy = Self { folder, path, lock: None };
+        let mut copy = Self {
+            folder,
+            path,
+            lock: None,
+        };
         File::create_new(&copy.path)?.write_all(&bytes)?;
         let mut file = open_unchanged(&copy.path)?;
         let mut written = Vec::new();
         file.read_to_end(&mut written)?;
         if written != bytes || signer(&file).as_deref() != Some(organization) {
-            return Err(io::Error::other("The protected copy did not match the verified file."));
+            return Err(io::Error::other(
+                "The protected copy did not match the verified file.",
+            ));
         }
         copy.lock = Some(file);
         Ok(copy)
@@ -304,10 +358,14 @@ impl TrustedProgram {
         let Ok(output) = result.recv_timeout(limit) else {
             // The other thread still has the program open, so the ID cannot belong to another one.
             let _ = kill_process(pid);
-            return Err(io::Error::new(io::ErrorKind::TimedOut, format!("no answer within {} s", limit.as_secs())));
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("no answer within {} s", limit.as_secs()),
+            ));
         };
         let output = output?;
-        let text = [output.stdout, output.stderr].map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        let text = [output.stdout, output.stderr]
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
         Ok((output.status.code().unwrap_or(-1), text.join("\n")))
     }
 }

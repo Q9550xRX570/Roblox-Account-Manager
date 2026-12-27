@@ -10,7 +10,9 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde_json::{Map, Value, json};
 
-use super::encryption::{DecryptError, EncryptionConfig, Encryptor, HardwareKey, Method, PasswordKey};
+use super::encryption::{
+    DecryptError, EncryptionConfig, Encryptor, HardwareKey, Method, PasswordKey,
+};
 use crate::core::json as text;
 use crate::core::{Failure, Outcome};
 use crate::say;
@@ -55,7 +57,8 @@ pub fn user_id(record: &Record) -> Option<String> {
         Value::String(text) => text.trim().to_owned(),
         _ => return None,
     };
-    (id.bytes().all(|byte| byte.is_ascii_digit()) && id.bytes().any(|byte| byte != b'0')).then_some(id)
+    (id.bytes().all(|byte| byte.is_ascii_digit()) && id.bytes().any(|byte| byte != b'0'))
+        .then_some(id)
 }
 
 /// Why the saved accounts could not be opened at the start.
@@ -71,8 +74,12 @@ pub enum StartupError {
 impl fmt::Display for StartupError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::PasswordRequired => f.write_str("Password is required for password-based encryption."),
-            Self::WrongPassword(text) | Self::Hardware(text) | Self::Damaged(text) => f.write_str(text),
+            Self::PasswordRequired => {
+                f.write_str("Password is required for password-based encryption.")
+            }
+            Self::WrongPassword(text) | Self::Hardware(text) | Self::Damaged(text) => {
+                f.write_str(text)
+            }
         }
     }
 }
@@ -128,11 +135,17 @@ impl AccountStore {
             Method::Password => {
                 let password = password.ok_or(StartupError::PasswordRequired)?;
                 let salt = config.salt().ok_or_else(|| {
-                    StartupError::Damaged("Password encryption is enabled, but its salt is missing.".into())
+                    StartupError::Damaged(
+                        "Password encryption is enabled, but its salt is missing.".into(),
+                    )
                 })?;
-                Some(Encryptor::Password(PasswordKey::new(password, &salt).map_err(|_| {
-                    StartupError::Damaged("The password encryption configuration is invalid.".into())
-                })?))
+                Some(Encryptor::Password(
+                    PasswordKey::new(password, &salt).map_err(|_| {
+                        StartupError::Damaged(
+                            "The password encryption configuration is invalid.".into(),
+                        )
+                    })?,
+                ))
             }
         };
         let store = Self {
@@ -155,7 +168,9 @@ impl AccountStore {
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn load(&self) -> Result<(), StartupError> {
@@ -182,7 +197,10 @@ impl AccountStore {
                 record.insert("note".into(), "".into());
             }
             if !record.contains_key("cookie_valid") {
-                let old = record.get("valid").filter(|value| value.is_boolean()).cloned();
+                let old = record
+                    .get("valid")
+                    .filter(|value| value.is_boolean())
+                    .cloned();
                 record.insert("cookie_valid".into(), old.unwrap_or(Value::Null));
             }
         }
@@ -303,7 +321,10 @@ impl AccountStore {
 
     pub fn get(&self, username: &str) -> Option<Account> {
         let state = self.state();
-        Some(Account::from_record(username, state.accounts.get(username)?.as_object()?))
+        Some(Account::from_record(
+            username,
+            state.accounts.get(username)?.as_object()?,
+        ))
     }
 
     /// Adds an account or replaces it after a new login. An existing note is kept.
@@ -358,7 +379,9 @@ impl AccountStore {
     pub fn set_note(&self, username: &str, note: &str) -> io::Result<bool> {
         let found = self.change(|accounts| {
             let record = accounts.get_mut(username).and_then(Value::as_object_mut);
-            record.map(|record| record.insert("note".into(), note.into())).is_some()
+            record
+                .map(|record| record.insert("note".into(), note.into()))
+                .is_some()
         })?;
         if found {
             say!("[SUCCESS] Note updated for account: {username}");
@@ -371,12 +394,17 @@ impl AccountStore {
     /// Notes that a launch worked, so the cookie is fine, and which account started it.
     pub fn record_launch(&self, username: &str, cookie: &str, tracker: &str, time: f64) -> String {
         let mut state = self.state();
-        let Some(record) = state.accounts.get_mut(username).and_then(Value::as_object_mut) else {
+        let Some(record) = state
+            .accounts
+            .get_mut(username)
+            .and_then(Value::as_object_mut)
+        else {
             return String::new();
         };
         let id = user_id(record).unwrap_or_default();
         let same_cookie = text::text(record, "cookie") == cookie;
-        let known = record.get("cookie_valid") == Some(&Value::Bool(true)) && !record.contains_key("valid");
+        let known =
+            record.get("cookie_valid") == Some(&Value::Bool(true)) && !record.contains_key("valid");
         if same_cookie && !known {
             record.insert("cookie_valid".into(), true.into());
             record.shift_remove("valid");
@@ -387,7 +415,13 @@ impl AccountStore {
         }
         if !tracker.is_empty() && !id.is_empty() {
             state.launches.retain(|(known, _)| known != tracker);
-            state.launches.push_back((tracker.to_owned(), Launch { user_id: id.clone(), time }));
+            state.launches.push_back((
+                tracker.to_owned(),
+                Launch {
+                    user_id: id.clone(),
+                    time,
+                },
+            ));
             while state.launches.len() > 256 {
                 state.launches.pop_front();
             }
@@ -460,7 +494,8 @@ impl AccountStore {
             Method::None => None,
             Method::Hardware => Some(Encryptor::Hardware(HardwareKey::new())),
             Method::Password => {
-                let password = password.ok_or("Password must be provided for password encryption")?;
+                let password =
+                    password.ok_or("Password must be provided for password encryption")?;
                 let salt = salt.as_deref().unwrap_or_default();
                 Some(Encryptor::Password(PasswordKey::new(password, salt)?))
             }
@@ -526,20 +561,31 @@ fn read(path: &Path, encryptor: Option<&Encryptor>, backup: bool) -> Result<Payl
     let document: Value = serde_json::from_slice(&bytes)
         .map_err(|_| damaged(format!("{name} does not contain valid JSON.")))?;
     let Value::Object(mut document) = document else {
-        return Err(damaged(format!("{name} does not contain an account object.")));
+        return Err(damaged(format!(
+            "{name} does not contain an account object."
+        )));
     };
     let encrypted = document.get("encrypted").is_some_and(text::truthy);
     if backup && encrypted != encryptor.is_some() {
-        return Err(damaged("The account backup does not match the active encryption method.".into()));
+        return Err(damaged(
+            "The account backup does not match the active encryption method.".into(),
+        ));
     }
     let mut data = if encrypted {
         let encryptor = encryptor.ok_or_else(|| {
-            damaged("The account file is encrypted, but encryption is disabled in its configuration.".into())
+            damaged(
+                "The account file is encrypted, but encryption is disabled in its configuration."
+                    .into(),
+            )
         })?;
         let opened = encryptor.open(document.get("data").unwrap_or(&Value::Null));
         match opened {
             Ok(Value::Object(data)) => data,
-            Ok(_) => return Err(damaged("The decrypted account payload is not an object.".into())),
+            Ok(_) => {
+                return Err(damaged(
+                    "The decrypted account payload is not an object.".into(),
+                ));
+            }
             Err(DecryptError::Password) => {
                 return Err(StartupError::WrongPassword(format!(
                     "The password did not authenticate {name}."
@@ -551,7 +597,9 @@ fn read(path: &Path, encryptor: Option<&Encryptor>, backup: bool) -> Result<Payl
                 ));
             }
             Err(DecryptError::Malformed(_)) => {
-                return Err(damaged(format!("{name} contains a malformed encrypted payload.")));
+                return Err(damaged(format!(
+                    "{name} contains a malformed encrypted payload."
+                )));
             }
         }
     } else {
@@ -567,12 +615,19 @@ fn read(path: &Path, encryptor: Option<&Encryptor>, backup: bool) -> Result<Payl
     if accounts.values().any(|record| !record.is_object()) {
         return Err(damaged(format!("{name} contains invalid account records.")));
     }
-    Ok(Payload { accounts, secure, bytes, encrypted })
+    Ok(Payload {
+        accounts,
+        secure,
+        bytes,
+        encrypted,
+    })
 }
 
 /// Returns the readable settings, or the unreadable ones to keep.
 fn open_secure(secure: Option<Value>) -> (Map<String, Value>, Option<Map<String, Value>>) {
-    let Some(Value::Object(secure)) = secure else { return (Map::new(), None) };
+    let Some(Value::Object(secure)) = secure else {
+        return (Map::new(), None);
+    };
     if !secure.get("encrypted").is_some_and(text::truthy) {
         return (secure, None);
     }
@@ -605,7 +660,9 @@ pub mod testing {
         let store = AccountStore::open(folder, None).unwrap();
         for (name, id) in [("A", 11), ("B", 22), ("C", 33)] {
             let record = serde_json::json!({"cookie": name, "user_id": id});
-            store.insert(name, record.as_object().unwrap().clone(), false).unwrap();
+            store
+                .insert(name, record.as_object().unwrap().clone(), false)
+                .unwrap();
         }
         store.into()
     }
@@ -616,7 +673,10 @@ mod tests {
     use super::*;
 
     fn record(cookie: &str) -> Record {
-        json!({"username": "x", "cookie": cookie, "user_id": 5, "note": ""}).as_object().unwrap().clone()
+        json!({"username": "x", "cookie": cookie, "user_id": 5, "note": ""})
+            .as_object()
+            .unwrap()
+            .clone()
     }
 
     fn open(folder: &Path) -> AccountStore {
@@ -651,7 +711,10 @@ mod tests {
         store.set_note("A", "main").unwrap();
         store.insert("A", record("2"), true).unwrap();
         let account = store.get("A").unwrap();
-        assert_eq!((account.cookie.as_str(), account.note.as_str()), ("2", "main"));
+        assert_eq!(
+            (account.cookie.as_str(), account.note.as_str()),
+            ("2", "main")
+        );
     }
 
     #[test]
@@ -676,7 +739,10 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         fs::write(folder.path().join("saved_accounts.json"), "oops").unwrap();
         let error = AccountStore::open(folder.path(), None).err().unwrap();
-        assert_eq!(error, StartupError::Damaged("saved_accounts.json does not contain valid JSON.".into()));
+        assert_eq!(
+            error,
+            StartupError::Damaged("saved_accounts.json does not contain valid JSON.".into())
+        );
     }
 
     #[test]
@@ -684,13 +750,23 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let store = open(folder.path());
         store.insert("Ayşe", record("1"), true).unwrap();
-        store.set_secure_setting("ws", Some(json!("secret"))).unwrap();
-        store.switch_encryption(Method::Password, Some("p")).unwrap();
+        store
+            .set_secure_setting("ws", Some(json!("secret")))
+            .unwrap();
+        store
+            .switch_encryption(Method::Password, Some("p"))
+            .unwrap();
         for name in ["saved_accounts.json", "saved_accounts.json.bak"] {
             let text = fs::read_to_string(folder.path().join(name)).unwrap();
-            assert!(!text.contains("Ayşe") && text.contains("ciphertext"), "{name}");
+            assert!(
+                !text.contains("Ayşe") && text.contains("ciphertext"),
+                "{name}"
+            );
         }
-        assert_eq!(AccountStore::open(folder.path(), None).err(), Some(StartupError::PasswordRequired));
+        assert_eq!(
+            AccountStore::open(folder.path(), None).err(),
+            Some(StartupError::PasswordRequired)
+        );
         assert!(matches!(
             AccountStore::open(folder.path(), Some("q")).err(),
             Some(StartupError::WrongPassword(_))
@@ -711,7 +787,11 @@ mod tests {
         store.insert("A", record("1"), true).unwrap();
         // The temporary file cannot be created, so saving fails.
         fs::create_dir(folder.path().join("saved_accounts.json.tmp")).unwrap();
-        assert!(store.switch_encryption(Method::Password, Some("p")).is_err());
+        assert!(
+            store
+                .switch_encryption(Method::Password, Some("p"))
+                .is_err()
+        );
         assert_eq!(store.encryption_method(), Method::None);
         fs::remove_dir(folder.path().join("saved_accounts.json.tmp")).unwrap();
         assert_eq!(open(folder.path()).names(), ["A"]);
@@ -730,12 +810,18 @@ mod tests {
         .unwrap();
         let store = open(folder.path());
         assert_eq!(
-            store.set_secure_setting("a", Some(json!(1))).unwrap_err().code,
+            store
+                .set_secure_setting("a", Some(json!(1)))
+                .unwrap_err()
+                .code,
             "SECURE_SETTINGS_UNAVAILABLE"
         );
         store.set_note("A", "n").unwrap();
         let text = fs::read_to_string(folder.path().join("saved_accounts.json")).unwrap();
-        assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["secure_settings"], secure);
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap()["secure_settings"],
+            secure
+        );
     }
 
     #[test]
@@ -744,7 +830,11 @@ mod tests {
         let store = open(folder.path());
         store.insert("A", record("c"), true).unwrap();
         assert_eq!(store.record_launch("A", "other", "0", 1.0), "5");
-        assert_eq!(store.get("A").unwrap().cookie_valid, None, "the cookie was replaced meanwhile");
+        assert_eq!(
+            store.get("A").unwrap().cookie_valid,
+            None,
+            "the cookie was replaced meanwhile"
+        );
         for n in 1..=300 {
             store.record_launch("A", "c", &n.to_string(), f64::from(n));
         }

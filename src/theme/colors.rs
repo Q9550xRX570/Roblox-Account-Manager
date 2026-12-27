@@ -34,13 +34,21 @@ impl Rgb {
             let (a, b) = (f64::from(a), f64::from(b));
             (a + (b - a) * amount).round_ties_even().clamp(0.0, 255.0) as u8
         };
-        Self(channel(self.0, other.0), channel(self.1, other.1), channel(self.2, other.2))
+        Self(
+            channel(self.0, other.0),
+            channel(self.1, other.1),
+            channel(self.2, other.2),
+        )
     }
 
     pub fn luminance(self) -> f64 {
         let channel = |value: u8| {
             let value = f64::from(value) / 255.0;
-            if value <= 0.03928 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+            if value <= 0.03928 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
         };
         0.2126 * channel(self.0) + 0.7152 * channel(self.1) + 0.0722 * channel(self.2)
     }
@@ -131,6 +139,31 @@ impl Role {
         Self::BASE.into_iter().chain(Self::DERIVED)
     }
 
+    /// The name the user sees.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Bg => "Background",
+            Self::Panel => "Surface",
+            Self::Input => "Input",
+            Self::Text => "Text",
+            Self::Muted => "Muted text",
+            Self::Line => "Border",
+            Self::Select => "Selection",
+            Self::Note => "Note text",
+            Self::Accent => "Accent",
+            Self::Hover => "Hover",
+            Self::Pressed => "Pressed",
+            Self::Raised => "Raised",
+            Self::AccentHover => "Accent hover",
+            Self::AccentPressed => "Accent pressed",
+            Self::AccentBright => "Accent bright",
+            Self::AccentSoft => "Accent soft",
+            Self::AccentText => "Accent text",
+            Self::AccentDeep => "Accent deep",
+            Self::OnAccent => "On accent",
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Bg => "BG",
@@ -213,7 +246,11 @@ impl Palette {
             Role::AccentDeep => bg.mix(accent, 0.14),
             Role::OnAccent => {
                 let dark = Rgb(0x10, 0x10, 0x10);
-                if accent.contrast(Rgb::WHITE) >= accent.contrast(dark) { Rgb::WHITE } else { dark }
+                if accent.contrast(Rgb::WHITE) >= accent.contrast(dark) {
+                    Rgb::WHITE
+                } else {
+                    dark
+                }
             }
             base => self[base],
         }
@@ -221,14 +258,17 @@ impl Palette {
 
     pub fn to_json(&self) -> Value {
         Value::Object(
-            Role::all().map(|role| (role.name().to_owned(), self[role].to_string().into())).collect(),
+            Role::all()
+                .map(|role| (role.name().to_owned(), self[role].to_string().into()))
+                .collect(),
         )
     }
 
     /// Needs exactly the supported roles with valid colors.
     pub fn from_json(value: &Value) -> Result<Self, PaletteError> {
         let colors: &Map<String, Value> = value.as_object().ok_or(PaletteError::Incomplete)?;
-        if colors.len() != Role::COUNT || !Role::all().all(|role| colors.contains_key(role.name())) {
+        if colors.len() != Role::COUNT || !Role::all().all(|role| colors.contains_key(role.name()))
+        {
             return Err(PaletteError::Incomplete);
         }
         let mut palette = Self([Rgb(0, 0, 0); Role::COUNT]);
@@ -262,17 +302,20 @@ pub const PRESETS: [Preset; 8] = [
         key: "default",
         label: "Default",
         base: [
-            0x0E0E0E, 0x151515, 0x1A1A1A, 0xEDEDED, 0xAAAAAA, 0x242424, 0x2A2A2A, 0xD6BB7D, 0x0078D7,
+            0x0E0E0E, 0x151515, 0x1A1A1A, 0xEDEDED, 0xAAAAAA, 0x242424, 0x2A2A2A, 0xD6BB7D,
+            0x0078D7,
         ],
         explicit: Some([
-            0x3A3A3A, 0x1E1E1E, 0x2E2E2E, 0x1A8FE0, 0x006DC4, 0x3A7BD5, 0x3A5A9A, 0x5DBBFF, 0x0A1A2A,
+            0x3A3A3A, 0x1E1E1E, 0x2E2E2E, 0x1A8FE0, 0x006DC4, 0x3A7BD5, 0x3A5A9A, 0x5DBBFF,
+            0x0A1A2A,
         ]),
     },
     Preset {
         key: "midnight",
         label: "Midnight",
         base: [
-            0x0B0F1A, 0x111827, 0x172033, 0xE6EDF7, 0x9AA7BD, 0x223049, 0x1F2C47, 0xE3C98B, 0x4C8DFF,
+            0x0B0F1A, 0x111827, 0x172033, 0xE6EDF7, 0x9AA7BD, 0x223049, 0x1F2C47, 0xE3C98B,
+            0x4C8DFF,
         ],
         explicit: None,
     },
@@ -280,7 +323,8 @@ pub const PRESETS: [Preset; 8] = [
         key: "amoled",
         label: "AMOLED Black",
         base: [
-            0x000000, 0x080808, 0x101010, 0xF2F2F2, 0xA0A0A0, 0x1E1E1E, 0x1A1A1A, 0xD6BB7D, 0x00A3FF,
+            0x000000, 0x080808, 0x101010, 0xF2F2F2, 0xA0A0A0, 0x1E1E1E, 0x1A1A1A, 0xD6BB7D,
+            0x00A3FF,
         ],
         explicit: None,
     },
@@ -288,7 +332,8 @@ pub const PRESETS: [Preset; 8] = [
         key: "nord",
         label: "Nord",
         base: [
-            0x2E3440, 0x343B49, 0x3B4252, 0xECEFF4, 0xB4BED0, 0x4C566A, 0x434C5E, 0xEBCB8B, 0x88C0D0,
+            0x2E3440, 0x343B49, 0x3B4252, 0xECEFF4, 0xB4BED0, 0x4C566A, 0x434C5E, 0xEBCB8B,
+            0x88C0D0,
         ],
         explicit: None,
     },
@@ -296,7 +341,8 @@ pub const PRESETS: [Preset; 8] = [
         key: "dracula",
         label: "Dracula",
         base: [
-            0x1E1F29, 0x282A36, 0x2F3142, 0xF8F8F2, 0xB4B8CC, 0x3B3E52, 0x44475A, 0xF1FA8C, 0xBD93F9,
+            0x1E1F29, 0x282A36, 0x2F3142, 0xF8F8F2, 0xB4B8CC, 0x3B3E52, 0x44475A, 0xF1FA8C,
+            0xBD93F9,
         ],
         explicit: None,
     },
@@ -304,7 +350,8 @@ pub const PRESETS: [Preset; 8] = [
         key: "solarized",
         label: "Solarized Dark",
         base: [
-            0x002B36, 0x073642, 0x0B3E4B, 0xEEE8D5, 0x9CAAAA, 0x14515F, 0x18505E, 0xD9A520, 0x268BD2,
+            0x002B36, 0x073642, 0x0B3E4B, 0xEEE8D5, 0x9CAAAA, 0x14515F, 0x18505E, 0xD9A520,
+            0x268BD2,
         ],
         explicit: None,
     },
@@ -312,7 +359,8 @@ pub const PRESETS: [Preset; 8] = [
         key: "forest",
         label: "Forest",
         base: [
-            0x0D1411, 0x131D18, 0x19261F, 0xE4EFE8, 0x9DB3A6, 0x223229, 0x263A2F, 0xD8C48A, 0x3FB68B,
+            0x0D1411, 0x131D18, 0x19261F, 0xE4EFE8, 0x9DB3A6, 0x223229, 0x263A2F, 0xD8C48A,
+            0x3FB68B,
         ],
         explicit: None,
     },
@@ -320,7 +368,8 @@ pub const PRESETS: [Preset; 8] = [
         key: "rose",
         label: "Rose",
         base: [
-            0x160F13, 0x1E151A, 0x271B22, 0xF3E8EE, 0xB79AA8, 0x36242E, 0x3A2733, 0xE6C98F, 0xE5557F,
+            0x160F13, 0x1E151A, 0x271B22, 0xF3E8EE, 0xB79AA8, 0x36242E, 0x3A2733, 0xE6C98F,
+            0xE5557F,
         ],
         explicit: None,
     },
@@ -361,7 +410,10 @@ pub fn resolve_colors(settings: &Map<String, Value>) -> Palette {
         .and_then(Value::as_str)
         .and_then(Preset::find)
         .unwrap_or(&PRESETS[0]);
-    let accent = settings.get(ACCENT_SETTING).and_then(Value::as_str).and_then(Rgb::parse);
+    let accent = settings
+        .get(ACCENT_SETTING)
+        .and_then(Value::as_str)
+        .and_then(Rgb::parse);
     preset.palette(accent)
 }
 
@@ -394,7 +446,10 @@ mod tests {
     #[test]
     fn unknown_values_fall_back() {
         let default = resolve_colors(&Map::new());
-        for bad in [json!({"color_theme": "nope"}), json!({"color_theme": 5, "accent_color": "red"})] {
+        for bad in [
+            json!({"color_theme": "nope"}),
+            json!({"color_theme": 5, "accent_color": "red"}),
+        ] {
             assert_eq!(resolve_colors(&settings(bad)), default);
         }
         assert_eq!(Rgb::parse("#12345"), None);
@@ -407,10 +462,22 @@ mod tests {
         for preset in &PRESETS {
             let colors = preset.palette(None);
             for surface in [Role::Bg, Role::Panel, Role::Input] {
-                assert!(colors[Role::Text].contrast(colors[surface]) >= 7.0, "{}", preset.key);
-                assert!(colors[Role::Muted].contrast(colors[surface]) >= 4.5, "{}", preset.key);
+                assert!(
+                    colors[Role::Text].contrast(colors[surface]) >= 7.0,
+                    "{}",
+                    preset.key
+                );
+                assert!(
+                    colors[Role::Muted].contrast(colors[surface]) >= 4.5,
+                    "{}",
+                    preset.key
+                );
             }
-            assert!(colors[Role::AccentText].contrast(colors[Role::Bg]) >= 4.5, "{}", preset.key);
+            assert!(
+                colors[Role::AccentText].contrast(colors[Role::Bg]) >= 4.5,
+                "{}",
+                preset.key
+            );
         }
     }
 

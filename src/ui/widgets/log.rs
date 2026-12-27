@@ -44,12 +44,23 @@ pub struct LogView {
 impl LogView {
     /// Keeps the last `most` lines.
     pub fn new(most: usize) -> Self {
-        Self { lines: VecDeque::new(), removed: 0, most, width: 0.0, news: false, selection: None }
+        Self {
+            lines: VecDeque::new(),
+            removed: 0,
+            most,
+            width: 0.0,
+            news: false,
+            selection: None,
+        }
     }
 
     pub fn push(&mut self, text: &str, color: Option<Color32>) {
         for text in text.split('\n') {
-            self.lines.push_back(Line { text: text.to_owned(), color, height: 0.0 });
+            self.lines.push_back(Line {
+                text: text.to_owned(),
+                color,
+                height: 0.0,
+            });
         }
         while self.lines.len() > self.most {
             self.lines.pop_front();
@@ -66,15 +77,25 @@ impl LogView {
 
     /// Everything, one line below the other.
     pub fn text(&self) -> String {
-        self.lines.iter().flat_map(|line| [line.text.as_str(), "\n"]).collect()
+        self.lines
+            .iter()
+            .flat_map(|line| [line.text.as_str(), "\n"])
+            .collect()
     }
 
     fn layout(&self, ui: &Ui, line: &Line) -> Arc<Galley> {
         let color = line.color.unwrap_or(style().text);
-        let format =
-            TextFormat { font_id: FONT.id(), color, line_height: Some(FONT.line_height()), ..Default::default() };
+        let format = TextFormat {
+            font_id: FONT.id(),
+            color,
+            line_height: Some(FONT.line_height()),
+            ..Default::default()
+        };
         let mut job = LayoutJob::single_section(line.text.clone(), format);
-        job.wrap = TextWrapping { max_width: self.width, ..Default::default() };
+        job.wrap = TextWrapping {
+            max_width: self.width,
+            ..Default::default()
+        };
         ui.painter().layout_job(job)
     }
 
@@ -108,24 +129,36 @@ impl LogView {
         let y = pointer.y - origin.y;
         let (index, top) = self.line_at(y);
         let line = self.lines.get(index)?;
-        let end = Place { line: self.removed + index, letter: line.text.chars().count() };
+        let end = Place {
+            line: self.removed + index,
+            letter: line.text.chars().count(),
+        };
         if y >= top + line.height {
             return Some(end);
         }
         let galley = self.layout(ui, line);
         let cursor = galley.cursor_from_pos(vec2(pointer.x - origin.x, y - top));
-        Some(Place { letter: cursor.index.0, ..end })
+        Some(Place {
+            letter: cursor.index.0,
+            ..end
+        })
     }
 
     /// The word around a place.
     fn word_at(&self, place: Place) -> (Place, Place) {
-        let Some(line) = place.line.checked_sub(self.removed).and_then(|index| self.lines.get(index)) else {
+        let Some(line) = place
+            .line
+            .checked_sub(self.removed)
+            .and_then(|index| self.lines.get(index))
+        else {
             return (place, place);
         };
         let letters: Vec<char> = line.text.chars().collect();
         let part = |letter: char| letter.is_alphanumeric() || letter == '_';
         let same = |index: usize| {
-            letters.get(place.letter).is_some_and(|under| part(*under) == part(letters[index]) && part(*under))
+            letters
+                .get(place.letter)
+                .is_some_and(|under| part(*under) == part(letters[index]) && part(*under))
         };
         let mut start = place.letter;
         while start > 0 && same(start - 1) {
@@ -135,7 +168,16 @@ impl LogView {
         while end < letters.len() && same(end) {
             end += 1;
         }
-        (Place { letter: start, ..place }, Place { letter: end, ..place })
+        (
+            Place {
+                letter: start,
+                ..place
+            },
+            Place {
+                letter: end,
+                ..place
+            },
+        )
     }
 
     fn selected(&self) -> Option<(Place, Place)> {
@@ -148,15 +190,25 @@ impl LogView {
     }
 
     pub fn selected_text(&self) -> String {
-        let Some((start, end)) = self.selected() else { return String::new() };
+        let Some((start, end)) = self.selected() else {
+            return String::new();
+        };
         let mut parts = Vec::new();
         for (index, line) in self.lines.iter().enumerate() {
             let number = self.removed + index;
             if number < start.line || number > end.line {
                 continue;
             }
-            let from = if number == start.line { start.letter } else { 0 };
-            let to = if number == end.line { end.letter } else { usize::MAX };
+            let from = if number == start.line {
+                start.letter
+            } else {
+                0
+            };
+            let to = if number == end.line {
+                end.letter
+            } else {
+                usize::MAX
+            };
             parts.push(line.text.chars().take(to).skip(from).collect::<String>());
         }
         parts.join("\n")
@@ -164,8 +216,17 @@ impl LogView {
 
     pub fn select_all(&mut self) {
         if let Some(last) = self.lines.back() {
-            let end = Place { line: self.removed + self.lines.len() - 1, letter: last.text.chars().count() };
-            self.selection = Some((Place { line: self.removed, letter: 0 }, end));
+            let end = Place {
+                line: self.removed + self.lines.len() - 1,
+                letter: last.text.chars().count(),
+            };
+            self.selection = Some((
+                Place {
+                    line: self.removed,
+                    letter: 0,
+                },
+                end,
+            ));
         }
     }
 
@@ -173,7 +234,12 @@ impl LogView {
     pub fn show(&mut self, ui: &mut Ui, id: Id, rect: Rect) -> Option<Pos2> {
         let s = style();
         let focused = ui.memory(|memory| memory.has_focus(id));
-        framed(ui.painter(), rect, s.input, if focused { s.accent } else { s.line });
+        framed(
+            ui.painter(),
+            rect,
+            s.input,
+            if focused { s.accent } else { s.line },
+        );
         // The bar takes its room only when it is needed, which can add rows.
         let inner = rect.shrink(1.0);
         let wide = inner.width() - 2.0 * (MARGIN - 1.0);
@@ -207,7 +273,10 @@ impl LogView {
             }
         });
         scroll.finish(ui);
-        response.secondary_clicked().then(|| response.interact_pointer_pos()).flatten()
+        response
+            .secondary_clicked()
+            .then(|| response.interact_pointer_pos())
+            .flatten()
     }
 
     /// Selecting with the mouse and the keyboard.
@@ -220,13 +289,16 @@ impl LogView {
         {
             if ui.input(|input| input.pointer.button_pressed(primary)) {
                 response.request_focus();
-                let start = self.selection.filter(|_| ui.input(|input| input.modifiers.shift));
+                let start = self
+                    .selection
+                    .filter(|_| ui.input(|input| input.modifiers.shift));
                 self.selection = Some((start.map_or(place, |(start, _)| start), place));
             } else if let Some((_, end)) = &mut self.selection {
                 *end = place;
             }
             // Keeps scrolling while the mouse is held above or below.
-            let beyond = (pointer.y - scroll.view.max.y).max(0.0) - (scroll.view.min.y - pointer.y).max(0.0);
+            let beyond =
+                (pointer.y - scroll.view.max.y).max(0.0) - (scroll.view.min.y - pointer.y).max(0.0);
             if beyond != 0.0 {
                 scroll.move_by(beyond.clamp(-30.0, 30.0));
                 ui.ctx().request_repaint();
@@ -241,10 +313,21 @@ impl LogView {
             && let Some((place, _)) = self.selection
         {
             let start = Place { letter: 0, ..place };
-            self.selection = Some((start, Place { letter: usize::MAX, ..place }));
+            self.selection = Some((
+                start,
+                Place {
+                    letter: usize::MAX,
+                    ..place
+                },
+            ));
         }
         if response.has_focus() {
-            let copy = ui.input(|input| input.events.iter().any(|event| matches!(event, Event::Copy)));
+            let copy = ui.input(|input| {
+                input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, Event::Copy))
+            });
             if copy && self.has_selection() {
                 ui.ctx().copy_text(self.selected_text());
             }
@@ -254,15 +337,32 @@ impl LogView {
         }
     }
 
-    fn paint_line(&self, ui: &Ui, at: Pos2, galley: &Arc<Galley>, selected: Option<(Place, Place)>, number: usize) {
+    fn paint_line(
+        &self,
+        ui: &Ui,
+        at: Pos2,
+        galley: &Arc<Galley>,
+        selected: Option<(Place, Place)>,
+        number: usize,
+    ) {
         let s = style();
         let painter = ui.painter();
         painter.add(Shape::Text(TextShape::new(at, galley.clone(), s.text)));
-        let Some((start, end)) = selected.filter(|(start, end)| (start.line..=end.line).contains(&number)) else {
+        let Some((start, end)) =
+            selected.filter(|(start, end)| (start.line..=end.line).contains(&number))
+        else {
             return;
         };
-        let first = if number == start.line { start.letter } else { 0 };
-        let last = if number == end.line { end.letter } else { usize::MAX };
+        let first = if number == start.line {
+            start.letter
+        } else {
+            0
+        };
+        let last = if number == end.line {
+            end.letter
+        } else {
+            usize::MAX
+        };
         let mut letter = 0;
         for (index, row) in galley.rows.iter().enumerate() {
             let count = row.glyphs.len();
@@ -272,9 +372,14 @@ impl LogView {
             if from < to || through && from <= letter + count {
                 let x = |letter_in_row: usize| galley_x(row, letter_in_row);
                 let left = at.x + x(from - letter);
-                let right = if through { ui.clip_rect().max.x } else { at.x + x(to - letter) };
+                let right = if through {
+                    ui.clip_rect().max.x
+                } else {
+                    at.x + x(to - letter)
+                };
                 let top = at.y + index as f32 * FONT.line_height();
-                let mark = Rect::from_min_max(pos2(left, top), pos2(right, top + FONT.line_height()));
+                let mark =
+                    Rect::from_min_max(pos2(left, top), pos2(right, top + FONT.line_height()));
                 let painter = painter.with_clip_rect(mark.intersect(painter.clip_rect()));
                 painter.rect_filled(mark, 0.0, s.select);
                 let mut text = TextShape::new(at, galley.clone(), s.text);
@@ -290,7 +395,10 @@ impl LogView {
 fn galley_x(row: &egui::epaint::text::PlacedRow, letter: usize) -> f32 {
     match row.glyphs.get(letter) {
         Some(glyph) => glyph.pos.x,
-        None => row.glyphs.last().map_or(0.0, |glyph| glyph.pos.x + glyph.advance_width),
+        None => row
+            .glyphs
+            .last()
+            .map_or(0.0, |glyph| glyph.pos.x + glyph.advance_width),
     }
 }
 

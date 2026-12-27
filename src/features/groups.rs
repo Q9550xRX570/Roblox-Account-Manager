@@ -21,8 +21,16 @@ impl Groups {
     pub fn open(data_dir: &Path) -> Self {
         fn read(value: Value) -> Option<Data> {
             let names = value.as_object()?.get("groups").and_then(Value::as_array);
-            let names = names.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-            let assignments = value["assignments"].as_object().cloned().unwrap_or_default();
+            let names = names
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            let assignments = value["assignments"]
+                .as_object()
+                .cloned()
+                .unwrap_or_default();
             Some(Data { names, assignments })
         }
         Self(Stored::open(
@@ -42,13 +50,16 @@ impl Groups {
     }
 
     pub fn of(&self, username: &str) -> Option<String> {
-        self.0.with(|data| data.assignments.get(username)?.as_str().map(str::to_owned))
+        self.0
+            .with(|data| data.assignments.get(username)?.as_str().map(str::to_owned))
     }
 
     pub fn assignments(&self) -> HashMap<String, String> {
         self.0.with(|data| {
             let assigned = data.assignments.iter();
-            assigned.filter_map(|(user, group)| Some((user.clone(), group.as_str()?.to_owned()))).collect()
+            assigned
+                .filter_map(|(user, group)| Some((user.clone(), group.as_str()?.to_owned())))
+                .collect()
         })
     }
 
@@ -88,7 +99,9 @@ impl Groups {
             if new.is_empty() || new == old || data.names.iter().any(|known| known == new) {
                 return false;
             }
-            let Some(name) = data.names.iter_mut().find(|known| *known == old) else { return false };
+            let Some(name) = data.names.iter_mut().find(|known| *known == old) else {
+                return false;
+            };
             *name = new.to_owned();
             for group in data.assignments.values_mut().filter(|group| *group == old) {
                 *group = new.into();

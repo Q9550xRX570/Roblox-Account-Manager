@@ -8,8 +8,8 @@ use egui::{Align2, Color32, CursorIcon, Key, PointerButton, Pos2, Rect, Sense, U
 
 use crate::accounts::encryption::Method;
 use crate::accounts::list;
-use crate::features::games::Game;
 use crate::features::activity::Usage;
+use crate::features::games::Game;
 use crate::ui::account_row::{AccountRow, ROW, SMALL, paint_avatar};
 use crate::ui::app::{Action, App, Core};
 use crate::ui::fonts::Font;
@@ -19,8 +19,8 @@ use crate::ui::pictures;
 use crate::ui::style::style;
 use crate::ui::text;
 use crate::ui::widgets::{
-    Field, Look, Menu, Scroll, SplitButton, area, button, clipped, combo_field, list_frame, pointer_over, strip,
-    tip,
+    Field, Look, Menu, Scroll, SplitButton, area, button, clipped, combo_field, list_frame,
+    pointer_over, strip, tip,
 };
 
 const RIGHT_PANEL: f32 = 228.0;
@@ -145,9 +145,12 @@ impl AccountsPage {
                 flagged: account.cookie_valid == Some(false),
             })
             .collect();
-        self.selected.retain(|name| rows.iter().any(|row| row.name == *name));
-        let current_is_visible =
-            self.current.as_ref().is_some_and(|current| rows.iter().any(|row| row.name == *current));
+        self.selected
+            .retain(|name| rows.iter().any(|row| row.name == *name));
+        let current_is_visible = self
+            .current
+            .as_ref()
+            .is_some_and(|current| rows.iter().any(|row| row.name == *current));
         if !current_is_visible {
             self.current = rows.first().map(|row| row.name.clone());
             self.anchor.clone_from(&self.current);
@@ -167,8 +170,16 @@ impl AccountsPage {
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
         self.update_rows(core);
         let split = rect.max.x - RIGHT_PANEL;
-        self.center(core, ui, Rect::from_min_max(rect.min, pos2(split, rect.max.y)));
-        self.right(core, ui, Rect::from_min_max(pos2(split, rect.min.y), rect.max));
+        self.center(
+            core,
+            ui,
+            Rect::from_min_max(rect.min, pos2(split, rect.max.y)),
+        );
+        self.right(
+            core,
+            ui,
+            Rect::from_min_max(pos2(split, rect.min.y), rect.max),
+        );
     }
 
     fn center(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
@@ -177,13 +188,27 @@ impl AccountsPage {
         let width = rect.width() - 20.0;
         let top = rect.min.y;
         let title = area(left, top + 10.0, width, 17.0);
-        text::label(ui.painter(), title, Align2::LEFT_CENTER, "Account List", Font::bold(13.0), s.text);
+        text::label(
+            ui.painter(),
+            title,
+            Align2::LEFT_CENTER,
+            "Account List",
+            Font::bold(13.0),
+            s.text,
+        );
         let (label, color) = match core.store.encryption_method() {
             Method::Hardware => ("[HARDWARE ENCRYPTED]", Color32::from_rgb(0x90, 0xEE, 0x90)),
             Method::Password => ("[PASSWORD ENCRYPTED]", Color32::from_rgb(0x87, 0xCE, 0xEB)),
             Method::None => ("[NOT ENCRYPTED]", Color32::from_rgb(0xFF, 0xB6, 0xC1)),
         };
-        text::label(ui.painter(), title, Align2::RIGHT_CENTER, label, Font::bold(32.0 / 3.0), color);
+        text::label(
+            ui.painter(),
+            title,
+            Align2::RIGHT_CENTER,
+            label,
+            Font::bold(32.0 / 3.0),
+            color,
+        );
 
         let field = Field::new("search", &mut self.search)
             .placeholder("Search accounts (Ctrl+F)")
@@ -192,7 +217,9 @@ impl AccountsPage {
             .select_all(self.focus_search);
         self.focus_search = false;
         let response = field.show(ui, area(left, top + 35.0, width, 34.0));
-        if response.has_focus() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+        if response.has_focus()
+            && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape))
+        {
             self.search.clear();
         }
 
@@ -201,7 +228,12 @@ impl AccountsPage {
         let list = Rect::from_min_max(pos2(left, top + 115.0), pos2(left + width, bottom - 8.0));
         self.list(core, ui, list);
 
-        let add = SplitButton { text: "Add Account", icon: Icon::Plus, primary: false, tip: "" };
+        let add = SplitButton {
+            text: "Add Account",
+            icon: Icon::Plus,
+            primary: false,
+            tip: "",
+        };
         let pressed = add.show(ui, area(left, bottom, width - 92.0, 36.0));
         if pressed.clicked {
             core.act(|app| app.add_account(String::new()));
@@ -215,7 +247,10 @@ impl AccountsPage {
             core.open_menu(at, menu);
         }
         let remove = button("Remove").icon(Icon::Trash).font(Font::regular(12.0));
-        if remove.show(ui, area(left + width - 86.0, bottom, 86.0, 36.0)).clicked() {
+        if remove
+            .show(ui, area(left + width - 86.0, bottom, 86.0, 36.0))
+            .clicked()
+        {
             core.act(App::ask_to_remove_accounts);
         }
     }
@@ -223,9 +258,13 @@ impl AccountsPage {
     fn group_tabs(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
         let mut tabs: Vec<(Option<&str>, f32)> = Vec::new();
         let font = Font::regular(10.0);
-        let names = std::iter::once(None).chain(self.group_names.iter().map(|name| Some(name.as_str())));
+        let names =
+            std::iter::once(None).chain(self.group_names.iter().map(|name| Some(name.as_str())));
         for name in names {
-            tabs.push((name, button(name.unwrap_or("All")).font(font).width(ui.painter())));
+            tabs.push((
+                name,
+                button(name.unwrap_or("All")).font(font).width(ui.painter()),
+            ));
         }
         let length = tabs.iter().map(|(_, width)| width + 4.0).sum::<f32>() + 24.0;
         let mut picked = None;
@@ -248,7 +287,11 @@ impl AccountsPage {
                 }
                 x += width + 4.0;
             }
-            let add = button("+").look(Look::GroupTab(false)).font(font).padding(0.0).tip("Create new group");
+            let add = button("+")
+                .look(Look::GroupTab(false))
+                .font(font)
+                .padding(0.0)
+                .tip("Create new group");
             if add.show(ui, area(x, corner.y, 24.0, 22.0)).clicked() {
                 core.act(App::ask_for_new_group);
             }
@@ -261,8 +304,14 @@ impl AccountsPage {
         {
             let mut menu: Menu<Action> = Menu::default();
             let other = name.clone();
-            menu.add("Rename", Box::new(move |app: &mut App| app.ask_to_rename_group(name)));
-            menu.add("Delete", Box::new(move |app: &mut App| app.ask_to_delete_group(other)));
+            menu.add(
+                "Rename",
+                Box::new(move |app: &mut App| app.ask_to_rename_group(name)),
+            );
+            menu.add(
+                "Delete",
+                Box::new(move |app: &mut App| app.ask_to_delete_group(other)),
+            );
             core.open_menu(at, menu);
         }
     }
@@ -279,7 +328,14 @@ impl AccountsPage {
             };
             let line = area(inner.min.x + 9.0, inner.min.y, inner.width() - 9.0, 22.0);
             clipped(ui, "empty", inner, |ui| {
-                text::label(ui.painter(), line, Align2::LEFT_CENTER, message, SMALL, s.muted);
+                text::label(
+                    ui.painter(),
+                    line,
+                    Align2::LEFT_CENTER,
+                    message,
+                    SMALL,
+                    s.muted,
+                );
             });
             return;
         }
@@ -309,7 +365,12 @@ impl AccountsPage {
         clipped(ui, "accounts", scroll.view, |ui| {
             let first = row_at(scroll.view.min.y);
             for (index, row) in rows.iter().enumerate().skip(first) {
-                let place = area(origin.x, origin.y + index as f32 * ROW, scroll.view.width(), ROW);
+                let place = area(
+                    origin.x,
+                    origin.y + index as f32 * ROW,
+                    scroll.view.width(),
+                    ROW,
+                );
                 if place.min.y > scroll.view.max.y {
                     break;
                 }
@@ -333,8 +394,10 @@ impl AccountsPage {
         let position = |name: &str| self.rows.iter().position(|row| row.name == name);
         let end = position(name).unwrap_or(0);
         let start = self.anchor.as_deref().and_then(position).unwrap_or(end);
-        self.selected =
-            self.rows[start.min(end)..=start.max(end)].iter().map(|row| row.name.clone()).collect();
+        self.selected = self.rows[start.min(end)..=start.max(end)]
+            .iter()
+            .map(|row| row.name.clone())
+            .collect();
         self.current = Some(name.to_owned());
     }
 
@@ -355,7 +418,10 @@ impl AccountsPage {
         }
         let several = core.settings.flag("enable_multi_select", false);
         ui.memory_mut(|memory| {
-            let filter = egui::EventFilter { vertical_arrows: true, ..Default::default() };
+            let filter = egui::EventFilter {
+                vertical_arrows: true,
+                ..Default::default()
+            };
             memory.set_focus_lock_filter(id, filter);
         });
         let last = self.rows.len().saturating_sub(1);
@@ -381,7 +447,11 @@ impl AccountsPage {
             } else {
                 None
             };
-            (target, input.modifiers.shift, input.modifiers.command && pressed(Key::A))
+            (
+                target,
+                input.modifiers.shift,
+                input.modifiers.command && pressed(Key::A),
+            )
         });
         if all && several {
             self.selected = self.rows.iter().map(|row| row.name.clone()).collect();
@@ -459,13 +529,20 @@ impl AccountsPage {
             } else if now - press.since >= HOLD {
                 press.dragging = true;
             } else {
-                ui.ctx().request_repaint_after_secs((HOLD - (now - press.since)) as f32);
+                ui.ctx()
+                    .request_repaint_after_secs((HOLD - (now - press.since)) as f32);
             }
         }
         if !down {
-            let Some(press) = self.press.take() else { return };
+            let Some(press) = self.press.take() else {
+                return;
+            };
             if press.dragging && moved > SLOP {
-                self.drop(core, rows, insert_position(rows.len(), pointer.y - scroll.origin().y));
+                self.drop(
+                    core,
+                    rows,
+                    insert_position(rows.len(), pointer.y - scroll.origin().y),
+                );
             } else if press.on_selection && !press.selecting {
                 self.select_only(&press.name);
             }
@@ -484,9 +561,20 @@ impl AccountsPage {
         if press.dragging {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
             let name = press.name.clone();
-            let more = if self.selected.contains(&name) { self.selected.len().max(1) - 1 } else { 0 };
-            let label = if more > 0 { format!("{name}  +{more} more") } else { name.clone() };
-            let user_id = rows.iter().find(|row| row.name == name).map(|row| row.user_id.clone());
+            let more = if self.selected.contains(&name) {
+                self.selected.len().max(1) - 1
+            } else {
+                0
+            };
+            let label = if more > 0 {
+                format!("{name}  +{more} more")
+            } else {
+                name.clone()
+            };
+            let user_id = rows
+                .iter()
+                .find(|row| row.name == name)
+                .map(|row| row.user_id.clone());
             drag_note(ui, &label, Font::semibold(12.0), |painter, slot| {
                 paint_avatar(core, painter, slot, user_id.as_deref().unwrap_or(""));
             });
@@ -516,7 +604,9 @@ impl AccountsPage {
 
     /// The line that shows where moved accounts go.
     fn drop_mark(&self, ui: &Ui, scroll: &Scroll, rows: usize) {
-        let Some(pointer) = ui.input(|input| input.pointer.latest_pos()) else { return };
+        let Some(pointer) = ui.input(|input| input.pointer.latest_pos()) else {
+            return;
+        };
         if !self.press.as_ref().is_some_and(|press| press.dragging) {
             return;
         }
@@ -525,11 +615,19 @@ impl AccountsPage {
         if target == rows {
             y -= 1.0;
         }
-        ui.painter().rect_filled(area(scroll.view.min.x, y, scroll.view.width(), 2.0), 0.0, style().accent);
+        ui.painter().rect_filled(
+            area(scroll.view.min.x, y, scroll.view.width(), 2.0),
+            0.0,
+            style().accent,
+        );
     }
 
     fn drop(&mut self, core: &mut Core, rows: &[Row], target: usize) {
-        let names = if self.selected.is_empty() { return } else { self.selected.clone() };
+        let names = if self.selected.is_empty() {
+            return;
+        } else {
+            self.selected.clone()
+        };
         let before = rows.get(target).map(|row| row.name.clone());
         let visible: Vec<String> = rows.iter().map(|row| row.name.clone()).collect();
         core.act(move |app| app.move_accounts(names, before, visible));
@@ -537,7 +635,11 @@ impl AccountsPage {
 
     fn account_menu(&mut self, core: &mut Core, at: Pos2, name: &str) {
         let several = self.selected.len() > 1;
-        let targets = if several { self.selected.clone() } else { vec![name.to_owned()] };
+        let targets = if several {
+            self.selected.clone()
+        } else {
+            vec![name.to_owned()]
+        };
         let hidden = crate::features::headless::auto_hide(&core.settings);
         let all_hidden = targets.iter().all(|name| hidden.contains(name));
 
@@ -546,7 +648,14 @@ impl AccountsPage {
         menu.add("Edit Note", Box::new(App::ask_for_note));
         let names = targets.clone();
         let check: Action = Box::new(move |app| app.check_cookies(names));
-        menu.add(if several { "Check Cookies" } else { "Check Cookie" }, check);
+        menu.add(
+            if several {
+                "Check Cookies"
+            } else {
+                "Check Cookie"
+            },
+            check,
+        );
         let names = targets.clone();
         let hide: Action = Box::new(move |app| app.set_auto_hide(&names, !all_hidden));
         menu.add("Auto Hide Window", hide).checked(all_hidden);
@@ -570,11 +679,17 @@ impl AccountsPage {
         let mut groups: Menu<Action> = Menu::default();
         for group in &self.group_names {
             let (names, target) = (targets.clone(), group.clone());
-            groups.add(group.clone(), Box::new(move |app: &mut App| app.assign_group(&names, Some(&target))));
+            groups.add(
+                group.clone(),
+                Box::new(move |app: &mut App| app.assign_group(&names, Some(&target))),
+            );
         }
         groups.line();
         let names = targets.clone();
-        groups.add("Remove from Group", Box::new(move |app: &mut App| app.assign_group(&names, None)));
+        groups.add(
+            "Remove from Group",
+            Box::new(move |app: &mut App| app.assign_group(&names, None)),
+        );
         menu.sub("Move to Group", groups);
         menu.line();
         menu.add("Remove Account", Box::new(App::ask_to_remove_accounts));
@@ -590,9 +705,23 @@ impl AccountsPage {
         let missing = (501.0 - rect.height()).clamp(0.0, 13.0);
         let at = |y: f32, height: f32| area(left, rect.min.y + y, width, height);
         let muted = |ui: &Ui, rect: Rect, label: &str| {
-            text::label(ui.painter(), rect, Align2::LEFT_CENTER, label, SMALL, s.muted);
+            text::label(
+                ui.painter(),
+                rect,
+                Align2::LEFT_CENTER,
+                label,
+                SMALL,
+                s.muted,
+            );
         };
-        text::label(ui.painter(), at(10.0, 17.0), Align2::LEFT_CENTER, "Actions", Font::bold(13.0), s.text);
+        text::label(
+            ui.painter(),
+            at(10.0, 17.0),
+            Align2::LEFT_CENTER,
+            "Actions",
+            Font::bold(13.0),
+            s.text,
+        );
         muted(ui, at(35.0, 15.0), &self.game_name);
         muted(ui, at(58.0, 26.0), "Place ID");
         let small = |y: f32| area(left + width - 18.0, rect.min.y + y, 18.0, 26.0);
@@ -607,7 +736,9 @@ impl AccountsPage {
             core.act(App::open_games_selector);
         }
 
-        let field = Field::new("place", &mut self.place_id).placeholder("e.g. 10449761463").indent(14.0);
+        let field = Field::new("place", &mut self.place_id)
+            .placeholder("e.g. 10449761463")
+            .indent(14.0);
         field.show(ui, at(92.0, 34.0));
         muted(ui, at(134.0, 15.0), "Private Server Link (Optional)");
         let field = Field::new("server", &mut self.private_server)
@@ -618,12 +749,20 @@ impl AccountsPage {
         if combo_field(ui, "server", at(157.0, 34.0)) {
             let below = at(157.0, 34.0).left_bottom();
             let mut menu: Menu<Action> = Menu::default();
-            menu.add("Private Server Manager", Box::new(App::open_private_servers));
+            menu.add(
+                "Private Server Manager",
+                Box::new(App::open_private_servers),
+            );
             core.open_menu(below, menu);
         }
         self.watch_inputs(core);
 
-        let join = SplitButton { text: "Join Place ID", icon: Icon::Enter, primary: true, tip: "" };
+        let join = SplitButton {
+            text: "Join Place ID",
+            icon: Icon::Enter,
+            primary: true,
+            tip: "",
+        };
         let pressed = join.show(ui, at(199.0, 36.0));
         if pressed.clicked {
             core.act(App::join_place);
@@ -640,7 +779,12 @@ impl AccountsPage {
         let logo = ui.interact(small(247.0), ui.scope_id().with("discord"), Sense::click());
         pictures::paint(
             ui.painter(),
-            area(small(247.0).min.x + 1.0, small(247.0).min.y + 5.0, 16.0, 16.0),
+            area(
+                small(247.0).min.x + 1.0,
+                small(247.0).min.y + 5.0,
+                16.0,
+                16.0,
+            ),
             "discord",
             pictures::Shape::Square,
             pictures::discord_logo,
@@ -655,14 +799,25 @@ impl AccountsPage {
         self.recent_games(core, ui, at(277.0, 90.0 - (missing - 8.0).max(0.0)));
 
         let center = |label, icon| button(label).icon(icon);
-        if center("Edit Note", Icon::Pencil).show(ui, at(375.0 - missing, 32.0)).clicked() {
+        if center("Edit Note", Icon::Pencil)
+            .show(ui, at(375.0 - missing, 32.0))
+            .clicked()
+        {
             core.act(App::ask_for_note);
         }
-        if center("Refresh List", Icon::Refresh).show(ui, at(415.0 - missing, 32.0)).clicked() {
+        if center("Refresh List", Icon::Refresh)
+            .show(ui, at(415.0 - missing, 32.0))
+            .clicked()
+        {
             self.rows_key = None;
             core.act(App::refresh_accounts);
         }
-        let home = SplitButton { text: "Launch Roblox Home", icon: Icon::Home, primary: false, tip: "" };
+        let home = SplitButton {
+            text: "Launch Roblox Home",
+            icon: Icon::Home,
+            primary: false,
+            tip: "",
+        };
         let pressed = home.show(ui, at(455.0 - missing, 36.0));
         if pressed.clicked {
             core.act(App::launch_home);
@@ -715,7 +870,11 @@ impl AccountsPage {
         let inner = list_frame(ui, rect);
         let s = style();
         let games = std::mem::take(&mut self.recent);
-        let rows = crate::ui::widgets::Rows { height: 22.0, count: games.len(), reveal: None };
+        let rows = crate::ui::widgets::Rows {
+            height: 22.0,
+            count: games.len(),
+            reveal: None,
+        };
         rows.show(ui, "recent", inner, |ui, index, row| {
             let game = &games[index];
             let response = ui.interact(row, ui.scope_id().with(index), Sense::click());
@@ -725,11 +884,30 @@ impl AccountsPage {
             if self.recent_selected == Some(index) {
                 ui.painter().rect_filled(row, 0.0, s.select);
             }
-            let name = if game.name.is_empty() { &game.place_id } else { &game.name };
-            let label = if game.private_server.is_empty() { name.clone() } else { format!("[P] {name}") };
-            let line = Rect::from_min_max(pos2(row.min.x + 9.0, row.min.y), pos2(row.max.x - 3.0, row.max.y));
+            let name = if game.name.is_empty() {
+                &game.place_id
+            } else {
+                &game.name
+            };
+            let label = if game.private_server.is_empty() {
+                name.clone()
+            } else {
+                format!("[P] {name}")
+            };
+            let line = Rect::from_min_max(
+                pos2(row.min.x + 9.0, row.min.y),
+                pos2(row.max.x - 3.0, row.max.y),
+            );
             let elide = text::Elide::Right;
-            text::elided(ui.painter(), line, Align2::LEFT_CENTER, &label, SMALL, s.text, elide);
+            text::elided(
+                ui.painter(),
+                line,
+                Align2::LEFT_CENTER,
+                &label,
+                SMALL,
+                s.text,
+                elide,
+            );
             if response.double_clicked() {
                 self.place_id.clone_from(&game.place_id);
                 self.private_server.clone_from(&game.private_server);
@@ -739,7 +917,10 @@ impl AccountsPage {
             {
                 let game = game.clone();
                 let mut menu: Menu<Action> = Menu::default();
-                menu.add("Delete", Box::new(move |app: &mut App| app.delete_recent_game(&game)));
+                menu.add(
+                    "Delete",
+                    Box::new(move |app: &mut App| app.delete_recent_game(&game)),
+                );
                 core.open_menu(at, menu);
             }
         });
@@ -781,17 +962,36 @@ fn paint_row(core: &Core, ui: &Ui, rect: Rect, row: &Row, selected: bool, usage:
     if row.plus {
         let badge = line.reserve(16.0, 6.0);
         let badge = area(badge.min.x, badge.min.y + 6.0, 16.0, 16.0);
-        Icon::RobloxPlus.paint(line.painter(), badge.min + vec2(1.0, 1.0), 14.0, Color32::WHITE);
-        let response = ui.interact(badge, ui.scope_id().with(("plus", &row.name)), Sense::hover());
+        Icon::RobloxPlus.paint(
+            line.painter(),
+            badge.min + vec2(1.0, 1.0),
+            14.0,
+            Color32::WHITE,
+        );
+        let response = ui.interact(
+            badge,
+            ui.scope_id().with(("plus", &row.name)),
+            Sense::hover(),
+        );
         tip(ui, &response, "Roblox Plus");
     }
     line.note(&row.note);
     if let Some(usage) = usage {
         let small = Font::regular(10.0);
         line.line(4.0);
-        line.put(&format!("{:.0} MB", usage.ram_mb), small, s.accent_text, 4.0);
+        line.put(
+            &format!("{:.0} MB", usage.ram_mb),
+            small,
+            s.accent_text,
+            4.0,
+        );
         line.line(4.0);
         line.put(&format!("{:.1}%", usage.cpu_percent), small, s.success, 4.0);
     }
-    line.explain(ui, name, &row.name, &core.cookie_status(&row.name, row.flagged));
+    line.explain(
+        ui,
+        name,
+        &row.name,
+        &core.cookie_status(&row.name, row.flagged),
+    );
 }

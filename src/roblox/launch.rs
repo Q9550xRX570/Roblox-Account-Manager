@@ -5,8 +5,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::share_link;
 use super::api;
+use super::share_link;
 use crate::accounts::encryption::random_bytes;
 use crate::core::{Failure, Outcome, paths};
 use crate::features::diagnostics::redact;
@@ -40,7 +40,10 @@ pub struct Started {
 }
 
 fn is_word(text: &str, extra: &str) -> bool {
-    (1..=64).contains(&text.len()) && text.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+    (1..=64).contains(&text.len())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
 }
 
 /// Reads the private server field. Fills in the place if the link names it.
@@ -58,7 +61,9 @@ fn read_private_server(target: &mut Destination, cookie: &str) -> Outcome<Option
         say!("[INFO] Private server link code extracted");
         found.link_code
     } else {
-        say!("[ERROR] Invalid private server input. Expected a numeric code, VIP URL, or share link.");
+        say!(
+            "[ERROR] Invalid private server input. Expected a numeric code, VIP URL, or share link."
+        );
         return Err(Failure::new(
             "PRIVATE_SERVER_INVALID",
             "Invalid Private Server",
@@ -81,7 +86,13 @@ fn is_digits(text: &str) -> bool {
     (1..=20).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-fn build_url(ticket: &str, time: u128, tracker: u64, target: &Destination, link_code: Option<&str>) -> String {
+fn build_url(
+    ticket: &str,
+    time: u128,
+    tracker: u64,
+    target: &Destination,
+    link_code: Option<&str>,
+) -> String {
     let mut url = format!("roblox-player:1+launchmode:play+gameinfo:{ticket}+launchtime:{time}");
     if !target.place_id.is_empty() {
         url += &format!(
@@ -99,7 +110,12 @@ fn build_url(ticket: &str, time: u128, tracker: u64, target: &Destination, link_
 }
 
 /// Signs in and starts Roblox. Takes a few seconds because of the web requests.
-pub fn launch(username: &str, cookie: &str, target: &Destination, launcher: &Launcher) -> Outcome<Started> {
+pub fn launch(
+    username: &str,
+    cookie: &str,
+    target: &Destination,
+    launcher: &Launcher,
+) -> Outcome<Started> {
     if username.trim().is_empty() {
         return Err(Failure::new(
             "ACCOUNT_MISSING",
@@ -128,12 +144,20 @@ pub fn launch(username: &str, cookie: &str, target: &Destination, launcher: &Lau
     }
 
     say!("[INFO] Getting authentication ticket for {username}...");
-    let ticket = api::auth_ticket(cookie)
-        .inspect_err(|failure| say!("[ERROR] Failed to get authentication ticket: {}", failure.code))?;
+    let ticket = api::auth_ticket(cookie).inspect_err(|failure| {
+        say!(
+            "[ERROR] Failed to get authentication ticket: {}",
+            failure.code
+        )
+    })?;
     say!("[SUCCESS] Got authentication ticket!");
 
-    let tracker = 1_000_000_000_000_000 + u64::from_le_bytes(random_bytes()) % 8_000_000_000_000_000;
-    let time = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+    let tracker =
+        1_000_000_000_000_000 + u64::from_le_bytes(random_bytes()) % 8_000_000_000_000_000;
+    let time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
     let home = target.place_id.is_empty() && target.private_server.is_empty();
     let link_code = read_private_server(&mut target, cookie)?;
     if home {
@@ -156,10 +180,16 @@ pub fn launch(username: &str, cookie: &str, target: &Destination, launcher: &Lau
         }
         say!("[INFO] Launcher: {}", launcher.kind);
     }
-    open(&build_url(&ticket, time, tracker, &target, link_code.as_deref()), launcher)?;
+    open(
+        &build_url(&ticket, time, tracker, &target, link_code.as_deref()),
+        launcher,
+    )?;
     // Roblox may show a different tracker in its log. This one was given to the client,
     // so the client can be found again.
-    Ok(Started { tracker: tracker.to_string(), time: time as f64 / 1000.0 })
+    Ok(Started {
+        tracker: tracker.to_string(),
+        time: time as f64 / 1000.0,
+    })
 }
 
 fn start(program: &Path, arguments: &[&str]) -> Outcome {
@@ -228,7 +258,10 @@ fn open(url: &str, launcher: &Launcher) -> Outcome {
                     "Choose a custom launcher executable in Roblox Launcher settings.",
                 ));
             }
-            if !path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("exe")) {
+            if !path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+            {
                 return Err(Failure::new(
                     "CUSTOM_LAUNCHER_INVALID",
                     "Invalid Custom Launcher",
@@ -245,11 +278,16 @@ fn open(url: &str, launcher: &Launcher) -> Outcome {
                 .detail(format!("Expected path: {}", path.display())));
             }
             start(path, &[url])?;
-            say!("[SUCCESS] Launched with Custom Launcher: {}", path.display());
+            say!(
+                "[SUCCESS] Launched with Custom Launcher: {}",
+                path.display()
+            );
         }
         kind @ ("bloxstrap" | "fishstrap" | "froststrap" | "voidstrap") => {
             let name = format!("{}{}", kind[..1].to_uppercase(), &kind[1..]);
-            let path = paths::local_app_data().join(&name).join(format!("{name}.exe"));
+            let path = paths::local_app_data()
+                .join(&name)
+                .join(format!("{name}.exe"));
             if !path.exists() {
                 return Err(Failure::new(
                     "LAUNCHER_NOT_FOUND",
@@ -263,7 +301,8 @@ fn open(url: &str, launcher: &Launcher) -> Outcome {
         }
         "client" => {
             quarantine_installers();
-            let (version, path) = newest_client(&paths::local_app_data().join("Roblox").join("Versions"))?;
+            let (version, path) =
+                newest_client(&paths::local_app_data().join("Roblox").join("Versions"))?;
             start(&path, &[url])?;
             say!("[SUCCESS] Launched with Roblox Client from {version}!");
         }
@@ -280,10 +319,17 @@ fn open(url: &str, launcher: &Launcher) -> Outcome {
 }
 
 fn version_folders(versions: &Path) -> Vec<(String, PathBuf)> {
-    let Ok(entries) = fs::read_dir(versions) else { return Vec::new() };
+    let Ok(entries) = fs::read_dir(versions) else {
+        return Vec::new();
+    };
     entries
         .flatten()
-        .map(|entry| (entry.file_name().to_string_lossy().into_owned(), entry.path()))
+        .map(|entry| {
+            (
+                entry.file_name().to_string_lossy().into_owned(),
+                entry.path(),
+            )
+        })
         .filter(|(name, path)| name.starts_with("version-") && path.is_dir())
         .collect()
 }
@@ -339,7 +385,11 @@ fn quarantine_installers_in(local: &Path) {
         let target = quarantine_dir(local).join(name.trim_start_matches("version-"));
         let moved = fs::create_dir_all(&target).and_then(|()| {
             let target = target.join(INSTALLER);
-            if target.exists() { Ok(false) } else { fs::rename(&installer, &target).map(|()| true) }
+            if target.exists() {
+                Ok(false)
+            } else {
+                fs::rename(&installer, &target).map(|()| true)
+            }
         });
         match moved {
             Ok(true) => say!("[INFO] Moved installer from {name}"),
@@ -355,7 +405,9 @@ pub fn restore_installers() {
 
 fn restore_installers_in(local: &Path) {
     let quarantine = quarantine_dir(local);
-    let Ok(entries) = fs::read_dir(&quarantine) else { return };
+    let Ok(entries) = fs::read_dir(&quarantine) else {
+        return;
+    };
     for entry in entries.flatten() {
         let installer = entry.path().join(INSTALLER);
         let name = format!("version-{}", entry.file_name().to_string_lossy());
@@ -387,7 +439,10 @@ mod tests {
     }
 
     fn launcher(kind: &str) -> Launcher {
-        Launcher { kind: kind.into(), custom_path: String::new() }
+        Launcher {
+            kind: kind.into(),
+            custom_path: String::new(),
+        }
     }
 
     #[test]
@@ -398,27 +453,45 @@ mod tests {
                      &browserTrackerId=9&placeId=77&isPlayTogetherGame=false";
         let build = |target: &Destination, code| build_url("TICKET", 5, 9, target, code);
         assert_eq!(build(&target("", "", ""), None), format!("{head}{tail}"));
-        assert_eq!(build(&target("77", "", ""), None), format!("{head}{place}{tail}"));
-        assert_eq!(build(&target("77", "", "j-1"), None), format!("{head}{place}&gameId=j-1{tail}"));
-        assert_eq!(build(&target("77", "", "j-1"), Some("c")), format!("{head}{place}&linkCode=c{tail}"));
+        assert_eq!(
+            build(&target("77", "", ""), None),
+            format!("{head}{place}{tail}")
+        );
+        assert_eq!(
+            build(&target("77", "", "j-1"), None),
+            format!("{head}{place}&gameId=j-1{tail}")
+        );
+        assert_eq!(
+            build(&target("77", "", "j-1"), Some("c")),
+            format!("{head}{place}&linkCode=c{tail}")
+        );
     }
 
     #[test]
     fn wrong_input_is_refused_before_anything_starts() {
         set(|request| {
-            if request.headers.iter().any(|(name, _)| *name == "X-CSRF-TOKEN") {
+            if request
+                .headers
+                .iter()
+                .any(|(name, _)| *name == "X-CSRF-TOKEN")
+            {
                 reply_with(200, "rbx-authentication-ticket", "T")
             } else {
                 reply_with(403, "x-csrf-token", "t")
             }
         });
         let code = |name: &str, target: &Destination| {
-            launch(name, "c", target, &launcher("nothing")).unwrap_err().code
+            launch(name, "c", target, &launcher("nothing"))
+                .unwrap_err()
+                .code
         };
         assert_eq!(code(" ", &target("1", "", "")), "ACCOUNT_MISSING");
         assert_eq!(code("A", &target("12a", "", "")), "PLACE_ID_INVALID");
         assert_eq!(code("A", &target("1", "", "a&b")), "JOB_ID_INVALID");
-        assert_eq!(code("A", &target("1", "hello", "")), "PRIVATE_SERVER_INVALID");
+        assert_eq!(
+            code("A", &target("1", "hello", "")),
+            "PRIVATE_SERVER_INVALID"
+        );
         assert_eq!(code("A", &target("", "123", "")), "GAME_ID_MISSING");
         assert_eq!(code("A", &target("1", "", "")), "LAUNCHER_INVALID");
     }
@@ -427,10 +500,20 @@ mod tests {
     fn newest_version_is_used() {
         let folder = tempfile::tempdir().unwrap();
         let versions = folder.path().join("Versions");
-        assert_eq!(newest_client(&versions).unwrap_err().code, "ROBLOX_NOT_INSTALLED");
+        assert_eq!(
+            newest_client(&versions).unwrap_err().code,
+            "ROBLOX_NOT_INSTALLED"
+        );
         fs::create_dir_all(versions.join("version-old")).unwrap();
-        assert_eq!(newest_client(&versions).unwrap_err().code, "ROBLOX_EXECUTABLE_MISSING");
-        fs::write(versions.join("version-old").join("RobloxPlayerBeta.exe"), "").unwrap();
+        assert_eq!(
+            newest_client(&versions).unwrap_err().code,
+            "ROBLOX_EXECUTABLE_MISSING"
+        );
+        fs::write(
+            versions.join("version-old").join("RobloxPlayerBeta.exe"),
+            "",
+        )
+        .unwrap();
         assert_eq!(newest_client(&versions).unwrap().0, "version-old");
     }
 
