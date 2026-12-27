@@ -65,11 +65,7 @@ fn saved_size(settings: &Settings) -> Vec2 {
 impl MainWindow {
     pub fn new(core: &Core) -> Self {
         Self {
-            page: if core.store.config.is_setup_complete() {
-                Page::Accounts
-            } else {
-                Page::Setup
-            },
+            page: if core.store.config.is_setup_complete() { Page::Accounts } else { Page::Setup },
             opened_at: Some(f64::MIN),
             size: saved_size(&core.settings),
             visible: true,
@@ -120,9 +116,7 @@ impl MainWindow {
             placement: Placement::Over(WindowKey::Main),
             ..main.clone()
         });
-        std::iter::once(main.clone())
-            .chain(detached.collect::<Vec<_>>())
-            .collect()
+        std::iter::once(main.clone()).chain(detached.collect::<Vec<_>>()).collect()
     }
 
     fn tabs(&self) -> Vec<Page> {
@@ -138,31 +132,15 @@ impl MainWindow {
 }
 
 /// The little window that follows the mouse while something is moved.
-pub(super) fn drag_note(
-    ui: &Ui,
-    text: &str,
-    font: Font,
-    symbol: impl FnOnce(&egui::Painter, Rect),
-) {
-    let Some(pointer) = ui.input(|input| input.pointer.latest_pos()) else {
-        return;
-    };
+pub(super) fn drag_note(ui: &Ui, text: &str, font: Font, symbol: impl FnOnce(&egui::Painter, Rect)) {
+    let Some(pointer) = ui.input(|input| input.pointer.latest_pos()) else { return };
     let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("drag note"));
     let painter = ui.ctx().layer_painter(layer);
     let s = style();
     let width = 8.0 + 22.0 + 8.0 + text::width(&painter, text, font).ceil() + 12.0;
     let rect = Rect::from_min_size(pointer + vec2(4.0, 4.0), vec2(width, 34.0));
-    painter.rect(
-        rect,
-        6.0,
-        s.pressed,
-        egui::Stroke::new(1.0, s.hover),
-        egui::StrokeKind::Inside,
-    );
-    symbol(
-        &painter,
-        area(rect.min.x + 8.0, rect.min.y + 6.0, 22.0, 22.0),
-    );
+    painter.rect(rect, 6.0, s.pressed, egui::Stroke::new(1.0, s.hover), egui::StrokeKind::Inside);
+    symbol(&painter, area(rect.min.x + 8.0, rect.min.y + 6.0, 22.0, 22.0));
     let label = Rect::from_min_max(pos2(rect.min.x + 38.0, rect.min.y), rect.max);
     text::label(&painter, label, Align2::LEFT_CENTER, text, font, s.text);
 }
@@ -175,10 +153,7 @@ impl App {
         self.title_bar(ui, area(rect.min.x, rect.min.y, rect.width(), TITLE_BAR));
         let nav = self.nav_width(ui);
         let top = rect.min.y + TITLE_BAR;
-        self.navigation(
-            ui,
-            Rect::from_min_max(pos2(rect.min.x, top), pos2(rect.min.x + nav, rect.max.y)),
-        );
+        self.navigation(ui, Rect::from_min_max(pos2(rect.min.x, top), pos2(rect.min.x + nav, rect.max.y)));
 
         let page = self.main.page;
         let inside = Rect::from_min_max(pos2(rect.min.x + nav, top), rect.max);
@@ -223,36 +198,13 @@ impl App {
         }
         let painter = ui.painter();
         painter.rect_filled(rect, 0.0, s.panel);
-        painter.rect_filled(
-            area(rect.min.x, rect.max.y - 1.0, rect.width(), 1.0),
-            0.0,
-            s.line,
-        );
+        painter.rect_filled(area(rect.min.x, rect.max.y - 1.0, rect.width(), 1.0), 0.0, s.line);
         let icon = area(rect.min.x + 10.0, rect.min.y + 8.0, 16.0, 16.0);
-        pictures::paint(
-            painter,
-            icon,
-            "app",
-            pictures::Shape::Square,
-            pictures::app_icon,
-        );
+        pictures::paint(painter, icon, "app", pictures::Shape::Square, pictures::app_icon);
         let title = area(rect.min.x + 34.0, rect.min.y, 300.0, TITLE_BAR);
-        text::label(
-            painter,
-            title,
-            Align2::LEFT_CENTER,
-            TITLE,
-            Font::bold(12.0),
-            s.text,
-        );
+        text::label(painter, title, Align2::LEFT_CENTER, TITLE, Font::bold(12.0), s.text);
 
-        let small = |text, look| {
-            button(text)
-                .look(look)
-                .font(Font::regular(12.0))
-                .padding(0.0)
-                .no_focus_ring()
-        };
+        let small = |text, look| button(text).look(look).font(Font::regular(12.0)).padding(0.0).no_focus_ring();
         let place = |left: f32| area(rect.max.x - left, rect.min.y + 4.0, 30.0, 24.0);
         if small("-", Look::Title).show(ui, place(60.0)).clicked() {
             self.core.act(App::minimize);
@@ -264,8 +216,7 @@ impl App {
 
     fn nav_width(&mut self, ui: &Ui) -> f32 {
         *self.main.nav_width.get_or_insert_with(|| {
-            let widths =
-                DEFAULT_ORDER.map(|name| text::width(ui.painter(), name, Font::bold(12.0)).ceil());
+            let widths = DEFAULT_ORDER.map(|name| text::width(ui.painter(), name, Font::bold(12.0)).ceil());
             (widths.into_iter().fold(0.0, f32::max) + 64.0).max(122.0)
         })
     }
@@ -279,11 +230,7 @@ impl App {
             self.panel_menu(ui);
         }
 
-        let tabs = if setup {
-            vec![Page::Setup]
-        } else {
-            self.main.tabs()
-        };
+        let tabs = if setup { vec![Page::Setup] } else { self.main.tabs() };
         let top = rect.min.y + TABS_TOP;
         let left = rect.min.x + 8.0;
         let width = rect.width() - 16.0;
@@ -292,18 +239,10 @@ impl App {
             let checked = page == self.main.page;
             let tab = button(page.name())
                 .look(Look::Tab(checked))
-                .font(if checked {
-                    Font::bold(12.0)
-                } else {
-                    Font::regular(12.0)
-                })
+                .font(if checked { Font::bold(12.0) } else { Font::regular(12.0) })
                 .icon(page.icon())
                 .left()
-                .tip(if setup {
-                    ""
-                } else {
-                    "Hold and drag to reorder, right-click for options"
-                });
+                .tip(if setup { "" } else { "Hold and drag to reorder, right-click for options" });
             let response = tab.show(ui, place);
             if setup {
                 continue;
@@ -314,16 +253,9 @@ impl App {
             if response.is_pointer_button_down_on()
                 && ui.input(|input| input.pointer.button_pressed(PointerButton::Primary))
             {
-                let at = ui
-                    .input(|input| input.pointer.latest_pos())
-                    .unwrap_or(place.min);
+                let at = ui.input(|input| input.pointer.latest_pos()).unwrap_or(place.min);
                 let since = ui.input(|input| input.time);
-                self.main.press = Some(Press {
-                    page,
-                    at,
-                    since,
-                    dragging: false,
-                });
+                self.main.press = Some(Press { page, at, since, dragging: false });
             }
             let dragged = self.main.press.as_ref().is_some_and(|press| press.dragging);
             if response.clicked() && !dragged {
@@ -331,48 +263,24 @@ impl App {
                 self.core.act(move |app| app.open_page(page));
             }
         }
-        self.drag_tab(
-            ui,
-            &tabs,
-            area(left, top, width, tabs.len() as f32 * TAB_STEP),
-        );
+        self.drag_tab(ui, &tabs, area(left, top, width, tabs.len() as f32 * TAB_STEP));
 
-        let kill = button("Kill All Roblox")
-            .icon(Icon::Power)
-            .left()
-            .tip("Close every running Roblox process");
-        if kill
-            .show(ui, area(left, rect.max.y - 66.0, width, 32.0))
-            .clicked()
-        {
+        let kill = button("Kill All Roblox").icon(Icon::Power).left().tip("Close every running Roblox process");
+        if kill.show(ui, area(left, rect.max.y - 66.0, width, 32.0)).clicked() {
             self.core.act(App::ask_to_close_roblox);
         }
         let version = area(left, rect.max.y - 24.0, width, 12.0);
         let label = format!("Version : {APP_VERSION}");
-        text::label(
-            ui.painter(),
-            version,
-            Align2::LEFT_CENTER,
-            &label,
-            Font::regular(9.0),
-            s.muted,
-        );
+        text::label(ui.painter(), version, Align2::LEFT_CENTER, &label, Font::regular(9.0), s.muted);
     }
 
     /// Moves a tab that is held down for a moment.
     fn drag_tab(&mut self, ui: &Ui, tabs: &[Page], rect: Rect) {
         const HOLD: f64 = 0.35;
         const SLOP: f32 = 8.0;
-        let Some(press) = &mut self.main.press else {
-            return;
-        };
-        let (pointer, down, now) = ui.input(|input| {
-            (
-                input.pointer.latest_pos(),
-                input.pointer.primary_down(),
-                input.time,
-            )
-        });
+        let Some(press) = &mut self.main.press else { return };
+        let (pointer, down, now) =
+            ui.input(|input| (input.pointer.latest_pos(), input.pointer.primary_down(), input.time));
         let pointer = pointer.unwrap_or(press.at);
         let moved = (pointer.x - press.at.x).abs() + (pointer.y - press.at.y).abs();
         if !press.dragging && down {
@@ -386,8 +294,7 @@ impl App {
             } else if now - press.since >= HOLD {
                 press.dragging = true;
             } else {
-                ui.ctx()
-                    .request_repaint_after_secs((HOLD - (now - press.since)) as f32);
+                ui.ctx().request_repaint_after_secs((HOLD - (now - press.since)) as f32);
             }
         }
         let page = press.page;
@@ -398,9 +305,7 @@ impl App {
             return;
         }
         let middle = |index: usize| rect.min.y + index as f32 * TAB_STEP + TAB / 2.0;
-        let target = (0..tabs.len())
-            .find(|index| pointer.y < middle(*index))
-            .unwrap_or(tabs.len());
+        let target = (0..tabs.len()).find(|index| pointer.y < middle(*index)).unwrap_or(tabs.len());
         if down {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             let y = if target < tabs.len() {
@@ -408,8 +313,7 @@ impl App {
             } else {
                 rect.min.y + (tabs.len() - 1) as f32 * TAB_STEP + TAB + 4.0
             };
-            ui.painter()
-                .rect_filled(area(rect.min.x, y, rect.width(), 2.0), 0.0, style().accent);
+            ui.painter().rect_filled(area(rect.min.x, y, rect.width(), 2.0), 0.0, style().accent);
             drag_note(ui, page.name(), Font::semibold(12.0), |painter, slot| {
                 let at = slot.center() - Vec2::splat(icons::SIZE / 2.0);
                 page.icon().paint(painter, at, icons::SIZE, style().text);
@@ -428,9 +332,7 @@ impl App {
         if before == Some(page) || from == target.checked_sub(1) {
             return;
         }
-        self.main
-            .categories
-            .move_before(page.name(), before.map(Page::name));
+        self.main.categories.move_before(page.name(), before.map(Page::name));
         self.main.save_categories(&self.core);
     }
 
@@ -453,38 +355,24 @@ impl App {
             app.main.categories = Categories::default();
             app.main.save_categories(&app.core);
         });
-        menu.add("Set to Default", reset)
-            .enabled(self.main.categories != Categories::default());
+        menu.add("Set to Default", reset).enabled(self.main.categories != Categories::default());
     }
 
     fn panel_menu(&mut self, ui: &Ui) {
-        let Some(at) = ui.input(|input| input.pointer.latest_pos()) else {
-            return;
-        };
+        let Some(at) = ui.input(|input| input.pointer.latest_pos()) else { return };
         let mut menu = Menu::default();
         self.category_entries(&mut menu);
         self.core.open_menu(at, menu);
     }
 
     fn page_menu(&mut self, ui: &Ui, page: Page) {
-        let Some(at) = ui.input(|input| input.pointer.latest_pos()) else {
-            return;
-        };
+        let Some(at) = ui.input(|input| input.pointer.latest_pos()) else { return };
         let mut menu: Menu<Action> = Menu::default();
         if self.main.is_detached(page) {
-            menu.add(
-                "Show Window",
-                Box::new(move |app: &mut App| app.show_page_window(page)),
-            );
-            menu.add(
-                "Reattach to Main Window",
-                Box::new(move |app: &mut App| app.reattach(page)),
-            );
+            menu.add("Show Window", Box::new(move |app: &mut App| app.show_page_window(page)));
+            menu.add("Reattach to Main Window", Box::new(move |app: &mut App| app.reattach(page)));
         } else {
-            menu.add(
-                "Open in New Window",
-                Box::new(move |app: &mut App| app.detach(page)),
-            );
+            menu.add("Open in New Window", Box::new(move |app: &mut App| app.detach(page)));
         }
         menu.line();
         let hide: Action = Box::new(move |app| {
@@ -497,8 +385,7 @@ impl App {
             }
         });
         let last = self.main.tabs().len() <= 1;
-        menu.add(format!("Hide {}", page.name()), hide)
-            .enabled(!last);
+        menu.add(format!("Hide {}", page.name()), hide).enabled(!last);
         self.category_entries(&mut menu);
         self.core.open_menu(at, menu);
     }
@@ -508,10 +395,7 @@ impl App {
             return self.show_page_window(page);
         }
         let nav = self.main.nav_width.unwrap_or(175.0);
-        let size = vec2(
-            (self.main.size.x - nav).max(640.0),
-            (self.main.size.y - TITLE_BAR).max(520.0),
-        );
+        let size = vec2((self.main.size.x - nav).max(640.0), (self.main.size.y - TITLE_BAR).max(520.0));
         self.main.detached.push(Detached { page, size });
         say!("[INFO] Opened {} in a separate window", page.name());
     }
@@ -525,36 +409,22 @@ impl App {
     }
 
     fn show_page_window(&mut self, page: Page) {
-        self.core
-            .request(WindowKey::Page(page), WindowRequest::Focus);
+        self.core.request(WindowKey::Page(page), WindowRequest::Focus);
     }
 
     fn placeholder(&mut self, page: Page, ui: &mut Ui, rect: Rect) {
         let label = format!("{} is open in another window.", page.name());
         let middle = rect.center().y.floor();
         let line = area(rect.min.x, middle - 27.0, rect.width(), 15.0);
-        text::label(
-            ui.painter(),
-            line,
-            Align2::CENTER_CENTER,
-            &label,
-            Font::regular(11.0),
-            style().muted,
-        );
+        text::label(ui.painter(), line, Align2::CENTER_CENTER, &label, Font::regular(11.0), style().muted);
         let show = button("Show Window").padding(10.0);
         let back = button("Reattach").padding(10.0);
         let (first, second) = (show.width(ui.painter()), back.width(ui.painter()));
         let left = (rect.center().x - (first + second + 8.0) / 2.0).floor();
-        if show
-            .show(ui, area(left, middle - 4.0, first, 32.0))
-            .clicked()
-        {
+        if show.show(ui, area(left, middle - 4.0, first, 32.0)).clicked() {
             self.core.act(move |app| app.show_page_window(page));
         }
-        if back
-            .show(ui, area(left + first + 8.0, middle - 4.0, second, 32.0))
-            .clicked()
-        {
+        if back.show(ui, area(left + first + 8.0, middle - 4.0, second, 32.0)).clicked() {
             self.core.act(move |app| app.reattach(page));
         }
     }
@@ -566,21 +436,15 @@ impl App {
             (WindowKey::Main, WindowNews::Resized(size)) => {
                 self.main.size = size;
                 self.main.minimized = false;
-                self.core
-                    .restart_timer("window size", Duration::from_millis(400), |app| {
-                        let size = app.main.size;
-                        let size = json!([size.x.round() as i64, size.y.round() as i64]);
-                        app.core.save_setting("main_window_size", size);
-                    });
+                self.core.restart_timer("window size", Duration::from_millis(400), |app| {
+                    let size = app.main.size;
+                    let size = json!([size.x.round() as i64, size.y.round() as i64]);
+                    app.core.save_setting("main_window_size", size);
+                });
             }
             (WindowKey::Main, WindowNews::Minimized(minimized)) => self.main.minimized = minimized,
             (WindowKey::Page(page), WindowNews::Resized(size)) => {
-                if let Some(window) = self
-                    .main
-                    .detached
-                    .iter_mut()
-                    .find(|window| window.page == page)
-                {
+                if let Some(window) = self.main.detached.iter_mut().find(|window| window.page == page) {
                     window.size = size;
                 }
             }

@@ -22,18 +22,12 @@ fn temporary_name(target: &Path, prefix: &str) -> PathBuf {
 
 /// Replaces `path` with `content` in one step.
 pub fn write(path: &Path, content: &[u8], prefix: &str, sync: bool) -> io::Result<()> {
-    if let Some(folder) = path
-        .parent()
-        .filter(|folder| !folder.as_os_str().is_empty())
-    {
+    if let Some(folder) = path.parent().filter(|folder| !folder.as_os_str().is_empty()) {
         fs::create_dir_all(folder)?;
     }
     let temporary = temporary_name(path, prefix);
     let written = (|| {
-        let mut file = File::options()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
+        let mut file = File::options().write(true).create_new(true).open(&temporary)?;
         file.write_all(content)?;
         if sync {
             file.sync_all()?;
@@ -74,10 +68,7 @@ mod tests {
         let path = folder.path().join("deep").join("data.json");
         write_json(&path, &json!({"a": 1}), ".x.", true).unwrap();
         write_json(&path, &json!({"a": [], "b": "é"}), ".x.", false).unwrap();
-        assert_eq!(
-            fs::read_to_string(&path).unwrap(),
-            "{\n  \"a\": [],\n  \"b\": \"é\"\n}"
-        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{\n  \"a\": [],\n  \"b\": \"é\"\n}");
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
     }
 
@@ -98,9 +89,6 @@ mod tests {
         fs::write(&path, "{broken").unwrap();
         quarantine(&path);
         assert!(!path.exists());
-        assert_eq!(
-            fs::read_to_string(folder.path().join("settings.json.corrupt")).unwrap(),
-            "{broken"
-        );
+        assert_eq!(fs::read_to_string(folder.path().join("settings.json.corrupt")).unwrap(), "{broken");
     }
 }

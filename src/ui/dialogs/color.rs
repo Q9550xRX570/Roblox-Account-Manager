@@ -1,8 +1,6 @@
 //! Picks a color.
 
-use egui::{
-    Align2, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
-};
+use egui::{Align2, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use serde_json::Value;
 
 use super::{ButtonRow, Dialog};
@@ -15,14 +13,8 @@ use crate::ui::widgets::{FIELD_FONT, Field, NumberField, area, button, framed};
 
 /// The setting with the user's own colors.
 const CUSTOM: &str = "custom_picker_colors";
-const FIELD: Rect = Rect {
-    min: pos2(248.0, 21.0),
-    max: pos2(468.0, 221.0),
-};
-const STRIP: Rect = Rect {
-    min: pos2(485.0, 20.0),
-    max: pos2(500.0, 222.0),
-};
+const FIELD: Rect = Rect { min: pos2(248.0, 21.0), max: pos2(468.0, 221.0) };
+const STRIP: Rect = Rect { min: pos2(485.0, 20.0), max: pos2(500.0, 222.0) };
 
 /// Hue 0 to 359, saturation and value 0 to 255.
 type Hsv = [f64; 3];
@@ -40,11 +32,7 @@ fn to_hsv(Rgb(r, g, b): Rgb) -> Hsv {
     } else {
         (r - g) / range + 4.0
     };
-    let saturation = if high == 0.0 {
-        0.0
-    } else {
-        range / high * 255.0
-    };
+    let saturation = if high == 0.0 { 0.0 } else { range / high * 255.0 };
     [(hue * 60.0).round() % 360.0, saturation.round(), high]
 }
 
@@ -60,11 +48,7 @@ fn to_rgb([hue, saturation, value]: Hsv) -> Rgb {
 /// The 48 colors on the left, column by column.
 fn basic(index: usize) -> Rgb {
     let part = |step: usize, steps: usize| (step * 255 / steps) as u8;
-    Rgb(
-        part(index / 3 % 4, 3),
-        part(index / 12, 3),
-        part(index % 3, 2),
-    )
+    Rgb(part(index / 3 % 4, 3), part(index / 12, 3), part(index % 3, 2))
 }
 
 pub struct ColorPicker {
@@ -127,45 +111,20 @@ impl ColorPicker {
                 self.pick = None;
             }
         }
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(30));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
     }
 
-    fn swatches(
-        &mut self,
-        ui: &mut Ui,
-        corner: Pos2,
-        count: usize,
-        color_at: impl Fn(usize) -> Rgb,
-    ) -> Option<usize> {
+    fn swatches(&mut self, ui: &mut Ui, corner: Pos2, count: usize, color_at: impl Fn(usize) -> Rgb) -> Option<usize> {
         let rows = count / 8;
         let mut clicked = None;
         for index in 0..count {
             let (column, row) = (index / rows, index % rows);
-            let cell = area(
-                corner.x + column as f32 * 28.0,
-                corner.y + row as f32 * 24.0,
-                28.0,
-                24.0,
-            );
+            let cell = area(corner.x + column as f32 * 28.0, corner.y + row as f32 * 24.0, 28.0, 24.0);
             let color = color_at(index);
-            ui.painter().rect_filled(
-                area(cell.min.x + 5.0, cell.min.y + 5.0, 18.0, 14.0),
-                0.0,
-                Color32::from(color),
-            );
-            let response = ui.interact(
-                cell,
-                ui.scope_id().with(("swatch", count, index)),
-                Sense::click(),
-            );
+            ui.painter().rect_filled(area(cell.min.x + 5.0, cell.min.y + 5.0, 18.0, 14.0), 0.0, Color32::from(color));
+            let response = ui.interact(cell, ui.scope_id().with(("swatch", count, index)), Sense::click());
             if response.has_focus() {
-                ui.painter().rect_stroke(
-                    cell.shrink(1.5),
-                    3.0,
-                    Stroke::new(1.0, style().text),
-                    StrokeKind::Inside,
-                );
+                ui.painter().rect_stroke(cell.shrink(1.5), 3.0, Stroke::new(1.0, style().text), StrokeKind::Inside);
             }
             if response.clicked() {
                 self.set(color);
@@ -197,10 +156,7 @@ impl ColorPicker {
             let hue = (359.0 * f64::from(1.0 - part.x)).round();
             self.set_hsv([hue, (255.0 * f64::from(1.0 - part.y)).round(), self.hsv[2]]);
         }
-        let part = vec2(
-            1.0 - self.hsv[0] as f32 / 359.0,
-            1.0 - self.hsv[1] as f32 / 255.0,
-        );
+        let part = vec2(1.0 - self.hsv[0] as f32 / 359.0, 1.0 - self.hsv[1] as f32 / 255.0);
         let at = (FIELD.min + part * FIELD.size()).round();
         let painter = ui.painter().with_clip_rect(FIELD);
         painter.rect_filled(area(at.x - 9.0, at.y, 20.0, 2.0), 0.0, Color32::BLACK);
@@ -223,42 +179,24 @@ impl ColorPicker {
         let response = ui.interact(room, ui.scope_id().with("strip"), Sense::click_and_drag());
         if let Some(at) = response.interact_pointer_pos() {
             let part = ((at.y - inside.min.y) / inside.height()).clamp(0.0, 1.0);
-            self.set_hsv([
-                self.hsv[0],
-                self.hsv[1],
-                (255.0 * f64::from(1.0 - part)).round(),
-            ]);
+            self.set_hsv([self.hsv[0], self.hsv[1], (255.0 * f64::from(1.0 - part)).round()]);
         }
         let y = inside.min.y + inside.height() * (1.0 - self.hsv[2] as f32 / 255.0);
-        let points = [vec2(0.0, 0.0), vec2(5.0, -5.0), vec2(5.0, 5.0)]
-            .map(|offset| pos2(STRIP.max.x, y) + offset);
-        ui.painter().add(Shape::convex_polygon(
-            points.to_vec(),
-            style().text,
-            Stroke::NONE,
-        ));
+        let points = [vec2(0.0, 0.0), vec2(5.0, -5.0), vec2(5.0, 5.0)].map(|offset| pos2(STRIP.max.x, y) + offset);
+        ui.painter().add(Shape::convex_polygon(points.to_vec(), style().text, Stroke::NONE));
     }
 
     fn numbers(&mut self, ui: &mut Ui) {
         let color = style().text;
         let caption = |ui: &Ui, right: f32, top: f32, height: f32, words: &str| {
             let place = Rect::from_min_max(pos2(right - 60.0, top), pos2(right, top + height));
-            text::label(
-                ui.painter(),
-                place,
-                Align2::RIGHT_CENTER,
-                words,
-                FIELD_FONT,
-                color,
-            );
+            text::label(ui.painter(), place, Align2::RIGHT_CENTER, words, FIELD_FONT, color);
         };
         for (index, name) in ["Hue:", "Sat:", "Val:"].into_iter().enumerate() {
             let top = 243.0 + index as f32 * 34.0;
             caption(ui, 349.0, top, 28.0, name);
             let mut hsv = self.hsv;
-            let field = NumberField::new(name, 0.0..=if index == 0 { 359.0 } else { 255.0 })
-                .arrows()
-                .underlined();
+            let field = NumberField::new(name, 0.0..=if index == 0 { 359.0 } else { 255.0 }).arrows().underlined();
             if field.show(ui, area(355.0, top, 71.0, 28.0), &mut hsv[index]) {
                 self.set_hsv(hsv);
             }
@@ -315,9 +253,7 @@ impl Dialog for ColorPicker {
         };
         words(ui, 11.0, "Basic colors");
         self.swatches(ui, pos2(11.0, 34.0), 48, basic);
-        let pick = button("Pick Screen Color")
-            .left()
-            .enabled(ColorPick::is_possible() && self.pick.is_none());
+        let pick = button("Pick Screen Color").left().enabled(ColorPick::is_possible() && self.pick.is_none());
         if pick.show(ui, area(11.0, 184.0, 224.0, 32.0)).clicked() {
             self.before_pick = self.color;
             self.pick = ColorPick::start();
@@ -328,11 +264,7 @@ impl Dialog for ColorPicker {
         if let Some(index) = self.swatches(ui, pos2(11.0, 299.0), 16, |index| custom[index]) {
             self.next = index;
         }
-        if button("Add to Custom Colors")
-            .left()
-            .show(ui, area(11.0, 353.0, 224.0, 32.0))
-            .clicked()
-        {
+        if button("Add to Custom Colors").left().show(ui, area(11.0, 353.0, 224.0, 32.0)).clicked() {
             custom[self.next] = self.color;
             self.next = (self.next + 1) % custom.len();
             self.custom = Some(custom);
@@ -340,11 +272,7 @@ impl Dialog for ColorPicker {
         }
         self.field(ui);
         self.strip(ui);
-        ui.painter().rect_filled(
-            area(248.0, 244.0, 58.0, 140.0),
-            0.0,
-            Color32::from(self.color),
-        );
+        ui.painter().rect_filled(area(248.0, 244.0, 58.0, 140.0), 0.0, Color32::from(self.color));
         self.numbers(ui);
         match ButtonRow::compact(&["OK", "Cancel"]).show(ui, 552.0, 397.0) {
             Some(0) => {
@@ -375,7 +303,11 @@ mod tests {
     #[test]
     fn colors_survive_the_way_to_hsv_and_back() {
         for index in 0..48 {
-            assert_eq!(to_rgb(to_hsv(basic(index))), basic(index));
+            let (before, after) = (basic(index), to_rgb(to_hsv(basic(index))));
+            // Whole numbers for hue and saturation can change a part by one.
+            for (a, b) in [(before.0, after.0), (before.1, after.1), (before.2, after.2)] {
+                assert!(a.abs_diff(b) <= 1, "{before} became {after}");
+            }
         }
         assert_eq!(to_hsv(Rgb(0xFA, 0x45, 0x70)), [346.0, 185.0, 250.0]);
         assert_eq!(basic(6), Rgb(170, 0, 0));

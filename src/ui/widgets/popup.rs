@@ -1,10 +1,7 @@
 //! Menus, drop-down lists and tooltips. They are drawn inside of the window that
 //! opened them.
 
-use egui::{
-    Align2, Area, AsIdSalt, Id, Key, Order, Pos2, Rect, Response, Sense, Shape, Ui, Vec2, pos2,
-    vec2,
-};
+use egui::{Align2, Area, AsIdSalt, Id, Key, Order, Pos2, Rect, Response, Sense, Shape, Ui, Vec2, pos2, vec2};
 
 use super::button::chevron;
 use super::{area, framed};
@@ -64,22 +61,13 @@ pub struct Menu<A> {
 
 impl<A> Default for Menu<A> {
     fn default() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
+        Self { entries: Vec::new() }
     }
 }
 
 impl<A> Menu<A> {
     fn push(&mut self, text: String, kind: Kind<A>) -> &mut MenuEntry<A> {
-        self.entries.push(MenuEntry {
-            text,
-            enabled: true,
-            checked: None,
-            kind,
-            tip: String::new(),
-            shortcut: "",
-        });
+        self.entries.push(MenuEntry { text, enabled: true, checked: None, kind, tip: String::new(), shortcut: "" });
         self.entries.last_mut().expect("just added")
     }
 
@@ -101,37 +89,23 @@ impl<A> Menu<A> {
 
     fn size(&self, ui: &Ui) -> Vec2 {
         let widest = |get: fn(&MenuEntry<A>) -> &str| {
-            let widths = self
-                .entries
-                .iter()
-                .map(|entry| text::width(ui.painter(), get(entry), FONT).ceil());
+            let widths = self.entries.iter().map(|entry| text::width(ui.painter(), get(entry), FONT).ceil());
             widths.fold(0.0, f32::max)
         };
         let shortcut = widest(|entry| entry.shortcut);
         let room = if shortcut > 0.0 { shortcut + 20.0 } else { 0.0 };
         let height: f32 = self.entries.iter().map(MenuEntry::height).sum();
-        vec2(
-            widest(|entry| &entry.text) + room + 34.0 + self.indent(),
-            height + 6.0,
-        )
+        vec2(widest(|entry| &entry.text) + room + 34.0 + self.indent(), height + 6.0)
     }
 
     fn indent(&self) -> f32 {
-        if self.entries.iter().any(|entry| entry.checked.is_some()) {
-            CHECK
-        } else {
-            0.0
-        }
+        if self.entries.iter().any(|entry| entry.checked.is_some()) { CHECK } else { 0.0 }
     }
 }
 
 impl<A> MenuEntry<A> {
     fn height(&self) -> f32 {
-        if matches!(self.kind, Kind::Line) {
-            LINE
-        } else {
-            ROW
-        }
+        if matches!(self.kind, Kind::Line) { LINE } else { ROW }
     }
 }
 
@@ -154,13 +128,7 @@ pub enum MenuResult<A> {
 
 impl<A> OpenMenu<A> {
     pub fn new(menu: Menu<A>, at: Pos2) -> Self {
-        Self {
-            menu,
-            at,
-            path: Vec::new(),
-            fresh: true,
-            last_mouse: Pos2::ZERO,
-        }
+        Self { menu, at, path: Vec::new(), fresh: true, last_mouse: Pos2::ZERO }
     }
 
     /// Draws the menu and handles the mouse and the keyboard.
@@ -206,15 +174,8 @@ impl<A> OpenMenu<A> {
                 path.extend(hovered);
             }
             levels.push(rect);
-            let Some(index) = path.get(level).copied() else {
-                break;
-            };
-            let Some(MenuEntry {
-                kind: Kind::Menu(sub),
-                enabled: true,
-                ..
-            }) = menu.entries.get(index)
-            else {
+            let Some(index) = path.get(level).copied() else { break };
+            let Some(MenuEntry { kind: Kind::Menu(sub), enabled: true, .. }) = menu.entries.get(index) else {
                 break;
             };
             at = pos2(rect.max.x - 1.0, rect.min.y + tops[index] - 3.0);
@@ -249,19 +210,14 @@ impl<A> OpenMenu<A> {
     }
 
     fn keys(&mut self, ui: &Ui) -> Option<Command> {
-        let pressed =
-            |key: Key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
+        let pressed = |key: Key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
         if pressed(Key::Escape) || pressed(Key::ArrowLeft) && self.path.len() <= 1 {
             return Some(Command::Close);
         }
         if pressed(Key::ArrowLeft) {
             self.path.pop();
         }
-        if pressed(Key::ArrowRight)
-            && self
-                .entry()
-                .is_some_and(|entry| matches!(entry.kind, Kind::Menu(_)))
-        {
+        if pressed(Key::ArrowRight) && self.entry().is_some_and(|entry| matches!(entry.kind, Kind::Menu(_))) {
             self.path.push(0);
         }
         for (key, forward) in [(Key::ArrowDown, true), (Key::ArrowUp, false)] {
@@ -275,11 +231,7 @@ impl<A> OpenMenu<A> {
     fn level(&self) -> &Menu<A> {
         let mut menu = &self.menu;
         for index in &self.path[..self.path.len().saturating_sub(1)] {
-            if let Some(MenuEntry {
-                kind: Kind::Menu(sub),
-                ..
-            }) = menu.entries.get(*index)
-            {
+            if let Some(MenuEntry { kind: Kind::Menu(sub), .. }) = menu.entries.get(*index) {
                 menu = sub;
             }
         }
@@ -292,16 +244,12 @@ impl<A> OpenMenu<A> {
 
     fn step(&mut self, forward: bool) {
         let entries = &self.level().entries;
-        let usable: Vec<usize> = (0..entries.len())
-            .filter(|index| !matches!(entries[*index].kind, Kind::Line))
-            .collect();
+        let usable: Vec<usize> =
+            (0..entries.len()).filter(|index| !matches!(entries[*index].kind, Kind::Line)).collect();
         if usable.is_empty() {
             return;
         }
-        let current = self
-            .path
-            .last()
-            .and_then(|marked| usable.iter().position(|index| index == marked));
+        let current = self.path.last().and_then(|marked| usable.iter().position(|index| index == marked));
         let next = match (current, forward) {
             (Some(at), true) => (at + 1) % usable.len(),
             (Some(at), false) => (at + usable.len() - 1) % usable.len(),
@@ -329,13 +277,7 @@ fn take_action<A>(menu: &mut Menu<A>, path: &[usize]) -> Option<A> {
 }
 
 /// Returns the entry under the mouse. `tops` gets the position of every entry.
-fn paint<A>(
-    ui: &Ui,
-    menu: &Menu<A>,
-    rect: Rect,
-    marked: Option<usize>,
-    tops: &mut Vec<f32>,
-) -> Option<usize> {
+fn paint<A>(ui: &Ui, menu: &Menu<A>, rect: Rect, marked: Option<usize>, tops: &mut Vec<f32>) -> Option<usize> {
     let s = style();
     let painter = ui.painter();
     framed(painter, rect, s.solid_panel, s.line);
@@ -344,20 +286,11 @@ fn paint<A>(
     let mut top = 3.0;
     let mut hovered = None;
     for (index, entry) in menu.entries.iter().enumerate() {
-        let row = area(
-            rect.min.x + 1.0,
-            rect.min.y + top,
-            rect.width() - 2.0,
-            entry.height(),
-        );
+        let row = area(rect.min.x + 1.0, rect.min.y + top, rect.width() - 2.0, entry.height());
         tops.push(top);
         top += entry.height();
         if matches!(entry.kind, Kind::Line) {
-            painter.rect_filled(
-                area(row.min.x, row.min.y + 2.0, row.width(), 1.0),
-                0.0,
-                s.line,
-            );
+            painter.rect_filled(area(row.min.x, row.min.y + 2.0, row.width(), 1.0), 0.0, s.line);
             continue;
         }
         let under = mouse.is_some_and(|mouse| row.contains(mouse));
@@ -369,41 +302,19 @@ fn paint<A>(
         }
         let color = if entry.enabled { s.text } else { s.muted };
         let label = Rect::from_min_max(pos2(row.min.x + 12.0 + indent, row.min.y), row.max);
-        text::label(
-            painter,
-            label,
-            Align2::LEFT_CENTER,
-            &entry.text,
-            FONT,
-            color,
-        );
+        text::label(painter, label, Align2::LEFT_CENTER, &entry.text, FONT, color);
         if !entry.shortcut.is_empty() {
             let right = Rect::from_min_max(row.min, pos2(row.max.x - 20.0, row.max.y));
-            text::label(
-                painter,
-                right,
-                Align2::RIGHT_CENTER,
-                entry.shortcut,
-                FONT,
-                color,
-            );
+            text::label(painter, right, Align2::RIGHT_CENTER, entry.shortcut, FONT, color);
         }
         if entry.checked == Some(true) {
             let at = pos2(row.min.x + 14.0, row.center().y);
-            let mark = vec![
-                at + vec2(-4.0, 0.0),
-                at + vec2(-1.5, 2.5),
-                at + vec2(3.5, -3.0),
-            ];
+            let mark = vec![at + vec2(-4.0, 0.0), at + vec2(-1.5, 2.5), at + vec2(3.5, -3.0)];
             painter.add(Shape::line(mark, egui::Stroke::new(1.3, color)));
         }
         if matches!(entry.kind, Kind::Menu(_)) {
             let at = pos2(row.max.x - 11.0, row.center().y);
-            let mark = vec![
-                at + vec2(-2.0, -3.5),
-                at + vec2(1.5, 0.0),
-                at + vec2(-2.0, 3.5),
-            ];
+            let mark = vec![at + vec2(-2.0, -3.5), at + vec2(1.5, 0.0), at + vec2(-2.0, 3.5)];
             painter.add(Shape::line(mark, egui::Stroke::new(1.1, color)));
         }
         if under && !entry.tip.is_empty() {
@@ -416,31 +327,11 @@ fn paint<A>(
 /// The field of a drop-down list, without the list.
 fn paint_field(ui: &Ui, rect: Rect, label: &str, font: Font, enabled: bool, focused: bool) {
     let s = style();
-    framed(
-        ui.painter(),
-        rect,
-        s.input,
-        if focused { s.accent } else { s.line },
-    );
+    framed(ui.painter(), rect, s.input, if focused { s.accent } else { s.line });
     let color = if enabled { s.text } else { s.muted };
-    let inner = Rect::from_min_max(
-        pos2(rect.min.x + 9.0, rect.min.y),
-        pos2(rect.max.x - 24.0, rect.max.y),
-    );
-    text::elided(
-        ui.painter(),
-        inner,
-        Align2::LEFT_CENTER,
-        label,
-        font,
-        color,
-        Elide::Right,
-    );
-    chevron(
-        ui.painter(),
-        pos2(rect.max.x - 13.0, rect.center().y),
-        color,
-    );
+    let inner = Rect::from_min_max(pos2(rect.min.x + 9.0, rect.min.y), pos2(rect.max.x - 24.0, rect.max.y));
+    text::elided(ui.painter(), inner, Align2::LEFT_CENTER, label, font, color, Elide::Right);
+    chevron(ui.painter(), pos2(rect.max.x - 13.0, rect.center().y), color);
 }
 
 /// A drop-down list. Returns the new choice.
@@ -454,11 +345,7 @@ pub fn combo<T: AsRef<str>>(
     enabled: bool,
 ) -> Option<usize> {
     let id = ui.scope_id().with(("combo", salt));
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
     let response = ui.interact(rect, id, sense);
     let label = options.get(selected).map_or("", AsRef::as_ref);
     paint_field(ui, rect, label, font, enabled, response.has_focus());
@@ -468,11 +355,7 @@ pub fn combo<T: AsRef<str>>(
     let mut marked = was_open;
     if response.clicked() {
         response.request_focus();
-        marked = if was_open.is_some() {
-            None
-        } else {
-            Some(selected)
-        };
+        marked = if was_open.is_some() { None } else { Some(selected) };
     }
     if marked.is_none() && response.has_focus() {
         // The arrow keys change the choice directly.
@@ -493,20 +376,13 @@ pub fn combo<T: AsRef<str>>(
     let visible = options.len().clamp(1, 10) as f32;
     let screen = ui.ctx().content_rect();
     let height = visible * row + 2.0;
-    let top = if rect.max.y + height > screen.max.y {
-        rect.min.y - height
-    } else {
-        rect.max.y
-    };
+    let top = if rect.max.y + height > screen.max.y { rect.min.y - height } else { rect.max.y };
     let list = area(rect.min.x, top.max(screen.min.y), rect.width(), height);
     let mut picked = None;
     let area_id = Id::unique(("combo list", id));
-    Area::new(area_id)
-        .order(Order::Foreground)
-        .fixed_pos(list.min)
-        .constrain(false)
-        .fade_in(false)
-        .show(ui.ctx(), |ui| {
+    Area::new(area_id).order(Order::Foreground).fixed_pos(list.min).constrain(false).fade_in(false).show(
+        ui.ctx(),
+        |ui| {
             ui.allocate_rect(list, Sense::click_and_drag());
             let s = style();
             framed(ui.painter(), list, s.solid_panel, s.line);
@@ -526,20 +402,13 @@ pub fn combo<T: AsRef<str>>(
                 }
                 let label = rect.shrink2(vec2(6.0, 0.0));
                 let option = options[index].as_ref();
-                text::elided(
-                    ui.painter(),
-                    label,
-                    Align2::LEFT_CENTER,
-                    option,
-                    font,
-                    s.text,
-                    Elide::Right,
-                );
+                text::elided(ui.painter(), label, Align2::LEFT_CENTER, option, font, s.text, Elide::Right);
                 if response.clicked() {
                     picked = Some(index);
                 }
             });
-        });
+        },
+    );
     let mut close = picked.is_some();
     let pressed = |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
     if pressed(Key::ArrowDown) {
@@ -554,10 +423,7 @@ pub fn combo<T: AsRef<str>>(
     }
     let outside = ui.input(|input| {
         input.pointer.any_pressed()
-            && input
-                .pointer
-                .interact_pos()
-                .is_some_and(|at| !list.contains(at) && !rect.contains(at))
+            && input.pointer.interact_pos().is_some_and(|at| !list.contains(at) && !rect.contains(at))
     });
     if close || outside || pressed(Key::Escape) || !ui.input(|input| input.focused) {
         ui.data_mut(|data| data.remove_temp::<usize>(open_id));
@@ -573,11 +439,7 @@ pub fn combo_field(ui: &Ui, salt: impl AsIdSalt, rect: Rect) -> bool {
     let response = ui.interact(side, ui.scope_id().with(("arrow", salt)), Sense::click());
     let corner = pos2(side.min.x + 5.0, side.center().y.floor() - 5.0);
     let points = [vec2(1.0, 3.0), vec2(9.0, 3.0), vec2(5.0, 8.0)].map(|offset| corner + offset);
-    ui.painter().add(Shape::convex_polygon(
-        points.to_vec(),
-        style().text,
-        egui::Stroke::NONE,
-    ));
+    ui.painter().add(Shape::convex_polygon(points.to_vec(), style().text, egui::Stroke::NONE));
     response.clicked()
 }
 
@@ -597,19 +459,10 @@ pub fn tip(ui: &Ui, response: &Response, text: &str) {
         return;
     }
     let slot = Id::unique("tooltip");
-    let Some(pointer) = ui.input(|input| input.pointer.hover_pos()) else {
-        return;
-    };
+    let Some(pointer) = ui.input(|input| input.pointer.hover_pos()) else { return };
     let now = ui.input(|input| input.time);
-    let state = ui
-        .data(|data| data.get_temp::<Hover>(slot))
-        .filter(|hover| hover.id == response.id);
-    let mut hover = state.unwrap_or(Hover {
-        id: response.id,
-        since: now,
-        at: pointer,
-        hidden: false,
-    });
+    let state = ui.data(|data| data.get_temp::<Hover>(slot)).filter(|hover| hover.id == response.id);
+    let mut hover = state.unwrap_or(Hover { id: response.id, since: now, at: pointer, hidden: false });
     let shown = now - hover.since >= DELAY && !hover.hidden;
     if !shown && !hover.hidden && hover.at.distance(pointer) > 2.0 {
         // Still moving, wait for a rest.
@@ -640,11 +493,7 @@ fn show_tip(ui: &Ui, text: &str) {
 fn draw_tip(ui: &Ui, at: Pos2, text: &str) {
     const FONT: Font = Font::regular(12.0);
     let lines: Vec<&str> = text.lines().collect();
-    let width = lines
-        .iter()
-        .map(|line| text::width(ui.painter(), line, FONT))
-        .fold(0.0, f32::max)
-        .ceil();
+    let width = lines.iter().map(|line| text::width(ui.painter(), line, FONT)).fold(0.0, f32::max).ceil();
     let size = vec2(width + 14.0, lines.len() as f32 * FONT.line_height() + 10.0);
     let screen = ui.ctx().content_rect();
     let mut corner = at + vec2(2.0, 20.0);
@@ -655,20 +504,11 @@ fn draw_tip(ui: &Ui, at: Pos2, text: &str) {
         corner.y = at.y - size.y - 4.0;
     }
     let rect = Rect::from_min_size(corner.max(screen.min), size);
-    let painter = ui
-        .ctx()
-        .layer_painter(egui::LayerId::new(Order::Tooltip, Id::unique("tooltip")));
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(Order::Tooltip, Id::unique("tooltip")));
     let s = style();
     framed(&painter, rect, s.solid_panel, s.line);
     for (index, line) in lines.iter().enumerate() {
         let top = rect.min.y + 5.0 + index as f32 * FONT.line_height();
-        text::label(
-            &painter,
-            area(rect.min.x + 7.0, top, width, 0.0),
-            Align2::LEFT_TOP,
-            line,
-            FONT,
-            s.text,
-        );
+        text::label(&painter, area(rect.min.x + 7.0, top, width, 0.0), Align2::LEFT_TOP, line, FONT, s.text);
     }
 }

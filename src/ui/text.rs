@@ -4,9 +4,7 @@ use std::sync::Arc;
 
 use egui::epaint::TextShape;
 use egui::text::{LayoutJob, TextFormat};
-use egui::{
-    Align, Align2, Color32, Context, Galley, Painter, Pos2, Rect, Shape, Ui, Vec2, pos2, vec2,
-};
+use egui::{Align, Align2, Color32, Context, Galley, Painter, Pos2, Rect, Shape, Ui, Vec2, pos2, vec2};
 
 use super::fonts::Font;
 
@@ -33,11 +31,7 @@ pub fn paint_at(painter: &Painter, x: f32, baseline: f32, galley: Arc<Galley>, c
         .first()
         .and_then(|row| row.glyphs.first().map(|glyph| row.pos.y + glyph.pos.y))
         .unwrap_or(0.0);
-    painter.add(Shape::Text(TextShape::new(
-        pos2(x, baseline - offset),
-        galley,
-        color,
-    )));
+    painter.add(Shape::Text(TextShape::new(pos2(x, baseline - offset), galley, color)));
 }
 
 /// Paints one line inside `rect`. Returns the area the text covers.
@@ -60,12 +54,7 @@ pub fn label(
 
 /// Paints a small headline with some room between its letters, from the left.
 pub fn spaced(painter: &Painter, rect: Rect, text: &str, font: Font, color: Color32) {
-    let format = TextFormat {
-        font_id: font.id(),
-        color,
-        extra_letter_spacing: 0.5,
-        ..Default::default()
-    };
+    let format = TextFormat { font_id: font.id(), color, extra_letter_spacing: 0.5, ..Default::default() };
     let galley = painter.layout_job(LayoutJob::single_section(text.to_owned(), format));
     let pos = place(rect, Align2::LEFT_CENTER, galley.size().x, font);
     paint_at(painter, pos.x, pos.y + font.ascent(), galley, color);
@@ -81,14 +70,7 @@ pub fn elided(
     color: Color32,
     elide: Elide,
 ) -> Rect {
-    label(
-        painter,
-        rect,
-        align,
-        &shorten(painter, text, font, rect.width(), elide),
-        font,
-        color,
-    )
+    label(painter, rect, align, &shorten(painter, text, font, rect.width(), elide), font, color)
 }
 
 fn place(rect: Rect, align: Align2, width: f32, font: Font) -> Pos2 {
@@ -115,11 +97,7 @@ pub fn shorten(painter: &Painter, text: &str, font: Font, room: f32, elide: Elid
             Elide::Middle => {
                 let head = keep.div_ceil(2);
                 let tail = keep - head;
-                chars[..head]
-                    .iter()
-                    .chain(['…'].iter())
-                    .chain(&chars[chars.len() - tail..])
-                    .collect()
+                chars[..head].iter().chain(['…'].iter()).chain(&chars[chars.len() - tail..]).collect()
             }
             _ => chars[..keep].iter().chain(['…'].iter()).collect(),
         }
@@ -138,8 +116,7 @@ pub fn shorten(painter: &Painter, text: &str, font: Font, room: f32, elide: Elid
 
 /// Width of a text without a window, for the size of a dialog.
 pub fn text_width(ctx: &Context, text: &str, font: Font) -> f32 {
-    let galley =
-        ctx.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font.id(), Color32::WHITE));
+    let galley = ctx.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font.id(), Color32::WHITE));
     galley.size().x.ceil()
 }
 
@@ -174,10 +151,7 @@ pub fn wrap(ctx: &Context, text: &str, font: Font, width: f32) -> Vec<String> {
 /// Paints lines of text from the top left corner of an area.
 pub fn paint_lines(ui: &Ui, x: f32, y: f32, lines: &[String], font: Font, color: Color32) {
     for (index, line) in lines.iter().enumerate() {
-        let row = Rect::from_min_size(
-            pos2(x, y + index as f32 * font.line_height()),
-            vec2(0.0, font.line_height()),
-        );
+        let row = Rect::from_min_size(pos2(x, y + index as f32 * font.line_height()), vec2(0.0, font.line_height()));
         label(ui.painter(), row, Align2::LEFT_TOP, line, font, color);
     }
 }

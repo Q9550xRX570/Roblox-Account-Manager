@@ -68,10 +68,7 @@ impl Selection {
     }
 
     pub fn several() -> Self {
-        Self {
-            several: true,
-            ..Self::default()
-        }
+        Self { several: true, ..Self::default() }
     }
 
     pub fn contains(&self, row: usize) -> bool {
@@ -139,36 +136,21 @@ impl Selection {
                 (Key::Home, 0),
                 (Key::End, last),
             ];
-            let target = steps
-                .iter()
-                .find(|(key, _)| input.key_pressed(*key))
-                .map(|(_, row)| (*row).min(last));
-            (
-                target,
-                input.modifiers.shift,
-                input.modifiers.command && input.key_pressed(Key::A),
-            )
+            let target = steps.iter().find(|(key, _)| input.key_pressed(*key)).map(|(_, row)| (*row).min(last));
+            (target, input.modifiers.shift, input.modifiers.command && input.key_pressed(Key::A))
         });
         if all && self.several {
             self.rows = (0..count).collect();
         }
         let target = target?;
-        if shift && self.several {
-            self.select_to(target)
-        } else {
-            self.select(target)
-        }
+        if shift && self.several { self.select_to(target) } else { self.select(target) }
         Some(target)
     }
 
     fn mouse(&mut self, ui: &Ui, over: bool, row: Option<usize>) {
         let (pressed, down, modifiers) = ui.input(|input| {
             let pointer = &input.pointer;
-            (
-                pointer.button_pressed(PointerButton::Primary),
-                pointer.primary_down(),
-                input.modifiers,
-            )
+            (pointer.button_pressed(PointerButton::Primary), pointer.primary_down(), input.modifiers)
         });
         if pressed && over {
             match row {
@@ -187,11 +169,7 @@ impl Selection {
             && let Some(row) = row
             && self.current != Some(row)
         {
-            if self.several {
-                self.select_to(row)
-            } else {
-                self.select(row)
-            }
+            if self.several { self.select_to(row) } else { self.select(row) }
         }
     }
 }
@@ -220,11 +198,7 @@ impl ListBox<'_> {
         rect: Rect,
         mut add: impl FnMut(&mut Ui, usize, Rect, bool),
     ) -> ListClicks {
-        let Self {
-            height,
-            count,
-            selection,
-        } = self;
+        let Self { height, count, selection } = self;
         let mut clicks = ListClicks::default();
         selection.limit(count);
         let id: Id = ui.scope_id().with(("list", salt));
@@ -243,11 +217,7 @@ impl ListBox<'_> {
                 ui.memory_mut(|memory| memory.request_focus(id));
             }
         }
-        if let Some(row) = response
-            .interact_pointer_pos()
-            .filter(|at| scroll.view.contains(*at))
-            .and_then(row_at)
-        {
+        if let Some(row) = response.interact_pointer_pos().filter(|at| scroll.view.contains(*at)).and_then(row_at) {
             if response.secondary_clicked() {
                 if !selection.contains(row) {
                     selection.select(row);
@@ -257,10 +227,7 @@ impl ListBox<'_> {
             clicks.double = response.double_clicked().then_some(row);
         }
         if count > 0 && ui.memory(|memory| memory.has_focus(id)) {
-            let filter = EventFilter {
-                vertical_arrows: true,
-                ..Default::default()
-            };
+            let filter = EventFilter { vertical_arrows: true, ..Default::default() };
             ui.memory_mut(|memory| memory.set_focus_lock_filter(id, filter));
             let page = (scroll.view.height() / height).max(1.0) as usize;
             if let Some(row) = selection.keys(ui, count, page) {
@@ -272,12 +239,7 @@ impl ListBox<'_> {
             let first = (scroll.offset() / height) as usize;
             let last = ((scroll.offset() + scroll.view.height()) / height).ceil() as usize;
             for row in first..last.min(count) {
-                let place = area(
-                    origin.x,
-                    origin.y + row as f32 * height,
-                    scroll.view.width(),
-                    height,
-                );
+                let place = area(origin.x, origin.y + row as f32 * height, scroll.view.width(), height);
                 add(ui, row, place, selection.contains(row));
             }
         });
@@ -296,10 +258,7 @@ mod tests {
         let rows = |selection: &Selection| selection.rows().collect::<Vec<_>>();
         selection.select(4);
         selection.select_to(2);
-        assert_eq!(
-            (rows(&selection), selection.current),
-            (vec![2, 3, 4], Some(2))
-        );
+        assert_eq!((rows(&selection), selection.current), (vec![2, 3, 4], Some(2)));
         selection.select_to(6);
         assert_eq!(rows(&selection), [4, 5, 6]);
         selection.toggle(5);

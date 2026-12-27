@@ -5,14 +5,14 @@ use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-    CoTaskMemFree, CoUninitialize, IPersistFile,
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+    IPersistFile,
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FILEOPENDIALOGOPTIONS, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT,
-    FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileDialog, IShellItem,
-    IShellLinkW, SHCreateItemFromParsingName, SIGDN_FILESYSPATH, ShellLink,
+    FILEOPENDIALOGOPTIONS, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST,
+    FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileDialog, IShellItem, IShellLinkW, SHCreateItemFromParsingName,
+    SIGDN_FILESYSPATH, ShellLink,
 };
 use windows::core::{HSTRING, Interface, PCWSTR, Result};
 
@@ -49,8 +49,7 @@ pub fn create_shortcut(path: &Path, shortcut: &Shortcut) -> io::Result<()> {
             if let Some(icon) = shortcut.icon {
                 link.SetIconLocation(&HSTRING::from(icon), 0)?;
             }
-            link.cast::<IPersistFile>()?
-                .Save(&HSTRING::from(path), true)
+            link.cast::<IPersistFile>()?.Save(&HSTRING::from(path), true)
         }
     };
     Ok(with_com(work)?)
@@ -59,14 +58,9 @@ pub fn create_shortcut(path: &Path, shortcut: &Shortcut) -> io::Result<()> {
 unsafe fn show(request: &FileRequest, owner: isize) -> Result<PathBuf> {
     // SAFETY: the caller has started COM, all texts live longer than the dialog.
     unsafe {
-        let class = if request.kind == Kind::Save {
-            &FileSaveDialog
-        } else {
-            &FileOpenDialog
-        };
+        let class = if request.kind == Kind::Save { &FileSaveDialog } else { &FileOpenDialog };
         let dialog: IFileDialog = CoCreateInstance(class, None, CLSCTX_INPROC_SERVER)?;
-        let mut options: FILEOPENDIALOGOPTIONS =
-            dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
+        let mut options: FILEOPENDIALOGOPTIONS = dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
         options |= match request.kind {
             Kind::Open => FOS_FILEMUSTEXIST,
             Kind::Save => FOS_OVERWRITEPROMPT,
@@ -79,8 +73,7 @@ unsafe fn show(request: &FileRequest, owner: isize) -> Result<PathBuf> {
             .filters
             .iter()
             .map(|(name, endings)| {
-                let patterns: Vec<String> =
-                    endings.iter().map(|ending| format!("*.{ending}")).collect();
+                let patterns: Vec<String> = endings.iter().map(|ending| format!("*.{ending}")).collect();
                 (HSTRING::from(*name), HSTRING::from(patterns.join(";")))
             })
             .collect();
@@ -94,10 +87,7 @@ unsafe fn show(request: &FileRequest, owner: isize) -> Result<PathBuf> {
         if !filters.is_empty() && request.kind != Kind::Folder {
             dialog.SetFileTypes(&filters)?;
             // Adds the ending when the user leaves it out.
-            let ending = request.filters[0]
-                .1
-                .first()
-                .filter(|ending| **ending != "*");
+            let ending = request.filters[0].1.first().filter(|ending| **ending != "*");
             if let Some(ending) = ending {
                 dialog.SetDefaultExtension(&HSTRING::from(*ending))?;
             }
@@ -106,8 +96,7 @@ unsafe fn show(request: &FileRequest, owner: isize) -> Result<PathBuf> {
             dialog.SetFileName(&HSTRING::from(&request.name))?;
         }
         if let Some(folder) = &request.folder {
-            let item: Result<IShellItem> =
-                SHCreateItemFromParsingName(&HSTRING::from(folder.as_path()), None);
+            let item: Result<IShellItem> = SHCreateItemFromParsingName(&HSTRING::from(folder.as_path()), None);
             if let Ok(item) = item {
                 dialog.SetFolder(&item)?;
             }

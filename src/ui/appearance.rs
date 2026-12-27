@@ -29,13 +29,7 @@ impl Appearance {
             move |path, text| failures.post(move |app| app.background_failed(&path, text)),
         );
         let theme = library.startup();
-        let mut appearance = Self {
-            library,
-            theme,
-            background,
-            failed: false,
-            chosen: false,
-        };
+        let mut appearance = Self { library, theme, background, failed: false, chosen: false };
         appearance.background.show(&appearance.theme.background);
         appearance.update_style();
         appearance

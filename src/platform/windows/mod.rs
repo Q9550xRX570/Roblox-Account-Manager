@@ -9,8 +9,7 @@ use std::process::{Command, Stdio};
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TASKMODAL, MessageBoxW,
-    SW_SHOWNORMAL,
+    GetForegroundWindow, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TASKMODAL, MessageBoxW, SW_SHOWNORMAL,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -27,10 +26,9 @@ pub use files::{choose_file, create_shortcut};
 pub use keys::{GlobalShortcut, is_shortcut, key_of};
 pub use processes::{command_line, description, file_users, kill_process, processes, trim_memory};
 pub use screen::{
-    conceal_window, cursor, focus_window, foreground_window, frame_of, hide_window,
-    maximize_window, place_window, placement_of, resize_window, restore_size, round_corners,
-    send_input, set_title, show_window, stack_window, title_of, window_exists, windows_of,
-    work_area,
+    conceal_window, cursor, focus_window, foreground_window, frame_of, hide_window, maximize_window, place_window,
+    placement_of, resize_window, restore_size, round_corners, send_input, set_title, show_window, stack_window,
+    title_of, window_exists, windows_of, work_area,
 };
 pub use security::{FileLock, NamedMutex, TrustedProgram, is_admin, restart_as_admin, signer_of};
 
@@ -38,10 +36,7 @@ pub use security::{FileLock, NamedMutex, TrustedProgram, is_admin, restart_as_ad
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn version() -> (u32, u32, u32) {
-    let mut info = OSVERSIONINFOW {
-        dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
-        ..Default::default()
-    };
+    let mut info = OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32, ..Default::default() };
     // SAFETY: `info` is valid and tells its size.
     let _ = unsafe { windows::Wdk::System::SystemServices::RtlGetVersion(&mut info) };
     (info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber)
@@ -50,11 +45,7 @@ fn version() -> (u32, u32, u32) {
 /// For example `Windows-11-10.0.22631`.
 pub fn system_name() -> String {
     let (major, minor, build) = version();
-    let name = if major == 10 && build >= 22000 {
-        11
-    } else {
-        major
-    };
+    let name = if major == 10 && build >= 22000 { 11 } else { major };
     format!("Windows-{name}-{major}.{minor}.{build}")
 }
 
@@ -81,23 +72,10 @@ pub fn start_program(program: &Path, arguments: &[&str]) -> io::Result<()> {
 pub fn open_link(link: &str) -> io::Result<()> {
     let link = HSTRING::from(link);
     // SAFETY: the text lives until the call returns.
-    let result = unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            &link,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        )
-    };
+    let result = unsafe { ShellExecuteW(None, w!("open"), &link, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
     // Values up to 32 are errors.
     let code = result.0 as isize;
-    if code > 32 {
-        Ok(())
-    } else {
-        Err(io::Error::from_raw_os_error(code as i32))
-    }
+    if code > 32 { Ok(()) } else { Err(io::Error::from_raw_os_error(code as i32)) }
 }
 
 /// The window the user works with.

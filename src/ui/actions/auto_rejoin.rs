@@ -19,11 +19,7 @@ impl App {
 
     pub fn save_rejoin(&mut self, accounts: &[String], config: &Config) {
         if let Err(error) = self.core.auto_rejoin.save(accounts, config) {
-            let failure = save_failed(
-                "AUTO_REJOIN_SAVE_FAILED",
-                "Auto-Rejoin Could Not Be Saved",
-                error,
-            );
+            let failure = save_failed("AUTO_REJOIN_SAVE_FAILED", "Auto-Rejoin Could Not Be Saved", error);
             self.core.show_failure(&failure);
         }
     }
@@ -32,11 +28,7 @@ impl App {
         let text = format!("Remove auto-rejoin for '{account}'?");
         self.core.ask("Remove Auto-Rejoin", text, true, move |app| {
             if let Err(error) = app.core.auto_rejoin.remove(&account) {
-                let failure = save_failed(
-                    "AUTO_REJOIN_SAVE_FAILED",
-                    "Auto-Rejoin Could Not Be Saved",
-                    error,
-                );
+                let failure = save_failed("AUTO_REJOIN_SAVE_FAILED", "Auto-Rejoin Could Not Be Saved", error);
                 app.core.show_failure(&failure);
             }
         });

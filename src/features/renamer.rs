@@ -46,20 +46,14 @@ impl Known {
             _ => {}
         }
         let name = user_id.parse().ok().and_then(api::username_of);
-        self.names
-            .insert(user_id.to_owned(), name.clone().ok_or_else(Instant::now));
+        self.names.insert(user_id.to_owned(), name.clone().ok_or_else(Instant::now));
         name
     }
 }
 
 impl Renamer {
     pub fn new(store: Arc<AccountStore>, owners: Arc<Owners>, settings: Settings) -> Self {
-        Self {
-            store,
-            owners,
-            settings,
-            running: Mutex::default(),
-        }
+        Self { store, owners, settings, running: Mutex::default() }
     }
 
     pub fn start(self: &Arc<Self>) {
@@ -86,10 +80,7 @@ impl Renamer {
     }
 
     pub fn stop(&self) {
-        self.running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        self.running.lock().unwrap_or_else(PoisonError::into_inner).take();
     }
 
     fn scan(&self, known: &mut Known, clients: &[Running]) {
@@ -105,43 +96,24 @@ impl Renamer {
         let pids: Vec<u32> = clients.iter().map(|client| client.identity.pid).collect();
         let windows = screen::windows_of(&pids);
         for Running { identity, .. } in clients {
-            let Some(owner) = owners.get(identity) else {
-                continue;
-            };
+            let Some(owner) = owners.get(identity) else { continue };
             let pid = identity.pid;
-            let saved = accounts
-                .iter()
-                .find(|account| account.user_id == owner.user_id);
-            if owner.evidence < Evidence::OpenLog
-                && (saved.is_none() || owner.evidence == Evidence::Guess)
-            {
+            let saved = accounts.iter().find(|account| account.user_id == owner.user_id);
+            if owner.evidence < Evidence::OpenLog && (saved.is_none() || owner.evidence == Evidence::Guess) {
                 if known.unsure.insert(*identity) {
-                    say!(
-                        "[WARNING] Roblox PID {pid} identity is ambiguous, waiting for direct evidence."
-                    );
+                    say!("[WARNING] Roblox PID {pid} identity is ambiguous, waiting for direct evidence.");
                 }
                 continue;
             }
             known.unsure.remove(identity);
             let name = saved.map(|account| account.username.clone());
-            let Some(name) = name.or_else(|| known.name_of(&owner.user_id)) else {
-                continue;
-            };
+            let Some(name) = name.or_else(|| known.name_of(&owner.user_id)) else { continue };
             if known.mapped.insert(*identity) {
-                say!(
-                    "[INFO] Mapped Roblox PID {pid} -> '{name}' using {}",
-                    owner.evidence.describe()
-                );
+                say!("[INFO] Mapped Roblox PID {pid} -> '{name}' using {}", owner.evidence.describe());
             }
 
-            let title = if by_note {
-                saved.map(|account| account.note.trim().to_owned())
-            } else {
-                Some(name)
-            };
-            let Some(title) = title.filter(|title| !title.is_empty()) else {
-                continue;
-            };
+            let title = if by_note { saved.map(|account| account.note.trim().to_owned()) } else { Some(name) };
+            let Some(title) = title.filter(|title| !title.is_empty()) else { continue };
             let Some(window) = screen::main_window(&windows, pid, false) else {
                 if known.waiting.insert(*identity) {
                     say!("[INFO] Roblox main window for PID {pid} ({title}) is not visible yet");
@@ -155,21 +127,12 @@ impl Renamer {
             }
             // Without a proof only titles of Roblox and of this program are replaced.
             let own = known.titles.contains(current)
-                || accounts
-                    .iter()
-                    .any(|account| account.username == current || account.note.trim() == current);
-            if owner.evidence < Evidence::OpenLog
-                && !own
-                && !current.to_lowercase().contains("roblox")
-            {
+                || accounts.iter().any(|account| account.username == current || account.note.trim() == current);
+            if owner.evidence < Evidence::OpenLog && !own && !current.to_lowercase().contains("roblox") {
                 continue;
             }
-            if screen::set_title(window.handle, &title) && screen::title_of(window.handle) == title
-            {
-                say!(
-                    "[INFO] Renamed Roblox main window HWND {} PID {pid} -> '{title}'",
-                    window.handle
-                );
+            if screen::set_title(window.handle, &title) && screen::title_of(window.handle) == title {
+                say!("[INFO] Renamed Roblox main window HWND {} PID {pid} -> '{title}'", window.handle);
                 known.titles.insert(title);
             }
         }
@@ -206,9 +169,7 @@ mod tests {
         screen::set_title(window, "Roblox");
         scan();
         assert_eq!(screen::title_of(window), "main");
-        settings
-            .save("rename_roblox_windows_mode", "username")
-            .unwrap();
+        settings.save("rename_roblox_windows_mode", "username").unwrap();
         scan();
         assert_eq!(screen::title_of(window), "A");
         // Only the time of the log tells the account, so other titles stay.

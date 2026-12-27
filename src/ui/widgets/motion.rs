@@ -17,8 +17,7 @@ pub fn set_motion(ctx: &Context, motion: Motion) {
 }
 
 pub fn motion(ctx: &Context) -> Motion {
-    ctx.data(|data| data.get_temp(Id::unique("motion")))
-        .unwrap_or_default()
+    ctx.data(|data| data.get_temp(Id::unique("motion"))).unwrap_or_default()
 }
 
 /// Fast at first, then slower.
@@ -39,24 +38,13 @@ pub fn animate(ui: &Ui, id: Id, target: f32, seconds: f32) -> f32 {
     }
     let now = ui.input(|input| input.time);
     let state = ui.data(|data| data.get_temp::<State>(id));
-    let mut state = state.unwrap_or(State {
-        from: target,
-        to: target,
-        start: f64::MIN,
-    });
+    let mut state = state.unwrap_or(State { from: target, to: target, start: f64::MIN });
     let value = |state: &State| {
         let progress = ((now - state.start) as f32) / seconds;
-        (
-            state.from + (state.to - state.from) * ease_out(progress),
-            progress < 1.0,
-        )
+        (state.from + (state.to - state.from) * ease_out(progress), progress < 1.0)
     };
     if state.to != target {
-        state = State {
-            from: value(&state).0,
-            to: target,
-            start: now,
-        };
+        state = State { from: value(&state).0, to: target, start: now };
     }
     let (value, moving) = value(&state);
     ui.data_mut(|data| data.insert_temp(id, state));

@@ -6,15 +6,8 @@ pub const ORDER_SETTING: &str = "nav_category_order";
 pub const HIDDEN_SETTING: &str = "nav_category_hidden";
 
 /// From top to bottom, unless the user changed it.
-pub const DEFAULT_ORDER: [&str; 7] = [
-    "Accounts",
-    "Auto-Rejoin",
-    "Anti AFK",
-    "Multi Roblox",
-    "Headless Manager",
-    "Settings",
-    "Console",
-];
+pub const DEFAULT_ORDER: [&str; 7] =
+    ["Accounts", "Auto-Rejoin", "Anti AFK", "Multi Roblox", "Headless Manager", "Settings", "Console"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Categories {
@@ -24,21 +17,13 @@ pub struct Categories {
 
 impl Default for Categories {
     fn default() -> Self {
-        Self {
-            order: DEFAULT_ORDER.to_vec(),
-            hidden: Vec::new(),
-        }
+        Self { order: DEFAULT_ORDER.to_vec(), hidden: Vec::new() }
     }
 }
 
 fn known(names: Option<&Value>) -> Vec<&'static str> {
     let mut result = Vec::new();
-    for name in names
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-    {
+    for name in names.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
         if let Some(name) = DEFAULT_ORDER.into_iter().find(|known| *known == name)
             && !result.contains(&name)
         {
@@ -54,17 +39,13 @@ impl Categories {
         let mut order = known(settings.get(ORDER_SETTING));
         for (index, name) in DEFAULT_ORDER.into_iter().enumerate() {
             if !order.contains(&name) {
-                let neighbor = DEFAULT_ORDER[..index]
-                    .iter()
-                    .rev()
-                    .find_map(|before| order.iter().position(|other| other == before));
+                let neighbor = DEFAULT_ORDER[..index].iter().rev().find_map(|before| {
+                    order.iter().position(|other| other == before)
+                });
                 order.insert(neighbor.map_or(0, |index| index + 1), name);
             }
         }
-        let mut categories = Self {
-            order,
-            hidden: known(settings.get(HIDDEN_SETTING)),
-        };
+        let mut categories = Self { order, hidden: known(settings.get(HIDDEN_SETTING)) };
         categories.keep_one_visible();
         categories
     }
@@ -77,17 +58,11 @@ impl Categories {
     }
 
     pub fn visible(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.order
-            .iter()
-            .copied()
-            .filter(|name| !self.hidden.contains(name))
+        self.order.iter().copied().filter(|name| !self.hidden.contains(name))
     }
 
     pub fn hidden(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.order
-            .iter()
-            .copied()
-            .filter(|name| self.hidden.contains(name))
+        self.order.iter().copied().filter(|name| self.hidden.contains(name))
     }
 
     pub fn set_visible(&mut self, name: &'static str, visible: bool) {
@@ -110,10 +85,7 @@ impl Categories {
 
     pub fn to_settings(&self) -> [(&'static str, Value); 2] {
         let hidden: Vec<_> = self.hidden().collect();
-        [
-            (ORDER_SETTING, json!(self.order)),
-            (HIDDEN_SETTING, json!(hidden)),
-        ]
+        [(ORDER_SETTING, json!(self.order)), (HIDDEN_SETTING, json!(hidden))]
     }
 }
 
@@ -133,14 +105,7 @@ mod tests {
         }));
         assert_eq!(
             categories.visible().collect::<Vec<_>>(),
-            [
-                "Console",
-                "Accounts",
-                "Auto-Rejoin",
-                "Anti AFK",
-                "Multi Roblox",
-                "Headless Manager"
-            ]
+            ["Console", "Accounts", "Auto-Rejoin", "Anti AFK", "Multi Roblox", "Headless Manager"]
         );
         assert_eq!(categories.hidden().collect::<Vec<_>>(), ["Settings"]);
     }
@@ -158,11 +123,7 @@ mod tests {
         categories.move_before("Settings", None);
         assert_eq!(categories.visible().next(), Some("Console"));
         assert_eq!(categories.visible().last(), Some("Settings"));
-        let settings = Map::from_iter(
-            categories
-                .to_settings()
-                .map(|(key, value)| (key.to_owned(), value)),
-        );
+        let settings = Map::from_iter(categories.to_settings().map(|(key, value)| (key.to_owned(), value)));
         assert_eq!(Categories::load(&settings), categories);
     }
 }

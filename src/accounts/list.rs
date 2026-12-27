@@ -6,18 +6,9 @@ use super::Account;
 
 /// Whether every word of the search is in the name, group, note or user ID.
 pub fn matches(account: &Account, group: Option<&str>, query: &str) -> bool {
-    let text = format!(
-        "{} {} {} {}",
-        account.username,
-        group.unwrap_or(""),
-        account.note,
-        account.user_id
-    )
-    .to_lowercase();
-    query
-        .to_lowercase()
-        .split_whitespace()
-        .all(|word| text.contains(word))
+    let text = format!("{} {} {} {}", account.username, group.unwrap_or(""), account.note, account.user_id)
+        .to_lowercase();
+    query.to_lowercase().split_whitespace().all(|word| text.contains(word))
 }
 
 pub fn filter<'a>(
@@ -27,29 +18,14 @@ pub fn filter<'a>(
 ) -> Vec<&'a Account> {
     accounts
         .iter()
-        .filter(|account| {
-            matches(
-                account,
-                groups.get(&account.username).map(String::as_str),
-                query,
-            )
-        })
+        .filter(|account| matches(account, groups.get(&account.username).map(String::as_str), query))
         .collect()
 }
 
 /// Moves accounts as one block in front of another one. `None` moves them behind the
 /// last visible account.
-pub fn move_accounts(
-    order: &[String],
-    moved: &[String],
-    before: Option<&str>,
-    visible: &[String],
-) -> Vec<String> {
-    let moved: HashSet<&str> = moved
-        .iter()
-        .map(String::as_str)
-        .filter(|name| contains(order, name))
-        .collect();
+pub fn move_accounts(order: &[String], moved: &[String], before: Option<&str>, visible: &[String]) -> Vec<String> {
+    let moved: HashSet<&str> = moved.iter().map(String::as_str).filter(|name| contains(order, name)).collect();
     if moved.is_empty() || before.is_some_and(|before| !contains(order, before)) {
         return order.to_vec();
     }
@@ -57,14 +33,10 @@ pub fn move_accounts(
     if let Some(name) = before.filter(|name| moved.contains(name)) {
         // Dropped inside of the block, use the next account behind it.
         let tail = visible.iter().skip_while(|shown| *shown != name);
-        before = tail
-            .map(String::as_str)
-            .find(|shown| !moved.contains(shown));
+        before = tail.map(String::as_str).find(|shown| !moved.contains(shown));
     }
-    let (block, mut rest): (Vec<_>, Vec<_>) = order
-        .iter()
-        .cloned()
-        .partition(|name| moved.contains(name.as_str()));
+    let (block, mut rest): (Vec<_>, Vec<_>) =
+        order.iter().cloned().partition(|name| moved.contains(name.as_str()));
     let index = match before {
         Some(before) => rest.iter().position(|name| name == before),
         None => visible
@@ -112,11 +84,7 @@ mod tests {
         };
         assert_eq!(moved("e", Some("b"), "a b c d e"), "a e b c d");
         assert_eq!(moved("d a", Some("c"), "a b c d e"), "b a d c e");
-        assert_eq!(
-            moved("a", None, "a b c"),
-            "b c a d e",
-            "behind the last visible one"
-        );
+        assert_eq!(moved("a", None, "a b c"), "b c a d e", "behind the last visible one");
         assert_eq!(moved("b c", Some("c"), "a b c d e"), "a b c d e");
         assert_eq!(moved("a c", Some("c"), "a b c d e"), "b a c d e");
         assert_eq!(moved("x", Some("a"), "a"), "a b c d e");

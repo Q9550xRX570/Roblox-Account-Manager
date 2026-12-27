@@ -6,8 +6,7 @@ use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CLR_INVALID, GetDC, GetPixel, ReleaseDC};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, HHOOK, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WM_LBUTTONDOWN,
-    WM_LBUTTONUP,
+    CallNextHookEx, HHOOK, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP,
 };
 
 static CLICKED: AtomicBool = AtomicBool::new(false);
@@ -36,9 +35,7 @@ impl ColorPick {
         // SAFETY: the function stays loaded, and dropping the result removes the hook.
         unsafe {
             let module = GetModuleHandleW(None).ok()?;
-            SetWindowsHookExW(WH_MOUSE_LL, Some(watch), Some(module.into()), 0)
-                .ok()
-                .map(Self)
+            SetWindowsHookExW(WH_MOUSE_LL, Some(watch), Some(module.into()), 0).ok().map(Self)
         }
     }
 
@@ -52,12 +49,7 @@ impl ColorPick {
             ReleaseDC(None, screen);
             color
         };
-        (color.0 != CLR_INVALID).then(|| {
-            (
-                at,
-                [color.0 as u8, (color.0 >> 8) as u8, (color.0 >> 16) as u8],
-            )
-        })
+        (color.0 != CLR_INVALID).then(|| (at, [color.0 as u8, (color.0 >> 8) as u8, (color.0 >> 16) as u8]))
     }
 
     pub fn is_done(&self) -> bool {

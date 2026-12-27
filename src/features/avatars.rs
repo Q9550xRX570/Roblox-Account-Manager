@@ -44,25 +44,11 @@ fn picture_urls(user_ids: &[String]) -> HashMap<String, String> {
              &isCircular=true",
             batch.join(",")
         );
-        let Ok(reply) = Request::get(&url).timeout(6).send() else {
-            continue;
-        };
-        let answer = if reply.ok() {
-            reply.json().unwrap_or_default()
-        } else {
-            continue;
-        };
-        for entry in answer
-            .get("data")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
+        let Ok(reply) = Request::get(&url).timeout(6).send() else { continue };
+        let answer = if reply.ok() { reply.json().unwrap_or_default() } else { continue };
+        for entry in answer.get("data").and_then(Value::as_array).into_iter().flatten() {
             let id = entry.get("targetId").and_then(Value::as_u64);
-            let image = entry
-                .get("imageUrl")
-                .and_then(Value::as_str)
-                .filter(|url| !url.is_empty());
+            let image = entry.get("imageUrl").and_then(Value::as_str).filter(|url| !url.is_empty());
             if let (Some(id), Some(image)) = (id, image) {
                 urls.insert(id.to_string(), image.to_owned());
             }
@@ -88,17 +74,12 @@ impl Avatars {
 
     /// Changes when a new picture was downloaded.
     pub fn version(&self, user_id: &str) -> u32 {
-        let versions = self
-            .versions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let versions = self.versions.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         versions.get(user_id).copied().unwrap_or(0)
     }
 
     pub fn read(&self, user_id: &str) -> Option<Vec<u8>> {
-        is_place_id(user_id)
-            .then(|| fs::read(self.path(user_id)).ok())
-            .flatten()
+        is_place_id(user_id).then(|| fs::read(self.path(user_id)).ok()).flatten()
     }
 
     /// Days a picture is used. Zero means forever.
@@ -116,24 +97,15 @@ impl Avatars {
             avatars.run(&ready);
             avatars.busy.store(false, Ordering::Release);
         };
-        if thread::Builder::new()
-            .name("avatars".into())
-            .spawn(work)
-            .is_err()
-        {
+        if thread::Builder::new().name("avatars".into()).spawn(work).is_err() {
             self.busy.store(false, Ordering::Release);
         }
     }
 
     fn run(&self, ready: &(dyn Fn() + Sync)) {
         self.find_user_ids();
-        let ids: Vec<String> = self
-            .store
-            .accounts()
-            .into_iter()
-            .map(|account| account.user_id)
-            .filter(|id| is_place_id(id))
-            .collect();
+        let ids: Vec<String> =
+            self.store.accounts().into_iter().map(|account| account.user_id).filter(|id| is_place_id(id)).collect();
         self.delete_unused(&ids);
         let days = self.cache_days();
         let mut wanted: Vec<String> = ids
@@ -151,12 +123,7 @@ impl Avatars {
         let urls = picture_urls(&wanted);
         self.remember_urls(&urls);
         let queue = Mutex::new(urls.into_iter());
-        let next = || {
-            queue
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .next()
-        };
+        let next = || queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).next();
         thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
@@ -171,22 +138,16 @@ impl Avatars {
     }
 
     fn download(&self, user_id: &str, url: &str) -> bool {
-        let Ok(reply) = Request::get(url).timeout(8).send() else {
-            return false;
-        };
+        let Ok(reply) = Request::get(url).timeout(8).send() else { return false };
         if reply.status != 200 || reply.body.is_empty() {
             return false;
         }
-        let saved = fs::create_dir_all(&self.folder)
-            .and_then(|()| fs::write(self.path(user_id), &reply.body));
+        let saved = fs::create_dir_all(&self.folder).and_then(|()| fs::write(self.path(user_id), &reply.body));
         if let Err(error) = saved {
             say!("[WARNING] An avatar could not be saved: {error}");
             return false;
         }
-        let mut versions = self
-            .versions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut versions = self.versions.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         *versions.entry(user_id.to_owned()).or_default() += 1;
         true
     }
@@ -194,11 +155,9 @@ impl Avatars {
     /// Accounts from old versions can be saved without their user ID.
     fn find_user_ids(&self) {
         let records = self.store.records();
-        let unknown = records.iter().filter(|(_, record)| {
-            record
-                .as_object()
-                .is_some_and(|record| user_id(record).is_none())
-        });
+        let unknown = records
+            .iter()
+            .filter(|(_, record)| record.as_object().is_some_and(|record| user_id(record).is_none()));
         let mut found = Vec::new();
         for (name, _) in unknown {
             if let Some(id) = api::user_id_of(name) {
@@ -241,11 +200,7 @@ impl Avatars {
         }
         for entry in fs::read_dir(&self.folder).into_iter().flatten().flatten() {
             let path = entry.path();
-            let id = path
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
+            let id = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
             let is_picture = path.extension().is_some_and(|extension| extension == "png");
             if is_picture && !used.contains(&id) && older_than(&path, days * 4) {
                 let _ = fs::remove_file(path);
@@ -264,30 +219,19 @@ mod tests {
     fn missing_pictures_are_found_and_saved() {
         let folder = tempfile::tempdir().unwrap();
         let store = Arc::new(AccountStore::open(folder.path(), None).unwrap());
-        store
-            .insert("A", new_record("A", "c", 12, ""), true)
-            .unwrap();
+        store.insert("A", new_record("A", "c", 12, ""), true).unwrap();
         let avatars = Avatars::new(folder.path(), store.clone(), Settings::new(folder.path()));
         set(|request| {
             assert!(request.url.contains("userIds=12&"));
-            reply(
-                200,
-                r#"{"data":[{"targetId":12,"imageUrl":"https://tr.rbxcdn.com/a"}]}"#,
-            )
+            reply(200, r#"{"data":[{"targetId":12,"imageUrl":"https://tr.rbxcdn.com/a"}]}"#)
         });
         let urls = picture_urls(&["12".into()]);
         avatars.remember_urls(&urls);
-        assert_eq!(
-            store.get("A").unwrap().avatar_url,
-            "https://tr.rbxcdn.com/a"
-        );
+        assert_eq!(store.get("A").unwrap().avatar_url, "https://tr.rbxcdn.com/a");
 
         set(|_| reply(200, "picture"));
         assert!(avatars.download("12", "https://tr.rbxcdn.com/a"));
-        assert_eq!(
-            (avatars.version("12"), avatars.read("12").unwrap()),
-            (1, b"picture".to_vec())
-        );
+        assert_eq!((avatars.version("12"), avatars.read("12").unwrap()), (1, b"picture".to_vec()));
         assert!(avatars.read("../12").is_none());
     }
 }

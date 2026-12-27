@@ -36,12 +36,7 @@ impl KeyInput {
 fn name(key: &Key, location: KeyLocation) -> String {
     let named = match key {
         Key::Character(text) => {
-            return text
-                .chars()
-                .flat_map(char::to_lowercase)
-                .next()
-                .map(String::from)
-                .unwrap_or_default();
+            return text.chars().flat_map(char::to_lowercase).next().map(String::from).unwrap_or_default();
         }
         Key::Named(named) => named,
         _ => return String::new(),
@@ -75,14 +70,8 @@ fn name(key: &Key, location: KeyLocation) -> String {
         other => {
             // Function keys are called F1 to F35.
             let name = format!("{other:?}").to_lowercase();
-            let number = name
-                .strip_prefix('f')
-                .and_then(|number| number.parse::<u8>().ok());
-            return if number.is_some() {
-                name
-            } else {
-                String::new()
-            };
+            let number = name.strip_prefix('f').and_then(|number| number.parse::<u8>().ok());
+            return if number.is_some() { name } else { String::new() };
         }
     }
     .into()
@@ -107,9 +96,7 @@ impl Recorder {
     }
 
     pub fn is_on(&self, purpose: &str) -> bool {
-        self.0
-            .as_ref()
-            .is_some_and(|(current, ..)| *current == purpose)
+        self.0.as_ref().is_some_and(|(current, ..)| *current == purpose)
     }
 
     pub fn stop(&mut self, purpose: &str) {
@@ -124,14 +111,8 @@ impl Recorder {
 impl App {
     /// Returns whether the key was taken.
     pub fn record(&mut self, window: WindowKey, input: &KeyInput) -> bool {
-        let recording = self
-            .core
-            .recorder
-            .0
-            .take_if(|(_, current, _)| *current == window);
-        let Some((purpose, window, mut listener)) = recording else {
-            return false;
-        };
+        let recording = self.core.recorder.0.take_if(|(_, current, _)| *current == window);
+        let Some((purpose, window, mut listener)) = recording else { return false };
         if listener(self, input) && self.core.recorder.0.is_none() {
             self.core.recorder.0 = Some((purpose, window, listener));
         }
@@ -153,9 +134,6 @@ mod tests {
         assert_eq!(name(Key::Named(NamedKey::F12)), "f12");
         assert_eq!(name(Key::Named(NamedKey::PageUp)), "pgup");
         assert_eq!(name(Key::Named(NamedKey::Find)), "");
-        assert_eq!(
-            super::name(&Key::Named(NamedKey::Enter), KeyLocation::Numpad),
-            "numpadenter"
-        );
+        assert_eq!(super::name(&Key::Named(NamedKey::Enter), KeyLocation::Numpad), "numpadenter");
     }
 }

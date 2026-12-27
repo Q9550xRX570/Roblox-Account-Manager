@@ -80,23 +80,11 @@ impl Dialogs {
     pub(super) fn open(&mut self, window: WindowKey, content: Box<dyn Dialog>) {
         self.next += 1;
         // A dialog that waits has to stay behind the new one.
-        let waiting = self
-            .entries
-            .iter()
-            .rev()
-            .find(|entry| entry.content.as_ref().is_none_or(|content| content.modal()));
+        let waiting =
+            self.entries.iter().rev().find(|entry| entry.content.as_ref().is_none_or(|content| content.modal()));
         let owner = waiting.map_or(window, |entry| WindowKey::Dialog(entry.id));
-        let owner = if matches!(owner, WindowKey::Splash | WindowKey::MouseNote) {
-            WindowKey::Main
-        } else {
-            owner
-        };
-        self.entries.push(Entry {
-            id: self.next,
-            owner,
-            size: None,
-            content: Some(content),
-        });
+        let owner = if matches!(owner, WindowKey::Splash | WindowKey::MouseNote) { WindowKey::Main } else { owner };
+        self.entries.push(Entry { id: self.next, owner, size: None, content: Some(content) });
     }
 
     pub fn is_empty(&self) -> bool {
@@ -114,8 +102,7 @@ impl Dialogs {
     /// Takes the newest dialog of a kind out, so it can use everything the program has.
     pub(super) fn take_out<T: Dialog>(&mut self) -> Option<(u64, Box<T>)> {
         let is_kind = |entry: &&mut Entry| {
-            let content: Option<&dyn Any> =
-                entry.content.as_deref().map(|content| content as &dyn Any);
+            let content: Option<&dyn Any> = entry.content.as_deref().map(|content| content as &dyn Any);
             content.is_some_and(|content| content.is::<T>())
         };
         let entry = self.entries.iter_mut().rev().find(is_kind)?;
@@ -130,8 +117,7 @@ impl Dialogs {
     /// Closes every dialog of a kind.
     pub fn close<T: Dialog>(&mut self) {
         self.entries.retain(|entry| {
-            let content: Option<&dyn Any> =
-                entry.content.as_deref().map(|content| content as &dyn Any);
+            let content: Option<&dyn Any> = entry.content.as_deref().map(|content| content as &dyn Any);
             !content.is_some_and(|content| content.is::<T>())
         });
     }
@@ -151,21 +137,14 @@ impl Dialogs {
 
     pub(super) fn resized(&mut self, id: u64, size: Vec2) {
         if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id)
-            && entry
-                .content
-                .as_ref()
-                .is_some_and(|content| content.min_size().is_some())
+            && entry.content.as_ref().is_some_and(|content| content.min_size().is_some())
         {
             entry.size = Some(size);
         }
     }
 
     fn take(&mut self, id: u64) -> Option<Box<dyn Dialog>> {
-        self.entries
-            .iter_mut()
-            .find(|entry| entry.id == id)?
-            .content
-            .take()
+        self.entries.iter_mut().find(|entry| entry.id == id)?.content.take()
     }
 
     /// Puts a dialog back, or closes it together with the windows it owns.
@@ -176,11 +155,7 @@ impl Dialogs {
             }
             return;
         }
-        let owner = self
-            .entries
-            .iter()
-            .find(|entry| entry.id == id)
-            .map(|entry| entry.owner);
+        let owner = self.entries.iter().find(|entry| entry.id == id).map(|entry| entry.owner);
         self.entries.retain(|entry| entry.id != id);
         for entry in &mut self.entries {
             if entry.owner == WindowKey::Dialog(id)
@@ -203,8 +178,7 @@ impl Dialogs {
             if change != Vec2::ZERO
                 && let Some(entry) = core.dialogs.entries.iter_mut().find(|entry| entry.id == id)
             {
-                entry.size =
-                    Some((window.size() + change).max(content.min_size().unwrap_or_default()));
+                entry.size = Some((window.size() + change).max(content.min_size().unwrap_or_default()));
             }
         }
         if keep && !core.menu_is_open() && ui.input(|input| input.key_pressed(Key::Escape)) {
@@ -237,24 +211,12 @@ pub(crate) struct ButtonRow<'a> {
 impl<'a> ButtonRow<'a> {
     /// Like the original's own dialogs.
     pub fn wide(labels: &'a [&'a str]) -> Self {
-        Self {
-            labels,
-            padding: 12.0,
-            gap: 10.0,
-            default: Some(0),
-            focus: None,
-        }
+        Self { labels, padding: 12.0, gap: 10.0, default: Some(0), focus: None }
     }
 
     /// Like message boxes.
     pub fn compact(labels: &'a [&'a str]) -> Self {
-        Self {
-            labels,
-            padding: 8.0,
-            gap: 6.0,
-            default: Some(0),
-            focus: None,
-        }
+        Self { labels, padding: 8.0, gap: 6.0, default: Some(0), focus: None }
     }
 
     pub fn default(mut self, default: Option<usize>) -> Self {
@@ -294,38 +256,18 @@ pub(crate) fn dialog_button(text: &str) -> Button<'_> {
 }
 
 /// Tabs above the pages of a dialog. Returns the one that was clicked.
-pub(crate) fn tab_bar(
-    ui: &Ui,
-    left: f32,
-    top: f32,
-    names: &[&str],
-    selected: usize,
-) -> Option<usize> {
+pub(crate) fn tab_bar(ui: &Ui, left: f32, top: f32, names: &[&str], selected: usize) -> Option<usize> {
     const TAB: Vec2 = vec2(102.0, 29.0);
     let s = style();
     let mut clicked = None;
     for (index, name) in names.iter().enumerate() {
         let rect = Rect::from_min_size(pos2(left + index as f32 * TAB.x, top), TAB);
         let response = ui.interact(rect, ui.scope_id().with(("tab", *name)), Sense::click());
-        let (back, color) = if index == selected {
-            (s.select, s.text)
-        } else {
-            (s.input, s.muted)
-        };
+        let (back, color) = if index == selected { (s.select, s.text) } else { (s.input, s.muted) };
         ui.painter().rect_filled(rect, 0.0, s.line);
-        let inside = Rect::from_min_max(
-            rect.min + vec2(1.0, 1.0),
-            pos2(rect.max.x - 1.0, rect.max.y),
-        );
+        let inside = Rect::from_min_max(rect.min + vec2(1.0, 1.0), pos2(rect.max.x - 1.0, rect.max.y));
         ui.painter().rect_filled(inside, 0.0, back);
-        text::label(
-            ui.painter(),
-            rect,
-            Align2::CENTER_CENTER,
-            name,
-            FIELD_FONT,
-            color,
-        );
+        text::label(ui.painter(), rect, Align2::CENTER_CENTER, name, FIELD_FONT, color);
         if response.clicked() {
             clicked = Some(index);
         }

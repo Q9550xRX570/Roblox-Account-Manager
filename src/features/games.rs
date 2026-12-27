@@ -53,24 +53,19 @@ pub struct RecentGames(Stored<Vec<Game>>);
 
 impl RecentGames {
     pub fn open(data_dir: &Path) -> Self {
-        Self(Stored::open(
-            data_dir.join("recent_games.json"),
-            ".recent_games.",
-            read_list,
-            |games| {
-                games
-                    .iter()
-                    .map(|game| {
-                        json!({
-                            "place_id": game.place_id,
-                            "name": game.name,
-                            "private_server": game.private_server,
-                            "private": !game.private_server.is_empty(),
-                        })
+        Self(Stored::open(data_dir.join("recent_games.json"), ".recent_games.", read_list, |games| {
+            games
+                .iter()
+                .map(|game| {
+                    json!({
+                        "place_id": game.place_id,
+                        "name": game.name,
+                        "private_server": game.private_server,
+                        "private": !game.private_server.is_empty(),
                     })
-                    .collect()
-            },
-        ))
+                })
+                .collect()
+        }))
     }
 
     /// Entries over the limit are forgotten.
@@ -82,17 +77,10 @@ impl RecentGames {
         if let Err(error) = self.0.change(|games| games.truncate(limit)) {
             say!("[WARNING] Recent games history could not be trimmed: {error}");
         }
-        self.0
-            .with(|games| games.iter().take(limit).cloned().collect())
+        self.0.with(|games| games.iter().take(limit).cloned().collect())
     }
 
-    pub fn add(
-        &self,
-        place_id: &str,
-        name: &str,
-        private_server: &str,
-        limit: usize,
-    ) -> io::Result<()> {
+    pub fn add(&self, place_id: &str, name: &str, private_server: &str, limit: usize) -> io::Result<()> {
         if place_id.is_empty() {
             return Ok(());
         }
@@ -112,8 +100,7 @@ impl RecentGames {
     }
 
     pub fn remove(&self, place_id: &str, private_server: &str) -> io::Result<()> {
-        self.0
-            .change(|games| games.retain(|game| !game.is(place_id, private_server)))
+        self.0.change(|games| games.retain(|game| !game.is(place_id, private_server)))
     }
 }
 
@@ -122,24 +109,19 @@ pub struct Favorites(Stored<Vec<Game>>);
 
 impl Favorites {
     pub fn open(data_dir: &Path) -> Self {
-        Self(Stored::open(
-            data_dir.join("favorites.json"),
-            ".favorites.",
-            read_list,
-            |games| {
-                games
-                    .iter()
-                    .map(|game| {
-                        json!({
-                            "place_id": game.place_id,
-                            "name": game.name,
-                            "private_server": game.private_server,
-                            "universe_id": game.universe_id,
-                        })
+        Self(Stored::open(data_dir.join("favorites.json"), ".favorites.", read_list, |games| {
+            games
+                .iter()
+                .map(|game| {
+                    json!({
+                        "place_id": game.place_id,
+                        "name": game.name,
+                        "private_server": game.private_server,
+                        "universe_id": game.universe_id,
                     })
-                    .collect()
-            },
-        ))
+                })
+                .collect()
+        }))
     }
 
     pub fn list(&self) -> Vec<Game> {
@@ -157,21 +139,12 @@ impl Favorites {
             return Ok(false);
         }
         self.0.change(|games| {
-            let known = games
-                .iter()
-                .position(|old| old.is(&game.place_id, &game.private_server));
+            let known = games.iter().position(|old| old.is(&game.place_id, &game.private_server));
             let old = known.map(|index| games.remove(index)).unwrap_or_default();
             let or = |new: String, old: String| if new.is_empty() { old } else { new };
             let name = or(or(game.name, old.name), game.place_id.clone());
             let universe_id = or(game.universe_id, old.universe_id);
-            games.insert(
-                0,
-                Game {
-                    name,
-                    universe_id,
-                    ..game
-                },
-            );
+            games.insert(0, Game { name, universe_id, ..game });
         })?;
         Ok(true)
     }
@@ -180,10 +153,7 @@ impl Favorites {
     pub fn update(&self, game: &Game) -> io::Result<bool> {
         self.0.change(|games| {
             let before = games.clone();
-            for known in games
-                .iter_mut()
-                .filter(|known| known.is(&game.place_id, &game.private_server))
-            {
+            for known in games.iter_mut().filter(|known| known.is(&game.place_id, &game.private_server)) {
                 if !game.name.is_empty() {
                     known.name.clone_from(&game.name);
                 }
@@ -196,8 +166,7 @@ impl Favorites {
     }
 
     pub fn remove(&self, place_id: &str, private_server: &str) -> io::Result<()> {
-        self.0
-            .change(|games| games.retain(|game| !game.is(place_id, private_server)))
+        self.0.change(|games| games.retain(|game| !game.is(place_id, private_server)))
     }
 }
 
@@ -217,53 +186,30 @@ mod tests {
     #[test]
     fn recent_games_move_to_the_top_and_are_limited() {
         let folder = tempfile::tempdir().unwrap();
-        std::fs::write(
-            folder.path().join("recent_games.json"),
-            r#"[{"place_id": 1, "name": "One"}, 5]"#,
-        )
-        .unwrap();
+        std::fs::write(folder.path().join("recent_games.json"), r#"[{"place_id": 1, "name": "One"}, 5]"#).unwrap();
         let games = RecentGames::open(folder.path());
         games.add("2", "Two", "", 5).unwrap();
         games.add("2", "Two", "code", 5).unwrap();
         games.add("1", "One", "", 5).unwrap();
-        assert_eq!(
-            games.list(5),
-            [
-                game("1", "One", ""),
-                game("2", "Two", "code"),
-                game("2", "Two", "")
-            ]
-        );
+        assert_eq!(games.list(5), [game("1", "One", ""), game("2", "Two", "code"), game("2", "Two", "")]);
         assert_eq!(games.list(2).len(), 2);
         games.remove("2", "code").unwrap();
-        assert_eq!(
-            RecentGames::open(folder.path()).list(5),
-            [game("1", "One", "")]
-        );
+        assert_eq!(RecentGames::open(folder.path()).list(5), [game("1", "One", "")]);
     }
 
     #[test]
     fn favorites_keep_known_details() {
         let folder = tempfile::tempdir().unwrap();
         let favorites = Favorites::open(folder.path());
-        assert!(
-            !favorites.add(game("0", "", "")).unwrap()
-                && !favorites.add(game("x", "", "")).unwrap()
-        );
+        assert!(!favorites.add(game("0", "", "")).unwrap() && !favorites.add(game("x", "", "")).unwrap());
         assert!(favorites.add(game("5", "", "")).unwrap());
         assert_eq!(favorites.list()[0].name, "5");
-        let details = Game {
-            universe_id: "9".into(),
-            ..game("5", "Five", "")
-        };
+        let details = Game { universe_id: "9".into(), ..game("5", "Five", "") };
         assert!(favorites.update(&details).unwrap());
         assert!(!favorites.update(&details).unwrap());
         favorites.add(game("6", "Six", "")).unwrap();
         favorites.add(game(" 5 ", "", "")).unwrap();
-        assert_eq!(
-            Favorites::open(folder.path()).list(),
-            [details, game("6", "Six", "")]
-        );
+        assert_eq!(Favorites::open(folder.path()).list(), [details, game("6", "Six", "")]);
         favorites.remove("5", "").unwrap();
         assert_eq!(favorites.list(), [game("6", "Six", "")]);
     }

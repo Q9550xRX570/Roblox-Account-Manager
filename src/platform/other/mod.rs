@@ -141,9 +141,7 @@ pub fn create_shortcut(path: &Path, shortcut: &files::Shortcut) -> io::Result<()
 }
 
 pub fn key_of(letter: char) -> Option<u16> {
-    letter
-        .is_ascii_alphanumeric()
-        .then(|| letter.to_ascii_uppercase() as u16)
+    letter.is_ascii_alphanumeric().then(|| letter.to_ascii_uppercase() as u16)
 }
 
 pub struct GlobalShortcut;

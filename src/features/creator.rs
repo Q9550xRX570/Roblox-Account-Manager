@@ -11,12 +11,12 @@ const LONGEST_NAME: usize = 20;
 const SUFFIX: usize = 6;
 
 const ADJECTIVES: [&str; 20] = [
-    "Bright", "Calm", "Clever", "Cool", "Cosmic", "Happy", "Jolly", "Kind", "Lucky", "Mellow",
-    "Mighty", "Neon", "Quick", "Silent", "Solar", "Swift", "Tiny", "Urban", "Wild", "Wise",
+    "Bright", "Calm", "Clever", "Cool", "Cosmic", "Happy", "Jolly", "Kind", "Lucky", "Mellow", "Mighty", "Neon",
+    "Quick", "Silent", "Solar", "Swift", "Tiny", "Urban", "Wild", "Wise",
 ];
 const NOUNS: [&str; 20] = [
-    "Badger", "Beacon", "Comet", "Falcon", "Forest", "Fox", "Galaxy", "Harbor", "Koala", "Maple",
-    "Meteor", "Otter", "Panda", "Pixel", "Raven", "River", "Robin", "Tiger", "Voyager", "Wolf",
+    "Badger", "Beacon", "Comet", "Falcon", "Forest", "Fox", "Galaxy", "Harbor", "Koala", "Maple", "Meteor", "Otter",
+    "Panda", "Pixel", "Raven", "River", "Robin", "Tiger", "Voyager", "Wolf",
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -39,9 +39,7 @@ fn below(limit: usize) -> usize {
 }
 
 fn pick(characters: &[u8], count: usize) -> String {
-    (0..count)
-        .map(|_| characters[below(characters.len())] as char)
-        .collect()
+    (0..count).map(|_| characters[below(characters.len())] as char).collect()
 }
 
 const LETTERS_AND_DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -57,10 +55,7 @@ impl CreatorOptions {
             ));
         }
         if !self.password.is_empty() && self.password.chars().count() < 8 {
-            return Err((
-                "Invalid Password",
-                "The custom password must contain at least 8 characters.",
-            ));
+            return Err(("Invalid Password", "The custom password must contain at least 8 characters."));
         }
         Ok(())
     }
@@ -69,11 +64,7 @@ impl CreatorOptions {
         let mut name = if self.custom_prefix {
             self.prefix.trim().to_owned()
         } else {
-            format!(
-                "{}{}",
-                ADJECTIVES[below(ADJECTIVES.len())],
-                NOUNS[below(NOUNS.len())]
-            )
+            format!("{}{}", ADJECTIVES[below(ADJECTIVES.len())], NOUNS[below(NOUNS.len())])
         };
         name.truncate(LONGEST_NAME - SUFFIX);
         name + &pick(LETTERS_AND_DIGITS, SUFFIX)
@@ -111,11 +102,7 @@ mod tests {
             assert!((8..=LONGEST_NAME).contains(&name.len()), "{name}");
             assert_eq!(options.suggest_password().len(), 18);
         }
-        let mine = CreatorOptions {
-            custom_prefix: true,
-            prefix: "alts_".into(),
-            password: "secret-1".into(),
-        };
+        let mine = CreatorOptions { custom_prefix: true, prefix: "alts_".into(), password: "secret-1".into() };
         assert!(mine.suggest_name().starts_with("alts_") && mine.suggest_name().len() == 11);
         assert_eq!(mine.suggest_password(), "secret-1");
     }
@@ -123,11 +110,7 @@ mod tests {
     #[test]
     fn wrong_options_are_refused() {
         let title = |prefix: &str, password: &str| {
-            let options = CreatorOptions {
-                custom_prefix: true,
-                prefix: prefix.into(),
-                password: password.into(),
-            };
+            let options = CreatorOptions { custom_prefix: true, prefix: prefix.into(), password: password.into() };
             options.check().err().map(|(title, _)| title)
         };
         assert_eq!(title("a_", ""), None);

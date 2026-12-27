@@ -49,12 +49,8 @@ pub struct SettingsFile {
 }
 
 fn invalid(path: &Path, message: &str, detail: impl std::fmt::Display) -> Failure {
-    Failure::new(
-        "ROBLOX_SETTINGS_XML_INVALID",
-        "Roblox Settings XML Invalid",
-        message,
-    )
-    .detail(format!("Path: {}\n{detail}", path.display()))
+    Failure::new("ROBLOX_SETTINGS_XML_INVALID", "Roblox Settings XML Invalid", message)
+        .detail(format!("Path: {}\n{detail}", path.display()))
 }
 
 fn write_failure(path: &Path, error: &io::Error) -> Failure {
@@ -83,10 +79,7 @@ pub fn set_read_only(path: &Path, read_only: bool) -> io::Result<()> {
 }
 
 fn hash_of(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn elements<'a, 'input>(node: Node<'a, 'input>) -> impl Iterator<Item = Node<'a, 'input>> {
@@ -112,35 +105,19 @@ fn place_of(text: &str, node: Node) -> Option<(Range<usize>, Option<String>)> {
         quote.is_none() && byte == b'>'
     })?;
     if element[..end].ends_with('/') {
-        let name = element[1..end]
-            .split(|c: char| c.is_whitespace() || c == '/')
-            .next()?;
+        let name = element[1..end].split(|c: char| c.is_whitespace() || c == '/').next()?;
         return Some((all.start + end - 1..all.end, Some(name.to_owned())));
     }
     Some((all.start + end + 1..all.start + element.rfind("</")?, None))
 }
 
-fn collect(
-    text: &str,
-    node: Node,
-    path: Vec<usize>,
-    key: String,
-    parent: &str,
-    found: &mut Vec<Entry>,
-) {
+fn collect(text: &str, node: Node, path: Vec<usize>, key: String, parent: &str, found: &mut Vec<Entry>) {
     let tag = node.tag_name().name();
     let mut children = elements(node).enumerate().peekable();
     if children.peek().is_some() {
         for (index, child) in children {
             let path = [&path[..], &[index]].concat();
-            collect(
-                text,
-                child,
-                path,
-                format!("{key}.{}", name_of(child)),
-                tag,
-                found,
-            );
+            collect(text, child, path, format!("{key}.{}", name_of(child)), tag, found);
         }
         return;
     }
@@ -149,29 +126,18 @@ fn collect(
         (_, tag) if KNOWN.contains(&tag) => tag,
         _ => "string",
     };
-    let Some((range, closed)) = place_of(text, node) else {
-        return;
-    };
+    let Some((range, closed)) = place_of(text, node) else { return };
     let value = node.text().unwrap_or_default().to_owned();
     let mut key = key;
     if found.iter().any(|entry| entry.key == key) {
         let path: Vec<String> = path.iter().map(usize::to_string).collect();
         key = format!("{key} [{}]", path.join("."));
     }
-    found.push(Entry {
-        key,
-        kind: kind.to_owned(),
-        value,
-        path,
-        range,
-        closed,
-    });
+    found.push(Entry { key, kind: kind.to_owned(), value, path, range, closed });
 }
 
 fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 impl SettingsFile {
@@ -198,24 +164,15 @@ impl SettingsFile {
         let message = "The Roblox settings file contains invalid XML.";
         let text = String::from_utf8(bytes).map_err(|error| invalid(path, message, error))?;
         let entries = Self::parse(path, &text, message)?;
-        Ok(Self {
-            path: path.to_owned(),
-            hash,
-            read_only,
-            entries,
-            text,
-        })
+        Ok(Self { path: path.to_owned(), hash, read_only, entries, text })
     }
 
     fn parse(path: &Path, text: &str, message: &str) -> Outcome<Vec<Entry>> {
         let document = Document::parse(text).map_err(|error| invalid(path, message, error))?;
         let mut items = document.descendants().filter(|node| {
-            node.is_element()
-                && node.tag_name().name() == "Item"
-                && node.attribute("class") == Some("UserGameSettings")
+            node.is_element() && node.tag_name().name() == "Item" && node.attribute("class") == Some("UserGameSettings")
         });
-        let list = items
-            .find_map(|item| elements(item).find(|child| child.tag_name().name() == "Properties"));
+        let list = items.find_map(|item| elements(item).find(|child| child.tag_name().name() == "Properties"));
         let list = list.ok_or_else(|| {
             Failure::new(
                 "ROBLOX_SETTINGS_PROPERTIES_MISSING",
@@ -226,14 +183,7 @@ impl SettingsFile {
         })?;
         let mut entries = Vec::new();
         for (index, element) in elements(list).enumerate() {
-            collect(
-                text,
-                element,
-                vec![index],
-                name_of(element),
-                "",
-                &mut entries,
-            );
+            collect(text, element, vec![index], name_of(element), "", &mut entries);
         }
         Ok(entries)
     }
@@ -244,18 +194,13 @@ impl SettingsFile {
 
     /// Everything but the new values stays exactly as Roblox wrote it.
     fn with(&self, changes: &[(String, String)]) -> String {
-        let mut places: Vec<(&Entry, &str)> = changes
-            .iter()
-            .filter_map(|(key, value)| Some((self.entry(key)?, value.as_str())))
-            .collect();
+        let mut places: Vec<(&Entry, &str)> =
+            changes.iter().filter_map(|(key, value)| Some((self.entry(key)?, value.as_str()))).collect();
         places.sort_by_key(|(entry, _)| std::cmp::Reverse(entry.range.start));
         let mut text = self.text.clone();
         for (entry, value) in places {
             let value = escape(value);
-            let new = entry
-                .closed
-                .as_ref()
-                .map_or(value.clone(), |name| format!(">{value}</{name}>"));
+            let new = entry.closed.as_ref().map_or(value.clone(), |name| format!(">{value}</{name}>"));
             text.replace_range(entry.range.clone(), &new);
         }
         text
@@ -271,12 +216,8 @@ impl SettingsFile {
         }
         if fs::read(path).is_ok_and(|bytes| hash_of(&bytes) != self.hash) {
             let message = "Roblox changed the settings file after it was loaded. Reload it before applying changes.";
-            return Err(Failure::new(
-                "ROBLOX_SETTINGS_CHANGED",
-                "Roblox Settings Changed",
-                message,
-            )
-            .detail(format!("Path: {}", path.display())));
+            return Err(Failure::new("ROBLOX_SETTINGS_CHANGED", "Roblox Settings Changed", message)
+                .detail(format!("Path: {}", path.display())));
         }
         let mut backup = path.clone().into_os_string();
         backup.push(".ram.bak");
@@ -297,19 +238,13 @@ impl SettingsFile {
         })?;
 
         let text = self.with(changes);
-        Self::parse(
-            path,
-            &text,
-            "The updated Roblox settings file did not contain valid XML.",
-        )?;
+        Self::parse(path, &text, "The updated Roblox settings file did not contain valid XML.")?;
         let written = (|| {
             set_read_only(path, false)?;
             atomic::write(path, text.as_bytes(), ".GlobalBasicSettings_13.xml.", false)?;
             set_read_only(path, read_only)
         })();
-        let result = written
-            .map_err(|error| write_failure(path, &error))
-            .and_then(|()| Self::read(path));
+        let result = written.map_err(|error| write_failure(path, &error)).and_then(|()| Self::read(path));
         if result.is_err() {
             let restored = (|| {
                 set_read_only(path, false)?;
@@ -358,11 +293,8 @@ mod tests {
     fn settings_are_found() {
         let folder = tempfile::tempdir().unwrap();
         let file = file(folder.path());
-        let list: Vec<(&str, &str, &str)> = file
-            .entries
-            .iter()
-            .map(|e| (e.key.as_str(), e.kind.as_str(), e.value.as_str()))
-            .collect();
+        let list: Vec<(&str, &str, &str)> =
+            file.entries.iter().map(|e| (e.key.as_str(), e.kind.as_str(), e.value.as_str())).collect();
         assert_eq!(
             list,
             [
@@ -395,10 +327,7 @@ mod tests {
         ];
         let new = file.write(&changes, true).unwrap();
         let expected = TEXT
-            .replace(
-                "<string name=\"Empty\" />",
-                "<string name=\"Empty\" >&lt;now&gt;</string>",
-            )
+            .replace("<string name=\"Empty\" />", "<string name=\"Empty\" >&lt;now&gt;</string>")
             .replace("<int name=\"Twice\">2<", "<int name=\"Twice\">30<")
             .replace("\"Data\"><", "\"Data\">&amp;<")
             .replace("800", "1024")
@@ -407,10 +336,7 @@ mod tests {
         assert!(new.read_only);
         assert_eq!(new.entry("Empty").unwrap().value, "<now>");
         assert_ne!(new.hash, file.hash);
-        assert_eq!(
-            fs::read_to_string(folder.path().join("settings.xml.ram.bak")).unwrap(),
-            TEXT
-        );
+        assert_eq!(fs::read_to_string(folder.path().join("settings.xml.ram.bak")).unwrap(), TEXT);
 
         let late = file.write(&[change("Size.X", "5")], false).unwrap_err();
         assert_eq!(late.code, "ROBLOX_SETTINGS_CHANGED");
@@ -419,10 +345,7 @@ mod tests {
         set_read_only(&folder.path().join("settings.xml.ram.bak"), true).unwrap();
         let again = new.write(&[change("Size.X", "5")], false).unwrap();
         assert!(!again.read_only);
-        assert_eq!(
-            fs::read_to_string(folder.path().join("settings.xml.ram.bak")).unwrap(),
-            expected
-        );
+        assert_eq!(fs::read_to_string(folder.path().join("settings.xml.ram.bak")).unwrap(), expected);
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
     }
 

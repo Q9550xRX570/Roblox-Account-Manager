@@ -18,10 +18,7 @@ pub struct RamBoost {
 
 impl RamBoost {
     pub fn new(settings: Settings) -> Self {
-        Self {
-            settings,
-            running: Mutex::default(),
-        }
+        Self { settings, running: Mutex::default() }
     }
 
     pub fn start(self: &Arc<Self>) {
@@ -47,17 +44,12 @@ impl RamBoost {
     }
 
     pub fn stop(&self) {
-        self.running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        self.running.lock().unwrap_or_else(PoisonError::into_inner).take();
     }
 
     /// Reduces the memory of every client that uses more than the limit.
     fn trim(&self) {
-        let limit = self
-            .settings
-            .integer("optimize_roblox_ram_limit_mb", 750, 100..=8192) as u64;
+        let limit = self.settings.integer("optimize_roblox_ram_limit_mb", 750, 100..=8192) as u64;
         for client in process::processes(&[CLIENT]) {
             let (pid, used) = (client.identity.pid, client.memory >> 20);
             if used >= limit && process::trim_memory(pid) {
@@ -82,12 +74,7 @@ mod tests {
         world.start(2, 20.0, "");
         world.work(1, 749, 0.0);
         world.work(2, 1000, 0.0);
-        let memory = || {
-            process::processes(&[CLIENT])
-                .iter()
-                .map(|client| client.memory >> 20)
-                .collect::<Vec<_>>()
-        };
+        let memory = || process::processes(&[CLIENT]).iter().map(|client| client.memory >> 20).collect::<Vec<_>>();
         boost.trim();
         assert_eq!(memory(), [749, 500]);
         settings.save("optimize_roblox_ram_limit_mb", 600).unwrap();

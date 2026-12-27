@@ -75,16 +75,8 @@ impl Shared {
                 return true;
             }
             state = match left.filter(|left| !left.is_zero()) {
-                Some(left) => {
-                    self.changed
-                        .wait_timeout(state, left)
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .0
-                }
-                None => self
-                    .changed
-                    .wait(state)
-                    .unwrap_or_else(PoisonError::into_inner),
+                Some(left) => self.changed.wait_timeout(state, left).unwrap_or_else(PoisonError::into_inner).0,
+                None => self.changed.wait(state).unwrap_or_else(PoisonError::into_inner),
             };
         }
     }
@@ -154,11 +146,7 @@ impl Player {
         drop(self.stop());
         let shared = Arc::new(Shared::default());
         shared.state().blur = background.blur;
-        let (path, refresh, failed) = (
-            background.path.clone(),
-            self.refresh.clone(),
-            self.failed.clone(),
-        );
+        let (path, refresh, failed) = (background.path.clone(), self.refresh.clone(), self.failed.clone());
         let used = shared.clone();
         let work = move || {
             let file = PathBuf::from(&path);
@@ -170,17 +158,8 @@ impl Player {
             }
         };
         match thread::Builder::new().name("background".into()).spawn(work) {
-            Ok(thread) => {
-                self.worker = Some(Worker {
-                    path: background.path.clone(),
-                    shared,
-                    thread,
-                })
-            }
-            Err(error) => (self.failed)(
-                background.path.clone(),
-                format!("The background could not start: {error}"),
-            ),
+            Ok(thread) => self.worker = Some(Worker { path: background.path.clone(), shared, thread }),
+            Err(error) => (self.failed)(background.path.clone(), format!("The background could not start: {error}")),
         }
     }
 
@@ -202,9 +181,7 @@ impl Player {
     }
 
     pub fn is_showing(&self, path: &str) -> bool {
-        self.worker
-            .as_ref()
-            .is_some_and(|worker| worker.path == path)
+        self.worker.as_ref().is_some_and(|worker| worker.path == path)
     }
 
     /// Forgets windows that are closed.
@@ -220,27 +197,13 @@ impl Player {
         };
         let colors = [below, self.look.tint];
         let is_current = self.finished.get(&key).is_some_and(|old| {
-            old.number == number
-                && old.size == size
-                && old.colors == colors
-                && old.dim == self.look.dim
+            old.number == number && old.size == size && old.colors == colors && old.dim == self.look.dim
         });
         if !is_current {
             let pixels = compose(&mut self.resizer, &picture, size, colors, self.look.dim)?;
-            self.finished.insert(
-                key,
-                Finished {
-                    number,
-                    size,
-                    colors,
-                    dim: self.look.dim,
-                    pixels,
-                },
-            );
+            self.finished.insert(key, Finished { number, size, colors, dim: self.look.dim, pixels });
         }
-        self.finished
-            .get(&key)
-            .map(|finished| finished.pixels.as_slice())
+        self.finished.get(&key).map(|finished| finished.pixels.as_slice())
     }
 }
 
@@ -256,23 +219,22 @@ fn play(path: &Path, shared: &Shared, refresh: &dyn Fn()) -> Result<(), String> 
     }
     match Kind::of(path) {
         Some(Kind::Picture(format)) => {
-            let picture = read_picture(path, format)
-                .map_err(|error| format!("The image could not be decoded: {error}"))?;
+            let picture = read_picture(path, format).map_err(|error| format!("The image could not be decoded: {error}"))?;
             shared.publish(&picture, refresh);
             shared.wait(Some(&picture), None, refresh);
             Ok(())
         }
-        Some(Kind::Gif) => play_gif(path, shared, refresh)
-            .map_err(|_| "The GIF could not be decoded. Choose another background file.".into()),
-        Some(_) => play_video(path, shared, refresh)
-            .map_err(|error| format!("The media could not be decoded: {error}")),
+        Some(Kind::Gif) => {
+            play_gif(path, shared, refresh)
+                .map_err(|_| "The GIF could not be decoded. Choose another background file.".into())
+        }
+        Some(_) => play_video(path, shared, refresh).map_err(|error| format!("The media could not be decoded: {error}")),
         None => Err("This media format is unsupported. Choose an image, GIF, or video.".into()),
     }
 }
 
 fn read_picture(path: &Path, format: image::ImageFormat) -> Result<RgbaImage, image::ImageError> {
-    let mut decoder =
-        ImageReader::with_format(BufReader::new(File::open(path)?), format).into_decoder()?;
+    let mut decoder = ImageReader::with_format(BufReader::new(File::open(path)?), format).into_decoder()?;
     let orientation = decoder.orientation()?;
     let mut picture = DynamicImage::from_decoder(decoder)?;
     picture.apply_orientation(orientation);
@@ -289,28 +251,15 @@ struct Clock<'a> {
 
 impl<'a> Clock<'a> {
     fn new(shared: &'a Shared, refresh: &'a dyn Fn()) -> Self {
-        Self {
-            shared,
-            refresh,
-            due: Instant::now(),
-            shown: None,
-        }
+        Self { shared, refresh, due: Instant::now(), shown: None }
     }
 
     /// Shows a picture for some time. Returns `false` when the background is no longer needed.
     fn show(&mut self, picture: RgbaImage, length: Duration) -> bool {
-        if !self.shared.wait(
-            self.shown.as_ref().map(|(_, picture)| picture),
-            Some(self.due),
-            self.refresh,
-        ) {
+        if !self.shared.wait(self.shown.as_ref().map(|(_, picture)| picture), Some(self.due), self.refresh) {
             return false;
         }
-        if self
-            .shown
-            .as_ref()
-            .is_none_or(|(at, _)| self.due >= *at + FRAME)
-        {
+        if self.shown.as_ref().is_none_or(|(at, _)| self.due >= *at + FRAME) {
             let picture = prepared(picture, LARGEST_FRAME);
             self.shared.publish(&picture, self.refresh);
             self.shown = Some((self.due, picture));
@@ -357,36 +306,20 @@ fn prepared(mut picture: RgbaImage, [width, height]: [u32; 2]) -> RgbaImage {
             }
         }
     }
-    let ratio =
-        (width as f32 / picture.width() as f32).min(height as f32 / picture.height() as f32);
-    if ratio < 1.0 {
-        smaller(&picture, ratio)
-    } else {
-        picture
-    }
+    let ratio = (width as f32 / picture.width() as f32).min(height as f32 / picture.height() as f32);
+    if ratio < 1.0 { smaller(&picture, ratio) } else { picture }
 }
 
 fn smaller(picture: &RgbaImage, ratio: f32) -> RgbaImage {
-    let size = [picture.width(), picture.height()]
-        .map(|side| (side as f32 * ratio).round().max(1.0) as usize);
+    let size = [picture.width(), picture.height()].map(|side| (side as f32 * ratio).round().max(1.0) as usize);
     resized(&mut Resizer::new(), picture, size)
         .and_then(|pixels| RgbaImage::from_raw(size[0] as u32, size[1] as u32, pixels))
         .unwrap_or_else(|| picture.clone())
 }
 
 /// Fills `size` with the middle of a picture.
-fn resized(
-    resizer: &mut Resizer,
-    picture: &RgbaImage,
-    [width, height]: [usize; 2],
-) -> Option<Vec<u8>> {
-    let source = ImageRef::new(
-        picture.width(),
-        picture.height(),
-        picture.as_raw(),
-        PixelType::U8x4,
-    )
-    .ok()?;
+fn resized(resizer: &mut Resizer, picture: &RgbaImage, [width, height]: [usize; 2]) -> Option<Vec<u8>> {
+    let source = ImageRef::new(picture.width(), picture.height(), picture.as_raw(), PixelType::U8x4).ok()?;
     let mut target = Image::new(width as u32, height as u32, PixelType::U8x4);
     let options = ResizeOptions::new()
         .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
@@ -404,11 +337,7 @@ fn blurred(picture: &RgbaImage, amount: u8) -> RgbaImage {
     // As strong as in the original.
     let sigma = f32::from(amount) * 0.087;
     let factor = (sigma / 1.5).floor().clamp(1.0, 4.0);
-    let small = if factor > 1.0 {
-        smaller(picture, 1.0 / factor)
-    } else {
-        picture.clone()
-    };
+    let small = if factor > 1.0 { smaller(picture, 1.0 / factor) } else { picture.clone() };
     imageops::fast_blur(&small, sigma / factor)
 }
 
@@ -429,9 +358,7 @@ fn compose(
         ((color.min(255) * (255 - strength) + u32::from(tint) * strength + 127) / 255) & 0xFF
     };
     let pixels = pixels.as_chunks::<4>().0.iter().map(|[r, g, b, a]| {
-        mix(*r, *a, below.0, tint.0) << 16
-            | mix(*g, *a, below.1, tint.1) << 8
-            | mix(*b, *a, below.2, tint.2)
+        mix(*r, *a, below.0, tint.0) << 16 | mix(*g, *a, below.1, tint.1) << 8 | mix(*b, *a, below.2, tint.2)
     });
     Some(pixels.collect())
 }
@@ -449,20 +376,11 @@ mod tests {
 
     fn player() -> (Player, Receiver<String>) {
         let (sender, receiver) = channel();
-        (
-            Player::new(|| {}, move |_, text| sender.send(text).unwrap()),
-            receiver,
-        )
+        (Player::new(|| {}, move |_, text| sender.send(text).unwrap()), receiver)
     }
 
     fn look(path: &Path) -> Background {
-        Background {
-            enabled: true,
-            path: path.to_string_lossy().into_owned(),
-            blur: 0,
-            dim: 0,
-            tint: Rgb(0, 0, 0),
-        }
+        Background { enabled: true, path: path.to_string_lossy().into_owned(), blur: 0, dim: 0, tint: Rgb(0, 0, 0) }
     }
 
     fn until<T>(mut check: impl FnMut() -> Option<T>) -> T {
@@ -471,20 +389,13 @@ mod tests {
             if let Some(result) = check() {
                 return result;
             }
-            assert!(
-                start.elapsed() < Duration::from_secs(10),
-                "nothing happened"
-            );
+            assert!(start.elapsed() < Duration::from_secs(10), "nothing happened");
             thread::sleep(Duration::from_millis(2));
         }
     }
 
     fn pixel(player: &mut Player, size: [usize; 2], at: usize) -> u32 {
-        until(|| {
-            player
-                .picture(WindowKey::Main, size, BELOW)
-                .map(|pixels| pixels[at])
-        })
+        until(|| player.picture(WindowKey::Main, size, BELOW).map(|pixels| pixels[at]))
     }
 
     #[test]
@@ -502,37 +413,17 @@ mod tests {
         player.show(&look(&path));
         assert_eq!(pixel(&mut player, [100, 100], 5050), 0x00FF00);
         assert_eq!(pixel(&mut player, [300, 100], 5), 0xFF0000);
-        player.show(&Background {
-            dim: 50,
-            tint: Rgb(255, 255, 255),
-            ..look(&path)
-        });
+        player.show(&Background { dim: 50, tint: Rgb(255, 255, 255), ..look(&path) });
         assert_eq!(pixel(&mut player, [300, 100], 5), 0xFF8080);
-        player.show(&Background {
-            enabled: false,
-            ..look(&path)
-        });
+        player.show(&Background { enabled: false, ..look(&path) });
         assert!(player.picture(WindowKey::Main, [10, 10], BELOW).is_none());
     }
 
     #[test]
     fn blur_softens_edges_and_keeps_colors() {
-        let picture = RgbaImage::from_fn(200, 200, |x, _| {
-            Rgba([if x < 100 { 0 } else { 255 }, 90, 90, 255])
-        });
-        let soft = compose(
-            &mut Resizer::new(),
-            &blurred(&picture, 100),
-            [200, 200],
-            [BELOW; 2],
-            0,
-        )
-        .unwrap();
-        assert!(
-            (20..120).contains(&(soft[20_095] >> 16)),
-            "{:06x}",
-            soft[20_095]
-        );
+        let picture = RgbaImage::from_fn(200, 200, |x, _| Rgba([if x < 100 { 0 } else { 255 }, 90, 90, 255]));
+        let soft = compose(&mut Resizer::new(), &blurred(&picture, 100), [200, 200], [BELOW; 2], 0).unwrap();
+        assert!((20..120).contains(&(soft[20_095] >> 16)), "{:06x}", soft[20_095]);
         assert_eq!(soft[20_199], 0xFF5A5A);
         assert_eq!(soft[0], 0x005A5A);
     }
@@ -540,10 +431,7 @@ mod tests {
     #[test]
     fn transparent_pictures_show_the_window_color() {
         let clear = RgbaImage::new(20, 20);
-        assert_eq!(
-            compose(&mut Resizer::new(), &clear, [5, 5], [BELOW; 2], 0).unwrap(),
-            [0x010203; 25]
-        );
+        assert_eq!(compose(&mut Resizer::new(), &clear, [5, 5], [BELOW; 2], 0).unwrap(), [0x010203; 25]);
     }
 
     #[test]
@@ -554,9 +442,7 @@ mod tests {
         for color in [[255, 0, 0, 255], [0, 0, 255, 255]] {
             let delay = Delay::from_saturating_duration(Duration::from_millis(40));
             let picture = RgbaImage::from_pixel(4, 4, Rgba(color));
-            encoder
-                .encode_frame(Frame::from_parts(picture, 0, 0, delay))
-                .unwrap();
+            encoder.encode_frame(Frame::from_parts(picture, 0, 0, delay)).unwrap();
         }
         drop(encoder);
         let (mut player, _) = player();
@@ -568,10 +454,7 @@ mod tests {
         thread::sleep(Duration::from_millis(60));
         let number = player.worker.as_ref().unwrap().shared.state().number;
         thread::sleep(Duration::from_millis(120));
-        assert_eq!(
-            player.worker.as_ref().unwrap().shared.state().number,
-            number
-        );
+        assert_eq!(player.worker.as_ref().unwrap().shared.state().number, number);
         player.pause(false);
         until(|| (player.worker.as_ref().unwrap().shared.state().number > number).then_some(()));
         player.stop().unwrap().join().unwrap();
@@ -583,17 +466,9 @@ mod tests {
         for (name, content, text) in [
             ("gone.png", None, "does not exist"),
             ("bad.exe", Some("MZ"), "unsupported"),
-            (
-                "broken.png",
-                Some("broken"),
-                "The image could not be decoded",
-            ),
+            ("broken.png", Some("broken"), "The image could not be decoded"),
             ("broken.gif", Some("broken"), "The GIF could not be decoded"),
-            (
-                "broken.mp4",
-                Some("broken"),
-                "The media could not be decoded",
-            ),
+            ("broken.mp4", Some("broken"), "The media could not be decoded"),
         ] {
             let path = folder.path().join(name);
             if let Some(content) = content {
@@ -602,10 +477,7 @@ mod tests {
             let (mut player, failures) = player();
             player.show(&look(&path));
             let failure = failures.recv_timeout(Duration::from_secs(10)).unwrap();
-            assert!(
-                failure.starts_with(&format!("Background \"{name}\": ")) && failure.contains(text),
-                "{failure}"
-            );
+            assert!(failure.starts_with(&format!("Background \"{name}\": ")) && failure.contains(text), "{failure}");
         }
     }
 }

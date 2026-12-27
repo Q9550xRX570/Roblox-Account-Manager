@@ -19,11 +19,7 @@ const GAP: i32 = 4;
 /// The keys of the settings that arrange the windows.
 pub fn keys(settings: &Settings) -> String {
     let keys = settings.text(KEYS);
-    if keys.is_empty() {
-        DEFAULT_KEYS.into()
-    } else {
-        keys
-    }
+    if keys.is_empty() { DEFAULT_KEYS.into() } else { keys }
 }
 
 /// Lets a key combination work in every program until the result is dropped.
@@ -34,8 +30,7 @@ pub fn register(keys: &str) -> Outcome<GlobalShortcut> {
             "Choose one keyboard shortcut using a letter, number, function key, or navigation key. \
              The keybind was reset to {DEFAULT_KEYS}."
         );
-        Failure::new(INVALID_KEYS, "Invalid Window Grid Keybind", message)
-            .detail(format!("Keybind: {shown}"))
+        Failure::new(INVALID_KEYS, "Invalid Window Grid Keybind", message).detail(format!("Keybind: {shown}"))
     })?;
     GlobalShortcut::register(shortcut).map_err(|error| {
         const IN_USE: i32 = 1409;
@@ -58,16 +53,10 @@ pub fn register(keys: &str) -> Outcome<GlobalShortcut> {
 
 /// Arranges the visible windows of all running clients.
 pub fn arrange() -> Outcome {
-    let pids: Vec<u32> = clients::running()
-        .iter()
-        .map(|client| client.identity.pid)
-        .collect();
+    let pids: Vec<u32> = clients::running().iter().map(|client| client.identity.pid).collect();
     let all = screen::windows_of(&pids);
-    let windows: Vec<Handle> = pids
-        .iter()
-        .filter_map(|pid| main_window(&all, *pid, false))
-        .map(|window| window.handle)
-        .collect();
+    let windows: Vec<Handle> =
+        pids.iter().filter_map(|pid| main_window(&all, *pid, false)).map(|window| window.handle).collect();
     if windows.is_empty() {
         return Err(Failure::new(
             "ROBLOX_WINDOWS_NOT_FOUND",
@@ -76,12 +65,8 @@ pub fn arrange() -> Outcome {
         ));
     }
     let room = screen::work_area().ok_or_else(|| {
-        Failure::new(
-            "WINDOW_GRID_FAILED",
-            "Window Grid Failed",
-            "The Roblox windows could not be arranged.",
-        )
-        .detail("Windows did not tell the size of the screen.")
+        Failure::new("WINDOW_GRID_FAILED", "Window Grid Failed", "The Roblox windows could not be arranged.")
+            .detail("Windows did not tell the size of the screen.")
     })?;
     let (count, columns, rows) = tile(&windows, room)?;
     say!("[Window Grid] Arranged {count} Roblox window(s) into a {columns}x{rows} grid.");
@@ -92,9 +77,7 @@ pub fn arrange() -> Outcome {
 fn tile(windows: &[Handle], room: ScreenArea) -> Outcome<(usize, i32, i32)> {
     let (width, height) = (room.right - room.left, room.bottom - room.top);
     let count = windows.len() as i32;
-    let mut columns = (1..)
-        .find(|columns| columns * columns >= count)
-        .unwrap_or(1);
+    let mut columns = (1..).find(|columns| columns * columns >= count).unwrap_or(1);
     let rows_of = |columns: i32| (count + columns - 1) / columns;
 
     let mut open = Vec::new();
@@ -117,11 +100,7 @@ fn tile(windows: &[Handle], room: ScreenArea) -> Outcome<(usize, i32, i32)> {
             let wanted = (cell - GAP * 2).max(1);
             // Shorter than its cell when the picture would not be 16:9.
             let wide = ((wanted - frame_width).max(1) * 9 + 8) / 16 + frame_height;
-            let high = if count <= 2 {
-                row
-            } else {
-                row.min(wide.max(1))
-            };
+            let high = if count <= 2 { row } else { row.min(wide.max(1)) };
             match screen::resize_window(*window, wanted, high) {
                 Some([width, height]) => {
                     fits &= width <= wanted;
@@ -176,27 +155,13 @@ mod tests {
     use crate::platform::fake::World;
 
     /// Arranges `count` windows. Returns the result and left, top, right and bottom of each.
-    fn arranged(
-        count: u32,
-        room: [i32; 4],
-        smallest: [i32; 2],
-    ) -> (Outcome<(usize, i32, i32)>, Vec<[i32; 4]>) {
+    fn arranged(count: u32, room: [i32; 4], smallest: [i32; 2]) -> (Outcome<(usize, i32, i32)>, Vec<[i32; 4]>) {
         let folder = tempfile::tempdir().unwrap();
         let world = World::new(folder.path());
         let windows: Vec<Handle> = (1..=count).map(|pid| world.window(pid, "Roblox")).collect();
-        windows
-            .iter()
-            .for_each(|window| world.smallest(*window, smallest));
+        windows.iter().for_each(|window| world.smallest(*window, smallest));
         let [left, top, right, bottom] = room;
-        let result = tile(
-            &windows,
-            ScreenArea {
-                left,
-                top,
-                right,
-                bottom,
-            },
-        );
+        let result = tile(&windows, ScreenArea { left, top, right, bottom });
         let edges = |window: &Handle| {
             let [left, top, width, height] = world.area(*window);
             [left, top, left + width, top + height]
@@ -205,13 +170,8 @@ mod tests {
     }
 
     fn overlap(areas: &[[i32; 4]]) -> bool {
-        let pairs = areas
-            .iter()
-            .enumerate()
-            .flat_map(|(index, a)| areas[index + 1..].iter().map(move |b| (a, b)));
-        pairs
-            .into_iter()
-            .any(|(a, b)| a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3])
+        let pairs = areas.iter().enumerate().flat_map(|(index, a)| areas[index + 1..].iter().map(move |b| (a, b)));
+        pairs.into_iter().any(|(a, b)| a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3])
     }
 
     const WIDE: [i32; 4] = [0, 0, 3440, 1392];
@@ -232,19 +192,8 @@ mod tests {
 
         let (result, areas) = arranged(4, WIDE, [0, 0]);
         assert_eq!(result.unwrap(), (4, 2, 2));
-        assert_eq!(
-            areas,
-            [
-                [4, 4, 1716, 692],
-                [1724, 4, 3436, 692],
-                [4, 700, 1716, 1388],
-                [1724, 700, 3436, 1388]
-            ]
-        );
-        assert_eq!(
-            arranged(1, [-1280, 0, 0, 984], [0, 0]).1,
-            [[-1276, 4, -4, 980]]
-        );
+        assert_eq!(areas, [[4, 4, 1716, 692], [1724, 4, 3436, 692], [4, 700, 1716, 1388], [1724, 700, 3436, 1388]]);
+        assert_eq!(arranged(1, [-1280, 0, 0, 984], [0, 0]).1, [[-1276, 4, -4, 980]]);
     }
 
     #[test]
@@ -296,10 +245,7 @@ mod tests {
         assert_eq!(code("Ctrl+Plus").as_deref(), Some(INVALID_KEYS));
         let taken = register("Alt+F2").unwrap();
         assert_eq!(world.shortcuts(), [Shortcut::from_text("Alt+F2").unwrap()]);
-        assert_eq!(
-            code("Alt+F2").as_deref(),
-            Some("WINDOW_GRID_KEYBIND_IN_USE")
-        );
+        assert_eq!(code("Alt+F2").as_deref(), Some("WINDOW_GRID_KEYBIND_IN_USE"));
         drop(taken);
         assert_eq!(code("Alt+F2"), None);
         assert!(world.shortcuts().is_empty());

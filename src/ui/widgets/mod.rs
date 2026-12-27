@@ -34,16 +34,10 @@ pub fn share(needs: &[f32], room: f32) -> Vec<f32> {
         let taken: f32 = widths.iter().flatten().sum();
         let open = widths.iter().filter(|width| width.is_none()).count();
         let part = ((room - taken) / open.max(1) as f32).max(0.0);
-        let bigger =
-            (0..needs.len()).find(|index| widths[*index].is_none() && needs[*index] > part);
+        let bigger = (0..needs.len()).find(|index| widths[*index].is_none() && needs[*index] > part);
         match bigger {
             Some(index) => widths[index] = Some(needs[index]),
-            None => {
-                return widths
-                    .into_iter()
-                    .map(|width| width.unwrap_or(part))
-                    .collect();
-            }
+            None => return widths.into_iter().map(|width| width.unwrap_or(part)).collect(),
         }
     }
 }
@@ -56,13 +50,11 @@ pub fn framed(painter: &Painter, rect: Rect, fill: Color32, line: Color32) {
 /// Asks the window to feed an event to the interface, as if the user caused it.
 pub fn inject(ctx: &egui::Context, event: egui::Event) {
     ctx.data_mut(|data| {
-        data.get_temp_mut_or_default::<Vec<egui::Event>>(Id::unique("injected"))
-            .push(event);
+        data.get_temp_mut_or_default::<Vec<egui::Event>>(Id::unique("injected")).push(event);
     });
     ctx.request_repaint();
 }
 
 pub fn take_injected(ctx: &egui::Context) -> Vec<egui::Event> {
-    ctx.data_mut(|data| data.remove_temp(Id::unique("injected")))
-        .unwrap_or_default()
+    ctx.data_mut(|data| data.remove_temp(Id::unique("injected"))).unwrap_or_default()
 }

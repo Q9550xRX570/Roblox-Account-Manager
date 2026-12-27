@@ -8,19 +8,17 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-    CoSetProxyBlanket, CoUninitialize, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
-    RPC_C_IMP_LEVEL_IMPERSONATE,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize,
+    EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
 };
 use windows::Win32::System::SystemInformation::{
-    ComputerNamePhysicalDnsHostname, GetComputerNameExW, IMAGE_FILE_MACHINE,
-    IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386,
+    ComputerNamePhysicalDnsHostname, GetComputerNameExW, IMAGE_FILE_MACHINE, IMAGE_FILE_MACHINE_ARM64,
+    IMAGE_FILE_MACHINE_I386,
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
 use windows::Win32::System::Variant::{VARIANT, VT_BSTR, VariantClear};
 use windows::Win32::System::Wmi::{
-    IWbemLocator, IWbemServices, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY,
-    WBEM_INFINITE, WbemLocator,
+    IWbemLocator, IWbemServices, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE, WbemLocator,
 };
 use windows::core::{BSTR, HSTRING, PCWSTR, PWSTR};
 
@@ -38,11 +36,7 @@ pub fn host_name() -> String {
     let mut length = buffer.len() as u32;
     // SAFETY: the buffer is as long as the call is told.
     let result = unsafe {
-        GetComputerNameExW(
-            ComputerNamePhysicalDnsHostname,
-            Some(PWSTR(buffer.as_mut_ptr())),
-            &mut length,
-        )
+        GetComputerNameExW(ComputerNamePhysicalDnsHostname, Some(PWSTR(buffer.as_mut_ptr())), &mut length)
     };
     if result.is_err() {
         return std::env::var("COMPUTERNAME").unwrap_or_default();
@@ -54,8 +48,7 @@ pub fn host_name() -> String {
 pub fn architecture() -> String {
     let (mut program, mut machine) = (IMAGE_FILE_MACHINE::default(), IMAGE_FILE_MACHINE::default());
     // SAFETY: both results are valid places.
-    let known =
-        unsafe { IsWow64Process2(GetCurrentProcess(), &mut program, Some(&mut machine)) }.is_ok();
+    let known = unsafe { IsWow64Process2(GetCurrentProcess(), &mut program, Some(&mut machine)) }.is_ok();
     match machine {
         IMAGE_FILE_MACHINE_ARM64 if known => "ARM64".into(),
         IMAGE_FILE_MACHINE_I386 if known => "x86".into(),
@@ -66,10 +59,7 @@ pub fn architecture() -> String {
 /// What the hardware key is made from.
 pub fn identifiers() -> Vec<String> {
     // COM gets a thread of its own, other parts of the program start it differently.
-    let direct = thread::spawn(|| from_wmi().ok().flatten())
-        .join()
-        .ok()
-        .flatten();
+    let direct = thread::spawn(|| from_wmi().ok().flatten()).join().ok().flatten();
     direct.unwrap_or_else(from_powershell)
 }
 
@@ -98,15 +88,7 @@ unsafe fn connect() -> windows::core::Result<IWbemServices> {
     // SAFETY: the caller has started COM.
     unsafe {
         let locator: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)?;
-        let service = locator.ConnectServer(
-            &BSTR::from("root\\cimv2"),
-            &none,
-            &none,
-            &none,
-            0,
-            &none,
-            None,
-        )?;
+        let service = locator.ConnectServer(&BSTR::from("root\\cimv2"), &none, &none, &none, 0, &none, None)?;
         CoSetProxyBlanket(
             &service,
             RPC_C_AUTHN_WINNT,
@@ -122,11 +104,7 @@ unsafe fn connect() -> windows::core::Result<IWbemServices> {
 }
 
 /// The value, if there is exactly one and it is not blank.
-unsafe fn read(
-    service: &IWbemServices,
-    class: &str,
-    property: &str,
-) -> windows::core::Result<Option<String>> {
+unsafe fn read(service: &IWbemServices, class: &str, property: &str) -> windows::core::Result<Option<String>> {
     let query = BSTR::from(format!("SELECT {property} FROM {class}"));
     let mut found = Vec::new();
     // SAFETY: the caller has started COM, all places are valid during the calls.
@@ -141,8 +119,7 @@ unsafe fn read(
             let mut value = VARIANT::default();
             row.Get(&HSTRING::from(property), 0, &mut value, None, None)?;
             let content = &value.Anonymous.Anonymous;
-            let text = (content.vt == VT_BSTR)
-                .then(|| String::from_utf16_lossy(&content.Anonymous.bstrVal));
+            let text = (content.vt == VT_BSTR).then(|| String::from_utf16_lossy(&content.Anonymous.bstrVal));
             VariantClear(&mut value)?;
             found.push(text);
         }
@@ -211,12 +188,9 @@ pub fn identifiers_v264() -> Vec<String> {
                    Write-Output $processor.ProcessorId;\
                    Write-Output $board.SerialNumber";
     match powershell(command, Duration::from_secs(15)) {
-        Some(output) => output
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(str::to_owned)
-            .collect(),
+        Some(output) => {
+            output.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_owned).collect()
+        }
         None => vec![host_name(), architecture()],
     }
 }

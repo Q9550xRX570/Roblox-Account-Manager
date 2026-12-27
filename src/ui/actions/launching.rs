@@ -26,19 +26,10 @@ impl App {
     }
 
     /// Asks before accounts with a bad cookie are used.
-    fn accept_invalid(
-        &mut self,
-        names: Vec<String>,
-        then: impl FnOnce(&mut App, Vec<String>) + 'static,
-    ) {
+    fn accept_invalid(&mut self, names: Vec<String>, then: impl FnOnce(&mut App, Vec<String>) + 'static) {
         let flagged: Vec<&str> = names
             .iter()
-            .filter(|name| {
-                self.core
-                    .store
-                    .get(name)
-                    .is_some_and(|account| account.cookie_valid == Some(false))
-            })
+            .filter(|name| self.core.store.get(name).is_some_and(|account| account.cookie_valid == Some(false)))
             .map(String::as_str)
             .collect();
         if flagged.is_empty() {
@@ -49,10 +40,7 @@ impl App {
              {}\n\nWould you like to try launching anyway?",
             flagged.join(", ")
         );
-        self.core
-            .ask("Cookie May Be Invalid", text, true, move |app| {
-                then(app, names)
-            });
+        self.core.ask("Cookie May Be Invalid", text, true, move |app| then(app, names));
     }
 
     /// Asks before a launch when the user wants that.
@@ -75,8 +63,7 @@ impl App {
                 format!("Launch {action} for {} accounts:\n{list}", names.len())
             }
         };
-        self.core
-            .ask("Confirm Launch", text, true, move |app| then(app, names));
+        self.core.ask("Confirm Launch", text, true, move |app| then(app, names));
     }
 
     fn check_and_confirm(
@@ -85,29 +72,20 @@ impl App {
         names: Vec<String>,
         then: impl FnOnce(&mut App, Vec<String>) + 'static,
     ) {
-        self.accept_invalid(names, move |app, names| {
-            app.confirm_launch(action, names, then)
-        });
+        self.accept_invalid(names, move |app, names| app.confirm_launch(action, names, then));
     }
 
     fn start_launch(&mut self, names: Vec<String>, work: Work) {
         let service: Arc<LaunchService> = self.core.launcher.clone();
-        self.core.tasks.run(
-            "launch",
-            move || work(&service, &names),
-            |app, result| {
-                if let Err(failure) = result {
-                    app.core.show_failure(&failure);
-                }
-            },
-        );
+        self.core.tasks.run("launch", move || work(&service, &names), |app, result| {
+            if let Err(failure) = result {
+                app.core.show_failure(&failure);
+            }
+        });
     }
 
     pub fn join_place(&mut self) {
-        let Some(names) = self.selected_accounts("Please select at least one account first.")
-        else {
-            return;
-        };
+        let Some(names) = self.selected_accounts("Please select at least one account first.") else { return };
         let place_id = self.pages.accounts.place_id.trim().to_owned();
         let private_server = self.pages.accounts.private_server.trim().to_owned();
         self.accept_invalid(names, move |app, names| {
@@ -126,18 +104,13 @@ impl App {
         if !place_id.is_empty() {
             return self.join_known(names, place_id.clone(), private_server, place_id);
         }
-        let cookie = names
-            .first()
-            .and_then(|name| self.core.store.get(name))
-            .map(|account| account.cookie);
+        let cookie = names.first().and_then(|name| self.core.store.get(name)).map(|account| account.cookie);
         let link = private_server.clone();
         self.core.tasks.run(
             "resolve server",
             move || share_link::resolve(&link, cookie.as_deref()),
             move |app, target| match target {
-                Some(target) => {
-                    app.join_known(names, String::new(), private_server, target.place_id)
-                }
+                Some(target) => app.join_known(names, String::new(), private_server, target.place_id),
                 None => app.core.show_error(
                     "Invalid Private Server",
                     "Could not resolve a Place ID from the Private Server Link.",
@@ -146,28 +119,16 @@ impl App {
         );
     }
 
-    fn join_known(
-        &mut self,
-        names: Vec<String>,
-        place_id: String,
-        private_server: String,
-        shown: String,
-    ) {
+    fn join_known(&mut self, names: Vec<String>, place_id: String, private_server: String, shown: String) {
         match names.as_slice() {
             [name] => say!("[INFO] Joining place {shown} for {name}"),
             _ => say!("[INFO] Joining place {shown} for {} accounts", names.len()),
         }
         let server = private_server.clone();
-        let target = Destination {
-            place_id,
-            private_server,
-            job_id: String::new(),
-        };
+        let target = Destination { place_id, private_server, job_id: String::new() };
         self.start_launch(
             names,
-            Box::new(move |service, names| {
-                service.launch_all("join_place", "Joined", names, &target)
-            }),
+            Box::new(move |service, names| service.launch_all("join_place", "Joined", names, &target)),
         );
         let recent = self.core.recent.clone();
         let limit = self.core.settings.integer("max_recent_games", 10, 5..=50) as usize;
@@ -186,84 +147,53 @@ impl App {
     }
 
     pub fn ask_for_user_to_join(&mut self) {
-        let Some(names) = self.selected_accounts("Please select at least one account.") else {
-            return;
-        };
-        let input = Input::new(
-            "Join User",
-            "Enter the target username to join:",
-            "",
-            move |app, target| {
-                let target = target.trim().to_owned();
-                if target.is_empty() {
-                    return;
-                }
-                app.check_and_confirm("Join User", names, move |app, names| {
-                    app.start_launch(
-                        names,
-                        Box::new(move |service, names| service.join_user(names, &target)),
-                    );
-                });
-            },
-        );
+        let Some(names) = self.selected_accounts("Please select at least one account.") else { return };
+        let input = Input::new("Join User", "Enter the target username to join:", "", move |app, target| {
+            let target = target.trim().to_owned();
+            if target.is_empty() {
+                return;
+            }
+            app.check_and_confirm("Join User", names, move |app, names| {
+                app.start_launch(names, Box::new(move |service, names| service.join_user(names, &target)));
+            });
+        });
         self.core.open(input);
     }
 
     fn place_for_server(&mut self) -> Option<String> {
         let place_id = self.pages.accounts.place_id.trim().to_owned();
         if place_id.is_empty() {
-            self.core
-                .show_error("Missing Info", "Please enter a Place ID first.");
+            self.core.show_error("Missing Info", "Please enter a Place ID first.");
             return None;
         }
         Some(place_id)
     }
 
     pub fn ask_for_job_id(&mut self) {
-        let Some(names) = self.selected_accounts("Please select at least one account.") else {
-            return;
-        };
-        let Some(place_id) = self.place_for_server() else {
-            return;
-        };
-        let input = Input::new(
-            "Join by Job ID",
-            "Enter the Job ID (Game ID):",
-            "",
-            move |app, job_id| {
-                let job_id = job_id.trim().to_owned();
-                if job_id.is_empty() {
-                    return;
-                }
-                app.check_and_confirm("Join by Job ID", names, move |app, names| {
-                    say!(
-                        "[INFO] join_job_id: {} accounts -> place {place_id} job {job_id}",
-                        names.len()
-                    );
-                    let target = Destination {
-                        place_id,
-                        private_server: String::new(),
-                        job_id,
-                    };
-                    app.start_launch(
-                        names,
-                        Box::new(move |service, names| {
-                            service.launch_all("join_job_id", "Joined", names, &target)
-                        }),
-                    );
-                });
-            },
-        );
+        let Some(names) = self.selected_accounts("Please select at least one account.") else { return };
+        let Some(place_id) = self.place_for_server() else { return };
+        let input = Input::new("Join by Job ID", "Enter the Job ID (Game ID):", "", move |app, job_id| {
+            let job_id = job_id.trim().to_owned();
+            if job_id.is_empty() {
+                return;
+            }
+            app.check_and_confirm("Join by Job ID", names, move |app, names| {
+                say!("[INFO] join_job_id: {} accounts -> place {place_id} job {job_id}", names.len());
+                let target = Destination { place_id, private_server: String::new(), job_id };
+                app.start_launch(
+                    names,
+                    Box::new(move |service, names| {
+                        service.launch_all("join_job_id", "Joined", names, &target)
+                    }),
+                );
+            });
+        });
         self.core.open(input);
     }
 
     pub fn join_small_server(&mut self) {
-        let Some(names) = self.selected_accounts("Please select at least one account.") else {
-            return;
-        };
-        let Some(place_id) = self.place_for_server() else {
-            return;
-        };
+        let Some(names) = self.selected_accounts("Please select at least one account.") else { return };
+        let Some(place_id) = self.place_for_server() else { return };
         self.check_and_confirm("Join Small Server", names, move |app, names| {
             app.start_launch(
                 names,
@@ -273,9 +203,7 @@ impl App {
     }
 
     pub fn launch_home(&mut self) {
-        let Some(names) = self.selected_accounts("Please select an account first.") else {
-            return;
-        };
+        let Some(names) = self.selected_accounts("Please select an account first.") else { return };
         self.check_and_confirm("Launch Roblox Home", names, |app, names| {
             match names.as_slice() {
                 [name] => say!("[INFO] Launching Roblox Home for {name}"),
@@ -312,30 +240,18 @@ impl App {
     }
 
     pub fn ask_to_close_roblox(&mut self) {
-        self.core
-            .tasks
-            .run("find roblox", process::roblox_is_running, |app, running| {
-                if !running {
-                    return app
-                        .core
-                        .show_info("Roblox Processes", "No Roblox processes were found.");
-                }
-                let text = "Close every running Roblox process?";
-                app.core.ask("Kill Roblox Processes", text, false, |app| {
-                    app.core
-                        .tasks
-                        .run(
-                            "close roblox",
-                            process::close_roblox,
-                            |app, result| match result {
-                                Ok(message) => {
-                                    app.core.show_info("Roblox Processes Closed", message)
-                                }
-                                Err(failure) => app.core.show_failure(&failure),
-                            },
-                        );
+        self.core.tasks.run("find roblox", process::roblox_is_running, |app, running| {
+            if !running {
+                return app.core.show_info("Roblox Processes", "No Roblox processes were found.");
+            }
+            let text = "Close every running Roblox process?";
+            app.core.ask("Kill Roblox Processes", text, false, |app| {
+                app.core.tasks.run("close roblox", process::close_roblox, |app, result| match result {
+                    Ok(message) => app.core.show_info("Roblox Processes Closed", message),
+                    Err(failure) => app.core.show_failure(&failure),
                 });
             });
+        });
     }
 
     /// Remembers the inputs and shows the name of their game.
@@ -345,17 +261,12 @@ impl App {
         let place_id = inputs.0.trim().to_owned();
         let private_server = inputs.1.trim().to_owned();
         self.core.save_setting("last_place_id", place_id.as_str());
-        self.core
-            .save_setting("last_private_server", private_server.as_str());
-        if place_id.is_empty() && private_server.is_empty()
-            || !place_id.is_empty() && !is_place_id(&place_id)
-        {
+        self.core.save_setting("last_private_server", private_server.as_str());
+        if place_id.is_empty() && private_server.is_empty() || !place_id.is_empty() && !is_place_id(&place_id) {
             return;
         }
         let first = self.pages.accounts.selection(&self.core).into_iter().next();
-        let cookie = first
-            .and_then(|name| self.core.store.get(&name))
-            .map(|account| account.cookie);
+        let cookie = first.and_then(|name| self.core.store.get(&name)).map(|account| account.cookie);
         let find = move || {
             let place_id = if place_id.is_empty() {
                 share_link::resolve(&private_server, cookie.as_deref())?.place_id
@@ -370,11 +281,7 @@ impl App {
     }
 
     pub fn delete_recent_game(&mut self, game: &Game) {
-        if let Err(error) = self
-            .core
-            .recent
-            .remove(&game.place_id, &game.private_server)
-        {
+        if let Err(error) = self.core.recent.remove(&game.place_id, &game.private_server) {
             let text = format!("The recent game could not be deleted:\n{error}");
             self.core.show_error("Delete Recent Game", text);
         }

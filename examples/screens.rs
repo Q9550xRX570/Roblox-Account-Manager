@@ -16,8 +16,8 @@ use ram::features::auto_rejoin::Config;
 use ram::features::updater::Release;
 use ram::ui::app::App;
 use ram::ui::dialogs::{
-    AccountCreator, Choice, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript,
-    Message, Note, PrivateServers, Update,
+    AccountCreator, Choice, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
+    PrivateServers, Update,
 };
 use ram::ui::headless::Stage;
 use ram::ui::host::Shell;
@@ -53,6 +53,10 @@ impl Pictures {
         self.save(WindowKey::Main, name);
     }
 
+    fn open_dialog_picture(&self, name: &str) {
+        self.save(self.dialog(), name);
+    }
+
     fn dialog_picture(&mut self, name: &str, open: impl FnOnce(&mut App) + 'static) {
         self.app.core.act(open);
         self.app.run_actions();
@@ -67,18 +71,13 @@ impl Pictures {
     fn section_picture(&mut self, name: &str) {
         const CONTENT: Vec2 = vec2(333.0, 1400.0);
         const EDGE: Vec2 = vec2(288.0, 32.0);
-        self.app
-            .news(WindowKey::Main, WindowNews::Resized(EDGE + CONTENT));
+        self.app.news(WindowKey::Main, WindowNews::Resized(EDGE + CONTENT));
         self.settle();
         let picture = self.windows[&WindowKey::Main].image();
-        let [left, top, width, height] =
-            [EDGE.x, EDGE.y, CONTENT.x, CONTENT.y].map(|side| (side * self.scale) as u32);
+        let [left, top, width, height] = [EDGE.x, EDGE.y, CONTENT.x, CONTENT.y].map(|side| (side * self.scale) as u32);
         let picture = image::imageops::crop_imm(&picture, left, top, width, height).to_image();
-        picture
-            .save(self.folder.join(format!("{name}.png")))
-            .expect("the picture can be saved");
-        self.app
-            .news(WindowKey::Main, WindowNews::Resized(vec2(640.0, 520.0)));
+        picture.save(self.folder.join(format!("{name}.png"))).expect("the picture can be saved");
+        self.app.news(WindowKey::Main, WindowNews::Resized(vec2(640.0, 520.0)));
         self.settle();
     }
 
@@ -96,18 +95,11 @@ fn main() {
     let folder = PathBuf::from(arguments.next().expect("an output folder"));
     std::fs::create_dir_all(&folder).unwrap();
     let data_dir = PathBuf::from(arguments.next().expect("a data folder"));
-    let scale = arguments
-        .next()
-        .and_then(|scale| scale.parse().ok())
-        .unwrap_or(1.0);
+    let scale = arguments.next().and_then(|scale| scale.parse().ok()).unwrap_or(1.0);
     let parts: Vec<String> = arguments.collect();
     let store = AccountStore::open(&data_dir, None).expect("the data folder can be opened");
     let app = App::new(&data_dir, store.into(), || {});
-    let mut stage = Pictures {
-        stage: Stage::new(app, scale),
-        scale,
-        folder,
-    };
+    let mut stage = Pictures { stage: Stage::new(app, scale), scale, folder };
     stage.settle();
     for (name, draw) in [
         ("accounts", accounts as fn(&mut Pictures)),
@@ -124,10 +116,7 @@ fn main() {
 }
 
 fn general(stage: &mut Pictures) {
-    for (name, section) in [
-        ("s_0_general", Section::General),
-        ("s_5_donations", Section::Donations),
-    ] {
+    for (name, section) in [("s_0_general", Section::General), ("s_5_donations", Section::Donations)] {
         stage.app.pages.settings.open(section);
         stage.page_picture(name, Page::Settings);
     }
@@ -148,11 +137,7 @@ fn roblox(stage: &mut Pictures) {
     stage.save(WindowKey::Main, "r_nothing");
     stage.write((400.0, 115.0), "sens");
     stage.save(WindowKey::Main, "r_search");
-    for key in [
-        "rename_roblox_windows",
-        "optimize_roblox_ram",
-        "roblox_downloader_customizations",
-    ] {
+    for key in ["rename_roblox_windows", "optimize_roblox_ram", "roblox_downloader_customizations"] {
         stage.app.core.save_setting(key, true);
     }
     stage.scroll((460.0, 60.0), 100.0);
@@ -167,9 +152,7 @@ fn roblox(stage: &mut Pictures) {
 fn pages(stage: &mut Pictures) {
     ram::say!("[INFO] UI ready");
     ram::say!("[INFO] Cookie validation on startup is turned off.");
-    ram::say!(
-        "[WARNING] Chromium status check failed: CHROMIUM_STATUS_FAILED: ConnectionError: offline reference run"
-    );
+    ram::say!("[WARNING] Chromium status check failed: CHROMIUM_STATUS_FAILED: ConnectionError: offline reference run");
     ram::say!("[SUCCESS] Launched Account1");
     ram::say!("[ERROR] Something did not work");
     ram::say!("A line without a level");
@@ -186,11 +169,7 @@ fn pages(stage: &mut Pictures) {
     stage.app.pages.anti_afk.countdown = None;
     stage.click((323.0, 183.0));
     stage.save(WindowKey::Main, "p_afk_recording");
-    let key = KeyInput {
-        name: "f8".into(),
-        pressed: true,
-        ..KeyInput::default()
-    };
+    let key = KeyInput { name: "f8".into(), pressed: true, ..KeyInput::default() };
     assert!(stage.app.key(WindowKey::Main, &key));
     stage.settle();
     stage.save(WindowKey::Main, "p_afk_recorded");
@@ -203,10 +182,7 @@ fn pages(stage: &mut Pictures) {
     stage.save(dialog, "e_headless_off");
     stage.app.news(dialog, WindowNews::CloseRequested);
     stage.dialog_picture("autohide_add", App::ask_for_auto_hide);
-    stage
-        .app
-        .core
-        .save_setting("headless_auto_hide_accounts", vec!["Account2", "Account3"]);
+    stage.app.core.save_setting("headless_auto_hide_accounts", vec!["Account2", "Account3"]);
     stage.settle();
     stage.save(WindowKey::Main, "p_headless_rows");
     stage.press(WindowKey::Main, (275.0, 145.0), PointerButton::Secondary);
@@ -238,29 +214,16 @@ fn accounts(stage: &mut Pictures) {
 
 fn dialogs(stage: &mut Pictures) {
     for (account, place_id) in [("Account1", "10449761463"), ("Account3", "333")] {
-        let config = Config {
-            place_id: place_id.into(),
-            ..Config::default()
-        };
+        let config = Config { place_id: place_id.into(), ..Config::default() };
         stage.app.save_rejoin(&[account.into()], &config);
     }
-    stage.dialog_picture("import_cookie", |app| {
-        app.core.open(ImportCookies::default())
-    });
+    stage.dialog_picture("import_cookie", |app| app.core.open(ImportCookies::default()));
     stage.dialog_picture("add_js", |app| app.core.open(Javascript::default()));
-    stage.dialog_picture("import_userpass", |app| {
-        app.core.open(ImportPasswords::default())
-    });
+    stage.dialog_picture("import_userpass", |app| app.core.open(ImportPasswords::default()));
     stage.dialog_picture("edit_note", |app| {
-        app.core.open(Note::new(
-            "Edit note for 'Account1'",
-            "Main".into(),
-            |_, _| {},
-        ));
+        app.core.open(Note::new("Edit note for 'Account1'", "Main".into(), |_, _| {}));
     });
-    stage.dialog_picture("creator_basic", |app| {
-        app.core.open(AccountCreator::default())
-    });
+    stage.dialog_picture("creator_basic", |app| app.core.open(AccountCreator::default()));
     stage.dialog_picture("private_servers", |app| {
         let dialog = PrivateServers::new(&app.core, Some("Account1"));
         app.core.open(dialog);
@@ -271,62 +234,32 @@ fn dialogs(stage: &mut Pictures) {
     });
     for (name, notes) in [
         ("update_plain", ""),
-        (
-            "update_notes",
-            "## What is new\n- Faster startup\n- Theme fixes\n- Bug fixes for Auto-Rejoin",
-        ),
+        ("update_notes", "## What is new\n- Faster startup\n- Theme fixes\n- Bug fixes for Auto-Rejoin"),
     ] {
-        let release = Release {
-            version: "2.8.0".into(),
-            notes: notes.into(),
-        };
+        let release = Release { version: "2.8.0".into(), notes: notes.into() };
         stage.dialog_picture(name, |app| app.core.open(Update::new(release)));
     }
     stage.dialog_picture("ar_add", |app| app.ask_for_rejoin_accounts());
     stage.dialog_picture("ar_edit", |app| app.ask_to_change_rejoin("Account1"));
     stage.dialog_picture("e_warning", |app| {
-        app.core.open(Message::warning(
-            "No Selection",
-            "Select at least one account from the list.",
-        ));
+        app.core.open(Message::warning("No Selection", "Select at least one account from the list."));
     });
     stage.dialog_picture("e_info", |app| {
-        app.core.open(Message::information(
-            "Account Creator",
-            "Created 2/2 account(s).",
-        ))
+        app.core.open(Message::information("Account Creator", "Created 2/2 account(s)."))
     });
-    stage.dialog_picture("e_error", |app| {
-        app.core
-            .open(Message::error("Error", "Something did not work."))
-    });
+    stage.dialog_picture("e_error", |app| app.core.open(Message::error("Error", "Something did not work.")));
     stage.dialog_picture("e_operation", |app| {
-        let failure = Failure::new(
-            "COOKIE_INVALID",
-            "Cookie Is Invalid",
-            "Roblox did not accept the cookie.",
-        )
-        .detail("Roblox answered with 401.")
-        .retryable();
+        let failure = Failure::new("COOKIE_INVALID", "Cookie Is Invalid", "Roblox did not accept the cookie.")
+            .detail("Roblox answered with 401.")
+            .retryable();
         app.core.open(Message::failure(&failure));
     });
     stage.dialog_picture("i_newgroup", |app| {
-        app.core
-            .open(Input::new("New Group", "Group name:", "", |_, _| {}));
+        app.core.open(Input::new("New Group", "Group name:", "", |_, _| {}));
     });
     stage.dialog_picture("i_switchenc", |app| {
-        let options = vec![
-            "Hardware".to_owned(),
-            "Password".to_owned(),
-            "None".to_owned(),
-        ];
-        app.core.open(Choice::new(
-            "Switch Encryption",
-            "Encryption method:",
-            options,
-            0,
-            |_, _| {},
-        ));
+        let options = vec!["Hardware".to_owned(), "Password".to_owned(), "None".to_owned()];
+        app.core.open(Choice::new("Switch Encryption", "Encryption method:", options, 0, |_, _| {}));
     });
 }
 
@@ -340,14 +273,25 @@ fn themes(stage: &mut Pictures) {
     stage.scroll((460.0, 300.0), 50.0);
     stage.click((335.0, 126.0));
     stage.save(WindowKey::Main, "t_new");
-    stage.click((580.0, 164.0));
-    stage.save_dialog("t_d_save");
-    stage.press(egui::Key::Escape);
-    stage.app.delete_theme();
-    stage.save_dialog("t_d_unsaved");
-    stage.press(egui::Key::Escape);
-    stage.app.edit_theme(|draft| {
-        draft.set_color(ram::theme::Role::Accent, ram::theme::Rgb(0xFA, 0x45, 0x70))
-    });
+    stage.app.save_theme(None, |_| {});
+    stage.settle();
+    stage.open_dialog_picture("t_d_save");
+    let dialog = stage.dialog();
+    stage.app.news(dialog, WindowNews::CloseRequested);
+    stage.settle();
+    stage.app.rename_theme();
+    stage.settle();
+    stage.open_dialog_picture("t_d_unsaved");
+    let dialog = stage.dialog();
+    stage.app.news(dialog, WindowNews::CloseRequested);
+    stage.settle();
+    stage.app.edit_theme(|draft| draft.set_color(ram::theme::Role::Accent, ram::theme::Rgb(0xFA, 0x45, 0x70)));
     stage.save(WindowKey::Main, "t_accent");
+    stage.click((400.0, 330.0));
+    stage.scroll((460.0, 300.0), -6.0);
+    stage.save(WindowKey::Main, "t_scrolled");
+    stage.dialog_picture("t_d_color", |app| {
+        let color = ram::theme::Rgb(0xFA, 0x45, 0x70);
+        app.core.open(ram::ui::dialogs::ColorPicker::new("Choose Accent", color, |_, _| {}));
+    });
 }

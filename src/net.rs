@@ -76,11 +76,7 @@ impl Reply {
     }
 
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .get(name)?
-            .to_str()
-            .ok()
-            .filter(|value| !value.is_empty())
+        self.headers.get(name)?.to_str().ok().filter(|value| !value.is_empty())
     }
 
     pub fn text(&self) -> String {
@@ -206,15 +202,11 @@ impl Request {
         let request = request
             .body(self.body)
             .map_err(|error| NetError::Other(format!("The request is not valid: {error}")))?;
-        let config = agent()
-            .configure_request(request)
-            .timeout_connect(Some(self.timeout));
+        let config = agent().configure_request(request).timeout_connect(Some(self.timeout));
         let config = if whole {
             config.timeout_global(Some(self.timeout))
         } else {
-            config
-                .timeout_recv_response(Some(self.timeout))
-                .timeout_per_read(Some(self.timeout))
+            config.timeout_recv_response(Some(self.timeout)).timeout_per_read(Some(self.timeout))
         };
         Ok(agent().run(config.build())?)
     }
@@ -226,11 +218,7 @@ impl Request {
         }
         let (parts, mut body) = self.start(true)?.into_parts();
         let body = body.with_config().limit(LARGEST_REPLY).read_to_vec()?;
-        Ok(Reply {
-            status: parts.status.as_u16(),
-            headers: parts.headers,
-            body,
-        })
+        Ok(Reply { status: parts.status.as_u16(), headers: parts.headers, body })
     }
 
     /// For big files, the timeout applies to every read.
@@ -274,18 +262,11 @@ pub mod testing {
     }
 
     pub fn reply(status: u16, body: &str) -> Result<Reply, NetError> {
-        Ok(Reply {
-            status,
-            body: body.into(),
-            ..Reply::default()
-        })
+        Ok(Reply { status, body: body.into(), ..Reply::default() })
     }
 
     pub fn reply_with(status: u16, name: &'static str, value: &str) -> Result<Reply, NetError> {
-        let mut reply = Reply {
-            status,
-            ..Reply::default()
-        };
+        let mut reply = Reply { status, ..Reply::default() };
         reply.headers.insert(name, value.parse().unwrap());
         Ok(reply)
     }
@@ -309,17 +290,10 @@ mod tests {
                 let count = stream.read(&mut buffer).unwrap();
                 asked.extend_from_slice(&buffer[..count]);
                 let text = String::from_utf8_lossy(&asked).into_owned();
-                let Some((head, body)) = text.split_once("\r\n\r\n") else {
-                    continue;
-                };
+                let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
                 let length = head
                     .lines()
-                    .find_map(|line| {
-                        line.to_lowercase()
-                            .strip_prefix("content-length: ")?
-                            .parse()
-                            .ok()
-                    })
+                    .find_map(|line| line.to_lowercase().strip_prefix("content-length: ")?.parse().ok())
                     .unwrap_or(0);
                 if body.len() >= length {
                     stream.write_all(answer.as_bytes()).unwrap();
@@ -334,45 +308,25 @@ mod tests {
     fn error_statuses_are_answers() {
         let (url, server) =
             serve("HTTP/1.1 403 Forbidden\r\nX-Csrf-Token: abc\r\nContent-Length: 2\r\n\r\n{}");
-        let reply = Request::post(url)
-            .cookie("secret")
-            .json(&serde_json::json!({"a": "ü"}))
-            .send()
-            .unwrap();
-        assert_eq!(
-            (reply.status, reply.header("x-csrf-token")),
-            (403, Some("abc"))
-        );
+        let reply = Request::post(url).cookie("secret").json(&serde_json::json!({"a": "ü"})).send().unwrap();
+        assert_eq!((reply.status, reply.header("x-csrf-token")), (403, Some("abc")));
         assert_eq!(reply.json(), Ok(serde_json::json!({})));
         let asked = server.join().unwrap().to_lowercase();
         assert!(asked.starts_with("post /path?x=1 http/1.1\r\n"), "{asked}");
-        assert!(
-            asked.contains("cookie: .roblosecurity=secret\r\n"),
-            "{asked}"
-        );
-        assert!(
-            asked.contains("content-type: application/json\r\n") && asked.ends_with(r#"{"a":"ü"}"#)
-        );
+        assert!(asked.contains("cookie: .roblosecurity=secret\r\n"), "{asked}");
+        assert!(asked.contains("content-type: application/json\r\n") && asked.ends_with(r#"{"a":"ü"}"#));
     }
 
     #[test]
     fn problems_are_told_apart() {
-        let closed = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap();
-        let error = Request::get(format!("http://{closed}/"))
-            .send()
-            .unwrap_err();
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let error = Request::get(format!("http://{closed}/")).send().unwrap_err();
         assert!(matches!(error, NetError::Unreachable(_)), "{error:?}");
         let silent = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut request = Request::get(format!("http://{}/", silent.local_addr().unwrap()));
         request.timeout = Duration::from_millis(80);
         assert!(matches!(request.send(), Err(NetError::Timeout(_))));
-        let error = Request::get("http://127.0.0.1/")
-            .cookie("line\nbreak")
-            .send()
-            .unwrap_err();
+        let error = Request::get("http://127.0.0.1/").cookie("line\nbreak").send().unwrap_err();
         assert!(matches!(error, NetError::Other(_)), "{error:?}");
     }
 }

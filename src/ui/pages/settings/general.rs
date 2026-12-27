@@ -22,15 +22,8 @@ pub struct General {
 
 impl General {
     pub fn new(core: &Core) -> Self {
-        let shortcut = |place| Shortcut {
-            on: core.shortcuts.exists(place),
-            busy: false,
-        };
-        Self {
-            start_menu: shortcut(Place::StartMenu),
-            startup: shortcut(Place::Startup),
-            checking: false,
-        }
+        let shortcut = |place| Shortcut { on: core.shortcuts.exists(place), busy: false };
+        Self { start_menu: shortcut(Place::StartMenu), startup: shortcut(Place::Startup), checking: false }
     }
 
     pub fn shortcut(&mut self, place: Place) -> &mut Shortcut {
@@ -44,10 +37,7 @@ impl General {
         form.section("WINDOW");
         let hint = "Keep this window above all other windows.\nUseful when managing accounts alongside other apps.";
         if let Some(on) = form.setting("enable_topmost", false, "Always on Top", hint) {
-            say!(
-                "[INFO] Always on Top {}",
-                if on { "enabled" } else { "disabled" }
-            );
+            say!("[INFO] Always on Top {}", if on { "enabled" } else { "disabled" });
         }
         let hint = "Keep Evanovar RAM running in the system tray when the main window is closed.\n\
             Use the tray icon to show the window again or exit the application.";
@@ -60,12 +50,7 @@ impl General {
 
         form.section("LAUNCH");
         let hint = "Show a confirmation prompt before any Roblox join/launch action.\nPrevents accidental launches.";
-        form.setting(
-            "confirm_before_launch",
-            false,
-            "Confirm Before Launch",
-            hint,
-        );
+        form.setting("confirm_before_launch", false, "Confirm Before Launch", hint);
         form.number(Number {
             key: "launch_delay_seconds",
             caption: "Launch Delay",
@@ -80,20 +65,10 @@ impl General {
 
         form.section("ACCOUNTS LIST");
         let hint = "Allow selecting multiple accounts simultaneously.\nEnables batch join, launch, and removal.";
-        form.setting(
-            "enable_multi_select",
-            false,
-            "Multi-Select (Ctrl / Shift + Click)",
-            hint,
-        );
+        form.setting("enable_multi_select", false, "Multi-Select (Ctrl / Shift + Click)", hint);
         let hint = "Check every saved account cookie with Roblox shortly after the app starts.\n\
             Turn this off to avoid the background requests. Takes effect on the next start.";
-        form.setting(
-            "validate_cookies_on_startup",
-            true,
-            "Check Cookies on Startup",
-            hint,
-        );
+        form.setting("validate_cookies_on_startup", true, "Check Cookies on Startup", hint);
         form.number(Number {
             key: "cookie_validation_delay_seconds",
             caption: "Cookie Check Delay",
@@ -119,24 +94,10 @@ impl General {
         form.section("SYSTEM");
         let hint = "Automatically check GitHub for a newer version when the app launches.\n\
             An update window will appear if a newer release is found.";
-        form.setting(
-            "check_updates_on_startup",
-            true,
-            "Check for Updates on Startup",
-            hint,
-        );
-        let caption = if self.checking {
-            "Checking..."
-        } else {
-            "Check for Updates Now"
-        };
+        form.setting("check_updates_on_startup", true, "Check for Updates on Startup", hint);
+        let caption = if self.checking { "Checking..." } else { "Check for Updates Now" };
         let hint = "Look for a newer version on GitHub right now, including one you skipped.";
-        if form
-            .wide_button(caption, |button| {
-                button.id("updates").enabled(!self.checking).tip(hint)
-            })
-            .clicked()
-        {
+        if form.wide_button(caption, |button| button.id("updates").enabled(!self.checking).tip(hint)).clicked() {
             form.core.act(App::check_for_updates);
         }
         form.number(Number {

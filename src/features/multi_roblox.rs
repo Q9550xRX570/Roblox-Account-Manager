@@ -23,11 +23,7 @@ use crate::platform::security::{FileLock, NamedMutex, TrustedProgram, is_admin, 
 use crate::say;
 
 const METHOD: &str = "multi_roblox_method";
-const NAMES: [&str; 3] = [
-    "ROBLOX_SingletonEvent",
-    "ROBLOX_singletonEvent",
-    "ROBLOX_singletonMutex",
-];
+const NAMES: [&str; 3] = ["ROBLOX_SingletonEvent", "ROBLOX_singletonEvent", "ROBLOX_singletonMutex"];
 /// Clients keep the account that played last in these files. When they share them, one
 /// client can continue with the account of another one.
 const SHARED_FILES: [&str; 2] = ["RobloxCookies.dat", "appStorage.json"];
@@ -53,31 +49,16 @@ pub enum Method {
 
 impl Method {
     pub fn load(settings: &Settings) -> Self {
-        if settings.text(METHOD) == "handle64" {
-            Self::Handle64
-        } else {
-            Self::Default
-        }
+        if settings.text(METHOD) == "handle64" { Self::Handle64 } else { Self::Default }
     }
 
     /// The setting and its value.
     pub fn setting(self) -> (&'static str, &'static str) {
-        (
-            METHOD,
-            if self == Self::Handle64 {
-                "handle64"
-            } else {
-                "default"
-            },
-        )
+        (METHOD, if self == Self::Handle64 { "handle64" } else { "default" })
     }
 
     pub fn name(self) -> &'static str {
-        if self == Self::Handle64 {
-            "Handle64"
-        } else {
-            "Default"
-        }
+        if self == Self::Handle64 { "Handle64" } else { "Default" }
     }
 }
 
@@ -139,11 +120,7 @@ impl Files {
             }
             match FileLock::new(&self.folder.join(name)) {
                 Ok(lock) => {
-                    let what = if name == SHARED_FILES[0] {
-                        "cookie store"
-                    } else {
-                        "account context"
-                    };
+                    let what = if name == SHARED_FILES[0] { "cookie store" } else { "account context" };
                     say!("[Multi Roblox] Shared Roblox {what} protected.");
                     self.locks.insert(name, lock);
                 }
@@ -167,9 +144,7 @@ struct Session {
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    value
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    value.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub struct MultiRoblox {
@@ -182,16 +157,8 @@ pub struct MultiRoblox {
 impl MultiRoblox {
     /// `storage` is the folder of the files clients share.
     pub fn new(data_dir: PathBuf, app_dir: PathBuf, storage: PathBuf) -> Self {
-        let tools = vec![
-            data_dir.join(TOOL),
-            app_dir.join(TOOL),
-            app_dir.join("handle").join(TOOL),
-        ];
-        Self {
-            tools,
-            storage,
-            active: Mutex::default(),
-        }
+        let tools = vec![data_dir.join(TOOL), app_dir.join(TOOL), app_dir.join("handle").join(TOOL)];
+        Self { tools, storage, active: Mutex::default() }
     }
 
     pub fn tool(&self) -> Option<&PathBuf> {
@@ -200,32 +167,20 @@ impl MultiRoblox {
 
     pub fn running(&self) -> Option<Method> {
         let active = lock(&self.active);
-        active
-            .as_ref()
-            .filter(|(session, _)| !session.stop.is_stopped())
-            .map(|(session, _)| session.method)
+        active.as_ref().filter(|(session, _)| !session.stop.is_stopped()).map(|(session, _)| session.method)
     }
 
     pub fn start(&self, method: Method, launches: &LaunchService) -> Result<(), Refusal> {
         // The change concerns every client that starts from now on.
         let _pause = launches.pause().ok_or(Refusal::LaunchInProgress)?;
         self.stop();
-        let mut files = Files {
-            folder: self.storage.clone(),
-            locks: HashMap::new(),
-        };
-        let session = Arc::new(Session {
-            method,
-            stop: Stop::new(),
-            ready: Mutex::default(),
-        });
+        let mut files = Files { folder: self.storage.clone(), locks: HashMap::new() };
+        let session = Arc::new(Session { method, stop: Stop::new(), ready: Mutex::default() });
         let (sender, started) = channel();
         let worker = session.clone();
         let work: Box<dyn FnOnce() + Send> = if method == Method::Default {
             if roblox_is_running() {
-                say!(
-                    "[Multi Roblox] Roblox is already running, close it before enabling default mode."
-                );
+                say!("[Multi Roblox] Roblox is already running, close it before enabling default mode.");
                 return Err(Refusal::RobloxIsRunning);
             }
             Box::new(move || worker.hold_names(files, &sender))
@@ -239,9 +194,7 @@ impl MultiRoblox {
             }
             if !missing.is_empty() {
                 let names = missing.join(", ");
-                say!(
-                    "[Multi Roblox] Roblox is open and using {names}. It will be protected as soon as it is free."
-                );
+                say!("[Multi Roblox] Roblox is open and using {names}. It will be protected as soon as it is free.");
             }
             Box::new(move || {
                 let _ = sender.send(Ok(()));
@@ -261,9 +214,7 @@ impl MultiRoblox {
 
     /// Also waits until everything is given back.
     pub fn stop(&self) {
-        let Some((session, thread)) = lock(&self.active).take() else {
-            return;
-        };
+        let Some((session, thread)) = lock(&self.active).take() else { return };
         session.stop.stop();
         let _ = thread.join();
         if session.method == Method::Handle64 {
@@ -289,12 +240,8 @@ impl MultiRoblox {
 
     /// Lets a launch wait until the clients before it are ready.
     pub fn wait_for_turn(&self) -> Outcome {
-        let session = lock(&self.active)
-            .as_ref()
-            .map(|(session, _)| session.clone());
-        let Some(session) = session else {
-            return Ok(());
-        };
+        let session = lock(&self.active).as_ref().map(|(session, _)| session.clone());
+        let Some(session) = session else { return Ok(()) };
         let refuse = |code: &str, message: &str| {
             Failure::new(code, "Roblox Launch Was Not Sent", message).retryable()
         };
@@ -312,23 +259,15 @@ impl MultiRoblox {
             }
             session.stop.wait(PAUSE);
         }
-        Err(refuse(
-            "MULTI_ROBLOX_STOPPED",
-            "Multi Roblox stopped before the launch was sent.",
-        ))
+        Err(refuse("MULTI_ROBLOX_STOPPED", "Multi Roblox stopped before the launch was sent."))
     }
 
     /// Gets Handle64 from Microsoft. Returns whether it worked.
     pub fn download_tool(&self) -> bool {
         match self.try_download() {
-            Ok(true) => say!(
-                "[Multi Roblox] handle64.exe downloaded to {}",
-                self.tools[0].display()
-            ),
+            Ok(true) => say!("[Multi Roblox] handle64.exe downloaded to {}", self.tools[0].display()),
             Ok(false) => {
-                say!(
-                    "[Multi Roblox] The downloaded Handle64 is not signed by Microsoft and was discarded."
-                );
+                say!("[Multi Roblox] The downloaded Handle64 is not signed by Microsoft and was discarded.");
                 return false;
             }
             Err(error) => {
@@ -340,23 +279,13 @@ impl MultiRoblox {
     }
 
     fn try_download(&self) -> io::Result<bool> {
-        let reply = Request::get(TOOL_PAGE)
-            .timeout(60)
-            .send()
-            .map_err(io::Error::other)?;
+        let reply = Request::get(TOOL_PAGE).timeout(60).send().map_err(io::Error::other)?;
         if !reply.ok() {
-            return Err(io::Error::other(format!(
-                "the server answered {}",
-                reply.status
-            )));
+            return Err(io::Error::other(format!("the server answered {}", reply.status)));
         }
         let mut bytes = Vec::new();
         let mut archive = ZipArchive::new(Cursor::new(reply.body)).map_err(io::Error::other)?;
-        archive
-            .by_name(TOOL)
-            .map_err(io::Error::other)?
-            .take(64 << 20)
-            .read_to_end(&mut bytes)?;
+        archive.by_name(TOOL).map_err(io::Error::other)?.take(64 << 20).read_to_end(&mut bytes)?;
         let path = &self.tools[0];
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
@@ -364,11 +293,7 @@ impl MultiRoblox {
         let unchecked = path.with_extension("download");
         fs::write(&unchecked, bytes)?;
         let signed = signer_of(&unchecked).as_deref() == Some(TOOL_SIGNER);
-        let result = if signed {
-            fs::rename(&unchecked, path)
-        } else {
-            Ok(())
-        };
+        let result = if signed { fs::rename(&unchecked, path) } else { Ok(()) };
         if !signed || result.is_err() {
             let _ = fs::remove_file(&unchecked);
         }
@@ -391,11 +316,7 @@ impl Session {
         for name in NAMES {
             match NamedMutex::create(name) {
                 Ok(mutex) => {
-                    let state = if mutex.owned {
-                        "created and owned"
-                    } else {
-                        "already exists"
-                    };
+                    let state = if mutex.owned { "created and owned" } else { "already exists" };
                     say!("[Multi Roblox] Mutex {state}: {name}");
                     mutexes.push((name, mutex));
                 }
@@ -475,18 +396,12 @@ impl Session {
                     ready.clone()
                 };
                 for client in &clients {
-                    let waits = failures
-                        .get(client)
-                        .is_some_and(|(_, until)| *until > Instant::now());
+                    let waits = failures.get(client).is_some_and(|(_, until)| *until > Instant::now());
                     if waits || ready.contains(client) || !busy.insert(*client) {
                         continue;
                     }
                     let (client, sender) = (*client, sender.clone());
-                    let looks = if old.contains(&client) {
-                        LOOKS_AT_OLD_CLIENTS
-                    } else {
-                        LOOKS
-                    };
+                    let looks = if old.contains(&client) { LOOKS_AT_OLD_CLIENTS } else { LOOKS };
                     let work = move || {
                         let result = self.clear(tool, client, looks);
                         if result == Some(true) {
@@ -495,18 +410,13 @@ impl Session {
                         let _ = sender.send((client, result == Some(false)));
                     };
                     let name = format!("clear {}", client.pid);
-                    if let Err(error) = thread::Builder::new().name(name).spawn_scoped(scope, work)
-                    {
+                    if let Err(error) = thread::Builder::new().name(name).spawn_scoped(scope, work) {
                         say!("[Multi Roblox] Handle64 monitor error: {error}");
                         busy.remove(&client);
                     }
                 }
                 known = clients;
-                self.stop.wait(Duration::from_millis(if busy.is_empty() {
-                    500
-                } else {
-                    150
-                }));
+                self.stop.wait(Duration::from_millis(if busy.is_empty() { 500 } else { 150 }));
             }
         });
     }
@@ -537,9 +447,7 @@ impl Session {
             done += 1;
             if handles.is_empty() {
                 if done >= looks {
-                    say!(
-                        "[Multi Roblox] PID:{pid} has no known singleton handle and is already clear."
-                    );
+                    say!("[Multi Roblox] PID:{pid} has no known singleton handle and is already clear.");
                     return Some(true);
                 }
                 self.stop.wait(PAUSE);
@@ -553,14 +461,9 @@ impl Session {
                         return Some(true);
                     }
                     Ok(left) => {
-                        let left: Vec<String> = left
-                            .iter()
-                            .map(|(value, name)| format!("{name}:{value}"))
-                            .collect();
-                        say!(
-                            "[Multi Roblox] Singleton handles remain for PID:{pid}: {}",
-                            left.join(", ")
-                        );
+                        let left: Vec<String> =
+                            left.iter().map(|(value, name)| format!("{name}:{value}")).collect();
+                        say!("[Multi Roblox] Singleton handles remain for PID:{pid}: {}", left.join(", "));
                     }
                     Err(problem) => {
                         say!("[Multi Roblox] Handle64 verification failed for PID:{pid} {problem}");
@@ -570,9 +473,7 @@ impl Session {
             self.stop.wait(PAUSE);
         }
         if seen {
-            say!(
-                "[Multi Roblox] Singleton handle closure was not verified for PID:{pid}; retrying."
-            );
+            say!("[Multi Roblox] Singleton handle closure was not verified for PID:{pid}; retrying.");
         }
         Some(false)
     }
@@ -595,23 +496,13 @@ impl Session {
 
 /// Runs Handle64. A problem is described in a way that fits behind a message.
 fn run(tool: &TrustedProgram, arguments: &[&str]) -> Result<String, String> {
-    let (code, output) = tool
-        .run(arguments, TOOL_LIMIT)
-        .unwrap_or_else(|error| (-1, error.to_string()));
+    let (code, output) = tool.run(arguments, TOOL_LIMIT).unwrap_or_else(|error| (-1, error.to_string()));
     if code == 0 {
         return Ok(output);
     }
     let output = output.split_whitespace().collect::<Vec<_>>().join(" ");
-    let start = output
-        .char_indices()
-        .rev()
-        .nth(239)
-        .map_or(0, |(index, _)| index);
-    let detail = if output.is_empty() {
-        String::new()
-    } else {
-        format!(": {}", &output[start..])
-    };
+    let start = output.char_indices().rev().nth(239).map_or(0, |(index, _)| index);
+    let detail = if output.is_empty() { String::new() } else { format!(": {}", &output[start..]) };
     Err(format!("(exit {code}){detail}"))
 }
 
@@ -624,10 +515,7 @@ fn find_names(tool: &TrustedProgram, pid: u32) -> Result<Vec<(String, String)>, 
 fn parse(output: &str) -> Vec<(String, String)> {
     let mut handles: Vec<(String, String)> = Vec::new();
     for line in output.lines() {
-        let name = line
-            .trim()
-            .rsplit(|letter: char| letter == '\\' || letter.is_whitespace())
-            .next();
+        let name = line.trim().rsplit(|letter: char| letter == '\\' || letter.is_whitespace()).next();
         let name = name.unwrap_or_default();
         if !NAMES.iter().any(|known| known.eq_ignore_ascii_case(name)) {
             continue;
@@ -635,14 +523,11 @@ fn parse(output: &str) -> Vec<(String, String)> {
         let value = line.split_whitespace().find_map(|part| {
             let number = part.split_once(':')?.0;
             let number = number.strip_prefix("0x").unwrap_or(number);
-            let is_number =
-                !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_hexdigit());
+            let is_number = !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_hexdigit());
             is_number.then_some(number)
         });
         if let Some(value) = value
-            && !handles
-                .iter()
-                .any(|(known, _)| known.eq_ignore_ascii_case(value))
+            && !handles.iter().any(|(known, _)| known.eq_ignore_ascii_case(value))
         {
             handles.push((value.to_owned(), name.to_owned()));
         }
@@ -670,17 +555,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path();
         let launches = LaunchService::new(store(path), Settings::new(path));
-        let multi = MultiRoblox::new(
-            path.join("data"),
-            path.join("app"),
-            path.join("LocalStorage"),
-        );
-        Stage {
-            world: World::new(path),
-            launches,
-            multi,
-            folder,
-        }
+        let multi = MultiRoblox::new(path.join("data"), path.join("app"), path.join("LocalStorage"));
+        Stage { world: World::new(path), launches, multi, folder }
     }
 
     impl Stage {
@@ -737,10 +613,7 @@ mod tests {
         assert_eq!(stage.multi.running(), None);
         drop(busy);
         let pause = stage.launches.pause();
-        assert_eq!(
-            stage.start(Method::Handle64),
-            Err(Refusal::LaunchInProgress)
-        );
+        assert_eq!(stage.start(Method::Handle64), Err(Refusal::LaunchInProgress));
         drop(pause);
         assert_eq!(stage.start(Method::Handle64), Ok(()));
     }
@@ -751,21 +624,9 @@ mod tests {
         stage.world.make_admin();
         stage.install_tool(TOOL_SIGNER);
         stage.world.start(7, 100.0, "");
-        stage.world.hold(
-            7,
-            "7F8",
-            r"Mutant        \Sessions\1\BaseNamedObjects\ROBLOX_singletonMutex",
-        );
-        stage.world.hold(
-            7,
-            "8A4",
-            r"Event         \Sessions\1\BaseNamedObjects\ROBLOX_singletonEvent",
-        );
-        stage.world.hold(
-            7,
-            "40",
-            r"File          C:\Roblox\ROBLOX_singletonEvent.txt",
-        );
+        stage.world.hold(7, "7F8", r"Mutant        \Sessions\1\BaseNamedObjects\ROBLOX_singletonMutex");
+        stage.world.hold(7, "8A4", r"Event         \Sessions\1\BaseNamedObjects\ROBLOX_singletonEvent");
+        stage.world.hold(7, "40", r"File          C:\Roblox\ROBLOX_singletonEvent.txt");
         // The open client still uses one of the files.
         let busy = FileLock::new(&stage.file(SHARED_FILES[1])).unwrap();
         assert_eq!(stage.start(Method::Handle64), Ok(()));
@@ -797,14 +658,8 @@ mod tests {
         let output = "Nthandle v5.0 - Handle viewer\n\n  0x7F8: Mutant  \\Sessions\\1\\ROBLOX_singletonMutex \n\
              7f8: Mutant  \\Sessions\\1\\ROBLOX_singletonMutex\n  9A: Event  MY_ROBLOX_singletonEvent\n\
              RobloxPlayerBeta.exe pid: 7 Event 1C: ROBLOX_SINGLETONEVENT\n  ROBLOX_singletonMutex";
-        let expected = [
-            ("7F8", "ROBLOX_singletonMutex"),
-            ("1C", "ROBLOX_SINGLETONEVENT"),
-        ];
-        assert_eq!(
-            parse(output),
-            expected.map(|(value, name)| (value.to_owned(), name.to_owned()))
-        );
+        let expected = [("7F8", "ROBLOX_singletonMutex"), ("1C", "ROBLOX_SINGLETONEVENT")];
+        assert_eq!(parse(output), expected.map(|(value, name)| (value.to_owned(), name.to_owned())));
     }
 
     #[test]
@@ -812,30 +667,22 @@ mod tests {
         let archive = |text: &str| {
             let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
             for (name, text) in [("Eula.txt", "read me"), (TOOL, text)] {
-                archive
-                    .start_file(name, zip::write::SimpleFileOptions::default())
-                    .unwrap();
+                archive.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
                 archive.write_all(text.as_bytes()).unwrap();
             }
             archive.finish().unwrap().into_inner()
         };
         let stage = stage();
-        for (body, works) in [
-            (archive("Somebody"), false),
-            (b"no archive".to_vec(), false),
-            (archive(TOOL_SIGNER), true),
-        ] {
+        for (body, works) in
+            [(archive("Somebody"), false), (b"no archive".to_vec(), false), (archive(TOOL_SIGNER), true)]
+        {
             testing::set(move |request| {
                 assert_eq!(request.url, TOOL_PAGE);
-                testing::reply(200, "").map(|reply| crate::net::Reply {
-                    body: body.clone(),
-                    ..reply
-                })
+                testing::reply(200, "").map(|reply| crate::net::Reply { body: body.clone(), ..reply })
             });
             assert_eq!(stage.multi.download_tool(), works);
             assert_eq!(stage.multi.tool().is_some(), works);
-            let files =
-                fs::read_dir(stage.folder.path().join("data")).map_or(0, |files| files.count());
+            let files = fs::read_dir(stage.folder.path().join("data")).map_or(0, |files| files.count());
             assert_eq!(files, usize::from(works));
         }
     }

@@ -4,17 +4,15 @@ use std::fmt;
 
 #[cfg(test)]
 pub use super::fake::{
-    conceal_window, cursor, focus_window, foreground_window, frame_of, hide_window,
-    maximize_window, place_window, placement_of, resize_window, restore_size, round_corners,
-    send_input, set_title, show_window, stack_window, title_of, window_exists, windows_of,
-    work_area,
+    conceal_window, cursor, focus_window, foreground_window, frame_of, hide_window, maximize_window, place_window,
+    placement_of, resize_window, restore_size, round_corners, send_input, set_title, show_window, stack_window,
+    title_of, window_exists, windows_of, work_area,
 };
 #[cfg(not(test))]
 pub use super::system::{
-    conceal_window, cursor, focus_window, foreground_window, frame_of, hide_window,
-    maximize_window, place_window, placement_of, resize_window, restore_size, round_corners,
-    send_input, set_title, show_window, stack_window, title_of, window_exists, windows_of,
-    work_area,
+    conceal_window, cursor, focus_window, foreground_window, frame_of, hide_window, maximize_window, place_window,
+    placement_of, resize_window, restore_size, round_corners, send_input, set_title, show_window, stack_window,
+    title_of, window_exists, windows_of, work_area,
 };
 
 pub use super::system::ColorPick;

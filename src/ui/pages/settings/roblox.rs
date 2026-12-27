@@ -22,32 +22,12 @@ const LOCATION: &str = "roblox_downloader_location";
 
 /// The names in the settings, on the page, and what they mean.
 const LAUNCHERS: [(&str, &str, &str); 6] = [
-    (
-        "default",
-        "Automatic (roblox://)",
-        "Launch via the standard roblox:// URI protocol (roblox-player).",
-    ),
-    (
-        "bloxstrap",
-        "Bloxstrap",
-        "Launch using Bloxstrap, an open-source Roblox bootstrapper with extra features.",
-    ),
-    (
-        "fishstrap",
-        "Fishstrap",
-        "Launch using Fishstrap, a Bloxstrap fork.",
-    ),
+    ("default", "Automatic (roblox://)", "Launch via the standard roblox:// URI protocol (roblox-player)."),
+    ("bloxstrap", "Bloxstrap", "Launch using Bloxstrap, an open-source Roblox bootstrapper with extra features."),
+    ("fishstrap", "Fishstrap", "Launch using Fishstrap, a Bloxstrap fork."),
     ("froststrap", "Froststrap", "Launch using Froststrap."),
-    (
-        "client",
-        "Roblox Client (direct .exe)",
-        "Directly invoke the RobloxPlayerBeta.exe.",
-    ),
-    (
-        "custom",
-        "Custom",
-        "Specify a custom executable path to use as the launcher.",
-    ),
+    ("client", "Roblox Client (direct .exe)", "Directly invoke the RobloxPlayerBeta.exe."),
+    ("custom", "Custom", "Specify a custom executable path to use as the launcher."),
 ];
 
 pub struct Roblox {
@@ -68,36 +48,18 @@ pub struct Roblox {
 /// What is saved for pressed keys, for example `Ctrl+Shift+A`.
 fn keys_of(input: &KeyInput) -> Option<String> {
     let key = Shortcut::name_of(&input.name)?;
-    let held = [
-        (input.win, "Meta+"),
-        (input.ctrl, "Ctrl+"),
-        (input.alt, "Alt+"),
-        (input.shift, "Shift+"),
-    ];
-    let held: String = held
-        .into_iter()
-        .filter(|(on, _)| *on)
-        .map(|(_, name)| name)
-        .collect();
+    let held = [(input.win, "Meta+"), (input.ctrl, "Ctrl+"), (input.alt, "Alt+"), (input.shift, "Shift+")];
+    let held: String = held.into_iter().filter(|(on, _)| *on).map(|(_, name)| name).collect();
     Some(held + &key)
 }
 
 impl Roblox {
     pub fn new(core: &Core) -> Self {
-        let text = |key: &str, default: String| {
-            Some(core.settings.text(key))
-                .filter(|text| !text.is_empty())
-                .unwrap_or(default)
-        };
+        let text = |key: &str, default: String| Some(core.settings.text(key)).filter(|text| !text.is_empty()).unwrap_or(default);
         Self {
             launcher_path: core.settings.text(LAUNCHER_PATH),
             version: text(VERSION, "LIVE".into()),
-            location: text(
-                LOCATION,
-                roblox_downloader::default_folder()
-                    .to_string_lossy()
-                    .into_owned(),
-            ),
+            location: text(LOCATION, roblox_downloader::default_folder().to_string_lossy().into_owned()),
             download: None,
             recording: false,
             pressed: None,
@@ -113,23 +75,14 @@ impl Roblox {
         form.section("FIXES");
         let hint = "Moves RobloxPlayerInstaller.exe out of each Roblox version folder\n\
             on launch to stop the installer popup, then restores it on exit.";
-        if let Some(on) = form.setting("roblox_installer_fix", false, "Roblox Installer Fix", hint)
-        {
+        if let Some(on) = form.setting("roblox_installer_fix", false, "Roblox Installer Fix", hint) {
             form.core.act(move |app| app.set_installer_fix(on));
         }
 
         form.section("RAM OPTIMIZATION");
         let hint = "Periodically trim Roblox working-set memory to reduce RAM usage.\n\
             May causes crash when using this feature, use with caution.";
-        if form
-            .setting(
-                "optimize_roblox_ram",
-                false,
-                "Boost Roblox RAM Limit (May Cause Crash)",
-                hint,
-            )
-            .is_some()
-        {
+        if form.setting("optimize_roblox_ram", false, "Boost Roblox RAM Limit (May Cause Crash)", hint).is_some() {
             form.core.act(|app| app.update_ram_boost());
         }
         form.number(Number {
@@ -154,10 +107,7 @@ impl Roblox {
         form.section("LAUNCHER");
         form.about("Choose how Roblox is launched when you join a game.");
         let saved = form.core.settings.text(LAUNCHER);
-        let current = LAUNCHERS
-            .iter()
-            .position(|(key, ..)| *key == saved)
-            .unwrap_or(0);
+        let current = LAUNCHERS.iter().position(|(key, ..)| *key == saved).unwrap_or(0);
         for (index, (key, caption, hint)) in LAUNCHERS.into_iter().enumerate() {
             if form.option(caption, index == current, hint) {
                 form.core.save_setting(LAUNCHER, key);
@@ -166,19 +116,8 @@ impl Roblox {
         let custom = LAUNCHERS[current].0 == "custom";
         let row = form.inner_row(34.0);
         let (field, browse) = Form::split(row, 60.0);
-        form.text_setting(
-            field,
-            LAUNCHER_PATH,
-            &mut self.launcher_path,
-            "Path to launcher .exe ...",
-            custom,
-        );
-        if form
-            .button_at(browse, "Browse", |button| {
-                button.id("launcher").enabled(custom)
-            })
-            .clicked()
-        {
+        form.text_setting(field, LAUNCHER_PATH, &mut self.launcher_path, "Path to launcher .exe ...", custom);
+        if form.button_at(browse, "Browse", |button| button.id("launcher").enabled(custom)).clicked() {
             let request = FileRequest::open("Select Launcher")
                 .filter("Executables", &["exe"])
                 .filter("All files", &["*"]);
@@ -193,10 +132,7 @@ impl Roblox {
     fn windows(&mut self, form: &mut Form) {
         form.section("WINDOWS");
         let hint = "Set each Roblox window's title bar to the account username or saved note.";
-        if form
-            .setting(RENAME, false, "Rename Roblox to", hint)
-            .is_some()
-        {
+        if form.setting(RENAME, false, "Rename Roblox to", hint).is_some() {
             form.core.act(|app| app.update_renamer());
         }
         let on = form.core.settings.flag(RENAME, false);
@@ -210,12 +146,7 @@ impl Roblox {
         }
         let hint = "Show online status and local Roblox RAM and CPU usage.\n\
             Scans saved accounts every 5 seconds without using the Roblox API.";
-        if let Some(on) = form.setting(
-            "presence_indicator",
-            false,
-            "Account Activity Monitor",
-            hint,
-        ) {
+        if let Some(on) = form.setting("presence_indicator", false, "Account Activity Monitor", hint) {
             form.core.act(move |app| app.set_activity_monitor(on));
         }
     }
@@ -228,20 +159,10 @@ impl Roblox {
             form.core.act(move |app| app.set_window_grid(on));
         }
         let row = form.inner_row(32.0);
-        form.caption(
-            row,
-            "Keybind",
-            "Click the button, press a shortcut, then release its main key.",
-        );
+        form.caption(row, "Keybind", "Click the button, press a shortcut, then release its main key.");
         let place = area(row.max.x - 150.0, row.min.y, 150.0, row.height());
 
-        let left = form.ui.input(|input| {
-            input.pointer.any_pressed()
-                && !input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|at| place.contains(at))
-        });
+        let left = form.ui.input(|input| input.pointer.any_pressed() && !input.pointer.interact_pos().is_some_and(|at| place.contains(at)));
         if left {
             form.core.recorder.stop(RECORDING);
         }
@@ -257,38 +178,26 @@ impl Roblox {
             (false, _) => &keys,
         };
         let on = form.core.settings.flag(grid::ENABLED, false);
-        let hint = format!(
-            "Click to record a global keybind. Press Escape to cancel.\nDefault: {}",
-            grid::DEFAULT_KEYS
-        );
-        let clicked = form
-            .button_at(place, caption, |button| {
-                button.id("grid keys").enabled(on).tip(&hint)
-            })
-            .clicked();
+        let hint = format!("Click to record a global keybind. Press Escape to cancel.\nDefault: {}", grid::DEFAULT_KEYS);
+        let clicked = form.button_at(place, caption, |button| button.id("grid keys").enabled(on).tip(&hint)).clicked();
         if clicked && !self.recording {
             self.recording = true;
             form.core.act(App::release_grid_keys);
-            form.core
-                .recorder
-                .start(RECORDING, form.core.window(), |app, input| {
-                    let page = &mut app.pages.settings.roblox;
-                    if !input.pressed {
-                        let Some((_, keys)) = page.pressed.take_if(|(key, _)| *key == input.name)
-                        else {
-                            return true;
-                        };
-                        page.recording = false;
-                        app.set_grid_keys(&keys);
-                        return false;
-                    }
-                    if input.name != "esc"
-                        && let Some(keys) = keys_of(input)
-                    {
-                        page.pressed = Some((input.name.clone(), keys));
-                    }
-                    input.name != "esc"
-                });
+            form.core.recorder.start(RECORDING, form.core.window(), |app, input| {
+                let page = &mut app.pages.settings.roblox;
+                if !input.pressed {
+                    let Some((_, keys)) = page.pressed.take_if(|(key, _)| *key == input.name) else { return true };
+                    page.recording = false;
+                    app.set_grid_keys(&keys);
+                    return false;
+                }
+                if input.name != "esc"
+                    && let Some(keys) = keys_of(input)
+                {
+                    page.pressed = Some((input.name.clone(), keys));
+                }
+                input.name != "esc"
+            });
         }
     }
 
@@ -303,30 +212,17 @@ impl Roblox {
             form.core.save_setting(CUSTOM_DOWNLOAD, on);
         }
         let enabled = custom && idle;
-        let hint =
-            "Use LIVE for the latest WindowsPlayer version,\nor enter a specific version hash.";
+        let hint = "Use LIVE for the latest WindowsPlayer version,\nor enter a specific version hash.";
         let row = form.named_row("Version", hint);
         form.text_setting(row, VERSION, &mut self.version, "LIVE", enabled);
 
-        let row = form.named_row(
-            "Location Path",
-            "Folder that will contain the downloaded version folder.",
-        );
+        let row = form.named_row("Location Path", "Folder that will contain the downloaded version folder.");
         let browse = button("Browse Folder").width(form.ui.painter());
         let (field, browse) = Form::split(row, browse);
-        let default = roblox_downloader::default_folder()
-            .to_string_lossy()
-            .into_owned();
+        let default = roblox_downloader::default_folder().to_string_lossy().into_owned();
         form.text_setting(field, LOCATION, &mut self.location, &default, enabled);
-        if form
-            .button_at(browse, "Browse Folder", |button| button.enabled(enabled))
-            .clicked()
-        {
-            let folder = if self.location.trim().is_empty() {
-                &default
-            } else {
-                self.location.trim()
-            };
+        if form.button_at(browse, "Browse Folder", |button| button.enabled(enabled)).clicked() {
+            let folder = if self.location.trim().is_empty() { &default } else { self.location.trim() };
             let request = FileRequest::folder("Select Roblox Versions Folder").start_in(folder);
             form.core.choose_file(request, |app, path| {
                 let path = path.to_string_lossy().into_owned();
@@ -336,26 +232,13 @@ impl Roblox {
         }
 
         let row = form.row(32.0);
-        let button = |caption| {
-            button(caption)
-                .id("download roblox")
-                .look(Look::Normal)
-                .radius(0.0)
-        };
+        let button = |caption| button(caption).id("download roblox").look(Look::Normal).radius(0.0);
         if let Some((percent, task)) = &self.download {
             let caption = format!("{percent}%");
-            button(&caption)
-                .enabled(false)
-                .progress(f32::from(*percent) / 100.0)
-                .tip(task)
-                .show(form.ui, row);
+            button(&caption).enabled(false).progress(f32::from(*percent) / 100.0).tip(task).show(form.ui, row);
         } else {
             let hint = "Download and extract the selected WindowsPlayer deployment.";
-            if button("Download Latest Roblox")
-                .tip(hint)
-                .show(form.ui, row)
-                .clicked()
-            {
+            if button("Download Latest Roblox").tip(hint).show(form.ui, row).clicked() {
                 form.core.act(App::download_roblox);
             }
         }
@@ -374,32 +257,12 @@ mod tests {
 
     #[test]
     fn combinations_are_written_like_in_the_original() {
-        let press = |name: &str| KeyInput {
-            name: name.into(),
-            pressed: true,
-            ..KeyInput::default()
-        };
-        let all = KeyInput {
-            ctrl: true,
-            shift: true,
-            alt: true,
-            win: true,
-            ..press("a")
-        };
+        let press = |name: &str| KeyInput { name: name.into(), pressed: true, ..KeyInput::default() };
+        let all = KeyInput { ctrl: true, shift: true, alt: true, win: true, ..press("a") };
         assert_eq!(keys_of(&all).as_deref(), Some("Meta+Ctrl+Alt+Shift+A"));
         assert_eq!(keys_of(&press("f5")).as_deref(), Some("F5"));
-        assert_eq!(
-            keys_of(&KeyInput {
-                ctrl: true,
-                ..press("ctrl")
-            }),
-            None
-        );
-        let keys = keys_of(&KeyInput {
-            ctrl: true,
-            ..press("pgup")
-        })
-        .unwrap();
+        assert_eq!(keys_of(&KeyInput { ctrl: true, ..press("ctrl") }), None);
+        let keys = keys_of(&KeyInput { ctrl: true, ..press("pgup") }).unwrap();
         assert!(Shortcut::from_text(&keys).is_some());
     }
 
@@ -407,9 +270,7 @@ mod tests {
     fn keys_for_the_grid_are_recorded() {
         let folder = tempfile::tempdir().unwrap();
         let world = World::new(folder.path());
-        Settings::new(folder.path())
-            .save(grid::ENABLED, true)
-            .unwrap();
+        Settings::new(folder.path()).save(grid::ENABLED, true).unwrap();
         let mut stage = stage(folder.path(), Section::Roblox);
         stage.app.update_grid_keys(false);
         let keys = |text: &str| vec![Shortcut::from_text(text).unwrap()];
@@ -418,12 +279,7 @@ mod tests {
         let button = at(240.0, 382.0);
         stage.click(button);
         assert_eq!(world.shortcuts(), []);
-        let ctrl = |name: &str, pressed| KeyInput {
-            name: name.into(),
-            pressed,
-            ctrl: true,
-            ..KeyInput::default()
-        };
+        let ctrl = |name: &str, pressed| KeyInput { name: name.into(), pressed, ctrl: true, ..KeyInput::default() };
         for input in [ctrl("ctrl", true), ctrl("f2", true), ctrl("ctrl", false)] {
             assert!(stage.app.key(WindowKey::Main, &input));
         }

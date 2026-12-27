@@ -51,10 +51,7 @@ impl Page {
             Self::Console,
             Self::Setup,
         ];
-        pages
-            .into_iter()
-            .find(|page| page.name() == name)
-            .unwrap_or(Self::Accounts)
+        pages.into_iter().find(|page| page.name() == name).unwrap_or(Self::Accounts)
     }
 
     pub fn icon(self) -> Icon {

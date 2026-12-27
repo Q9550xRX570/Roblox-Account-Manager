@@ -80,10 +80,7 @@ impl Library {
 
     /// Problems the user should know about.
     pub fn issues(&self) -> Vec<String> {
-        self.issues
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.issues.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     pub fn add_issue(&self, text: String) {
@@ -100,20 +97,14 @@ impl Library {
     /// The folder of a theme.
     fn folder(&self, id: &str) -> Result<PathBuf, ThemeError> {
         if !uuid::is_valid(id) {
-            return Err(ThemeError::new(
-                "Choose an existing custom theme with a valid ID.",
-            ));
+            return Err(ThemeError::new("Choose an existing custom theme with a valid ID."));
         }
         if is_link(&self.root) {
-            return Err(ThemeError::new(
-                "The theme folder must be a local owned directory, not a link.",
-            ));
+            return Err(ThemeError::new("The theme folder must be a local owned directory, not a link."));
         }
         let folder = self.root.join(id);
         if is_link(&folder) {
-            return Err(ThemeError::new(
-                "The theme directory is a link and cannot be used safely.",
-            ));
+            return Err(ThemeError::new("The theme directory is a link and cannot be used safely."));
         }
         Ok(folder)
     }
@@ -121,10 +112,8 @@ impl Library {
     /// The built-in themes and then the saved ones.
     pub fn themes(&self) -> Vec<Theme> {
         let _files = self.lock();
-        let mut themes: Vec<Theme> = colors::PRESETS
-            .iter()
-            .filter_map(|preset| Theme::builtin(preset.key).ok())
-            .collect();
+        let mut themes: Vec<Theme> =
+            colors::PRESETS.iter().filter_map(|preset| Theme::builtin(preset.key).ok()).collect();
         let entries = match fs::read_dir(&self.root) {
             Ok(entries) => entries,
             Err(error) => {
@@ -135,9 +124,8 @@ impl Library {
             }
         };
         let folders = entries.flatten().filter(|entry| entry.path().is_dir());
-        let mut names: Vec<String> = folders
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect();
+        let mut names: Vec<String> =
+            folders.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
         names.retain(|name| !name.starts_with('.'));
         names.sort_unstable();
         for name in names {
@@ -181,10 +169,7 @@ impl Library {
             }
             let media = folder.join(&theme.background.path);
             if is_link(&media) {
-                return Err(ThemeError::new(
-                    "The saved background points outside its theme folder.",
-                )
-                .into());
+                return Err(ThemeError::new("The saved background points outside its theme folder.").into());
             }
             if !media.is_file() {
                 self.add_issue(format!(
@@ -203,21 +188,15 @@ impl Library {
         self.write(theme, name, None)
     }
 
-    fn write(
-        &self,
-        theme: &Theme,
-        name: Option<&str>,
-        id: Option<&str>,
-    ) -> Result<Theme, ThemeError> {
+    fn write(&self, theme: &Theme, name: Option<&str>, id: Option<&str>) -> Result<Theme, ThemeError> {
         let mut theme = theme.clone();
         if let Some(name) = name {
             theme.name = name.to_owned();
         }
         theme.validate()?;
         theme.name = theme.name.trim().to_owned();
-        let is_saved = !theme.id.is_empty()
-            && !theme.is_builtin()
-            && self.folder(&theme.id)?.join(DOCUMENT).exists();
+        let is_saved =
+            !theme.id.is_empty() && !theme.is_builtin() && self.folder(&theme.id)?.join(DOCUMENT).exists();
         if let Some(id) = id {
             theme.id = id.to_owned();
         } else if !is_saved {
@@ -232,9 +211,7 @@ impl Library {
                 && let Err(error) = fs::remove_file(path)
                 && error.kind() != io::ErrorKind::NotFound
             {
-                self.add_issue(format!(
-                    "An interrupted background copy could not be removed: {error}"
-                ));
+                self.add_issue(format!("An interrupted background copy could not be removed: {error}"));
             }
             if is_new {
                 let _ = fs::remove_dir(&folder);
@@ -245,37 +222,21 @@ impl Library {
         if let Err(error) = remove_backgrounds(&folder, &file) {
             self.add_issue(format!("Unused backgrounds could not be removed: {error}"));
         }
-        theme.background.path = if file.is_empty() {
-            String::new()
-        } else {
-            folder.join(file).to_string_lossy().into_owned()
-        };
+        theme.background.path =
+            if file.is_empty() { String::new() } else { folder.join(file).to_string_lossy().into_owned() };
         Ok(theme)
     }
 
     /// Returns the name of the background in the folder of the theme.
-    fn write_folder(
-        &self,
-        theme: &Theme,
-        folder: &Path,
-        copied: &mut Option<PathBuf>,
-    ) -> Result<String, Trouble> {
+    fn write_folder(&self, theme: &Theme, folder: &Path, copied: &mut Option<PathBuf>) -> Result<String, Trouble> {
         let mut file = String::new();
-        let old = if folder.join(DOCUMENT).exists() {
-            Some(self.read(&theme.id)?.background.path)
-        } else {
-            None
-        };
+        let old = if folder.join(DOCUMENT).exists() { Some(self.read(&theme.id)?.background.path) } else { None };
         fs::create_dir_all(folder)?;
         if !theme.background.path.is_empty() {
             let source = Path::new(&theme.background.path);
             if old.is_some_and(|old| Path::new(&old) == source) {
                 media::check(source)?;
-                file = source
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned();
+                file = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
             } else {
                 if Kind::of(source).is_none() || fs::metadata(source)?.len() > media::LARGEST {
                     media::check(source)?;
@@ -305,9 +266,7 @@ impl Library {
     fn select(&self, id: &str) -> Result<(), ThemeError> {
         self.read(id)?;
         self.settings.save(ACTIVE, id).map(drop).map_err(|error| {
-            ThemeError(format!(
-                "The active theme could not be saved. Check settings folder access: {error}"
-            ))
+            ThemeError(format!("The active theme could not be saved. Check settings folder access: {error}"))
         })
     }
 
@@ -325,9 +284,7 @@ impl Library {
             self.select(DEFAULT_ID)?;
         }
         fs::remove_dir_all(folder).map_err(|error| {
-            ThemeError(format!(
-                "The theme could not be deleted. Close programs using its files: {error}"
-            ))
+            ThemeError(format!("The theme could not be deleted. Close programs using its files: {error}"))
         })
     }
 
@@ -338,9 +295,7 @@ impl Library {
         let written = pack(theme, &temporary).and_then(|()| Ok(fs::rename(&temporary, path)?));
         written.map_err(|error| {
             let _ = fs::remove_file(&temporary);
-            error.explain(
-                "The theme could not be exported. Check the destination and free disk space",
-            )
+            error.explain("The theme could not be exported. Check the destination and free disk space")
         })
     }
 
@@ -362,42 +317,25 @@ impl Library {
         let mut archive = ZipArchive::new(BufReader::new(File::open(path)?))?;
         let mut names = BTreeSet::new();
         if archive.len() > 2 {
-            return refuse(
-                "A theme package must contain one theme.json and at most one background.",
-            );
+            return refuse("A theme package must contain one theme.json and at most one background.");
         }
         for index in 0..archive.len() {
             let entry = archive.by_index_raw(index)?;
             let name = entry.name()?.into_owned();
-            let is_plain = entry
-                .unix_mode()
-                .is_none_or(|mode| matches!(mode & 0o170_000, 0 | 0o100_000));
+            let is_plain = entry.unix_mode().is_none_or(|mode| matches!(mode & 0o170_000, 0 | 0o100_000));
             if !is_file_name(&name) || !is_plain || entry.is_dir() || entry.encrypted() {
-                return refuse(
-                    "The theme archive contains unsafe paths, links, or encrypted entries.",
-                );
+                return refuse("The theme archive contains unsafe paths, links, or encrypted entries.");
             }
-            if entry.size()
-                > if name == DOCUMENT {
-                    LARGEST_DOCUMENT
-                } else {
-                    media::LARGEST
-                }
-            {
+            if entry.size() > if name == DOCUMENT { LARGEST_DOCUMENT } else { media::LARGEST } {
                 return refuse("The theme package contains an oversized file.");
             }
             names.insert(name);
         }
         if !names.remove(DOCUMENT) {
-            return refuse(
-                "A theme package must contain one theme.json and at most one background.",
-            );
+            return refuse("A theme package must contain one theme.json and at most one background.");
         }
         let mut document = Vec::new();
-        archive
-            .by_name(DOCUMENT)?
-            .take(LARGEST_DOCUMENT + 1)
-            .read_to_end(&mut document)?;
+        archive.by_name(DOCUMENT)?.take(LARGEST_DOCUMENT + 1).read_to_end(&mut document)?;
         if document.len() as u64 > LARGEST_DOCUMENT {
             return refuse("The theme manifest is too large.");
         }
@@ -429,19 +367,16 @@ impl Library {
             media::check(&target)?;
             theme.background.path = target.to_string_lossy().into_owned();
         }
-        Ok(Import {
-            theme,
-            folder: folder.to_owned(),
-        })
+        Ok(Import { theme, folder: folder.to_owned() })
     }
 
     /// Removes the background of an import. Nothing may use it any more.
     pub fn discard_import(&self, import: &Import) -> Result<(), ThemeError> {
         let _files = self.lock();
         match fs::remove_dir_all(&import.folder) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(ThemeError(format!(
-                "The imported background could not be cleaned up: {error}"
-            ))),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                Err(ThemeError(format!("The imported background could not be cleaned up: {error}")))
+            }
             _ => Ok(()),
         }
     }
@@ -458,20 +393,14 @@ impl Library {
                 )),
             }
         }
-        let active = self
-            .settings
-            .get(ACTIVE)
-            .unwrap_or_else(|| DEFAULT_ID.into());
-        self.read(active.as_str().unwrap_or_default())
-            .unwrap_or_else(|error| {
-                self.add_issue(format!(
-                    "The selected theme is unavailable; Default is active: {error}"
-                ));
-                if let Err(error) = self.select(DEFAULT_ID) {
-                    self.add_issue(error.0);
-                }
-                Theme::default()
-            })
+        let active = self.settings.get(ACTIVE).unwrap_or_else(|| DEFAULT_ID.into());
+        self.read(active.as_str().unwrap_or_default()).unwrap_or_else(|error| {
+            self.add_issue(format!("The selected theme is unavailable; Default is active: {error}"));
+            if let Err(error) = self.select(DEFAULT_ID) {
+                self.add_issue(error.0);
+            }
+            Theme::default()
+        })
     }
 
     /// Turns the colors and the background picture of old versions into a theme.
@@ -479,13 +408,8 @@ impl Library {
         let theme = if self.folder(MIGRATED_ID)?.join(DOCUMENT).exists() {
             self.read(MIGRATED_ID)?
         } else {
-            let preset = settings
-                .get(colors::THEME_SETTING)
-                .and_then(Value::as_str)
-                .and_then(Preset::find);
-            let theme = preset.map_or_else(Theme::default, |preset| {
-                Theme::builtin(preset.key).unwrap_or_default()
-            });
+            let preset = settings.get(colors::THEME_SETTING).and_then(Value::as_str).and_then(Preset::find);
+            let theme = preset.map_or_else(Theme::default, |preset| Theme::builtin(preset.key).unwrap_or_default());
             let colors = colors::resolve_colors(settings);
             let old = settings.get("custom_background").and_then(Value::as_object);
             let old = old.filter(|old| old.get("enabled").is_some_and(json::truthy));
@@ -497,37 +421,23 @@ impl Library {
         };
         self.select(&theme.id)?;
         if let Err(error) = self.settings.save(MIGRATED, 1) {
-            self.add_issue(format!(
-                "Appearance migration will finish on the next launch: {error}"
-            ));
+            self.add_issue(format!("Appearance migration will finish on the next launch: {error}"));
         }
         Ok(theme)
     }
 
-    fn old_theme(
-        &self,
-        mut theme: Theme,
-        colors: Palette,
-        background: Option<&Map<String, Value>>,
-    ) -> Theme {
+    fn old_theme(&self, mut theme: Theme, colors: Palette, background: Option<&Map<String, Value>>) -> Theme {
         theme.id = String::new();
         theme.name = "My previous theme".into();
         theme.colors = colors;
         if let Some(old) = background {
             let color = |key: &str, default: Rgb| {
-                old.get(key)
-                    .and_then(Value::as_str)
-                    .and_then(Rgb::parse)
-                    .unwrap_or(default)
+                old.get(key).and_then(Value::as_str).and_then(Rgb::parse).unwrap_or(default)
             };
             theme.colors[Role::Text] = color("text", Rgb(0xED, 0xED, 0xED));
             theme.colors[Role::Muted] = color("muted", Rgb(0xAA, 0xAA, 0xAA));
             theme.colors[Role::Line] = color("outline", Rgb(0x24, 0x24, 0x24));
-            let blur = old
-                .get("blur")
-                .and_then(json::integer)
-                .unwrap_or(50)
-                .clamp(0, 100) as u8;
+            let blur = old.get("blur").and_then(json::integer).unwrap_or(50).clamp(0, 100) as u8;
             let path = json::text(old, "path").to_owned();
             theme.background = Background {
                 enabled: true,
@@ -589,11 +499,7 @@ fn pack(theme: &Theme, path: &Path) -> Result<(), Trouble> {
     if !file.is_empty() {
         // Nearly every kind of media is already compressed.
         let is_raw = file.ends_with(".bmp");
-        let options = if is_raw {
-            options
-        } else {
-            options.compression_method(CompressionMethod::Stored)
-        };
+        let options = if is_raw { options } else { options.compression_method(CompressionMethod::Stored) };
         archive.start_file(&file, options)?;
         copy(File::open(source)?, &mut archive)?;
     }
@@ -624,20 +530,12 @@ mod tests {
         fs::write(root.join("source.png"), testing::picture(ImageFormat::Png)).unwrap();
         let settings = Settings::new(&root);
         let library = Library::new(&root, settings.clone());
-        Place {
-            _folder: folder,
-            root,
-            settings,
-            library,
-        }
+        Place { _folder: folder, root, settings, library }
     }
 
     impl Place {
         fn draft(&self, media: bool) -> Theme {
-            let mut theme = Theme {
-                name: "Example".into(),
-                ..Theme::default()
-            };
+            let mut theme = Theme { name: "Example".into(), ..Theme::default() };
             if media {
                 theme.background = Background {
                     enabled: true,
@@ -658,14 +556,10 @@ mod tests {
         fn package(&self, document: &Value, files: &[(&str, &[u8])]) -> PathBuf {
             let path = self.root.join("theme.ramtheme");
             let mut archive = ZipWriter::new(File::create(&path).unwrap());
-            archive
-                .start_file(DOCUMENT, SimpleFileOptions::default())
-                .unwrap();
+            archive.start_file(DOCUMENT, SimpleFileOptions::default()).unwrap();
             archive.write_all(document.to_string().as_bytes()).unwrap();
             for (name, content) in files {
-                archive
-                    .start_file(*name, SimpleFileOptions::default())
-                    .unwrap();
+                archive.start_file(*name, SimpleFileOptions::default()).unwrap();
                 archive.write_all(content).unwrap();
             }
             archive.finish().unwrap();
@@ -673,15 +567,9 @@ mod tests {
         }
 
         fn refuses(&self, document: &Value, files: &[(&str, &[u8])]) -> String {
-            let error = self
-                .library
-                .import(&self.package(document, files))
-                .unwrap_err();
+            let error = self.library.import(&self.package(document, files)).unwrap_err();
             let imports = self.root.join("themes").join(".imports");
-            assert!(
-                fs::read_dir(imports).map_or(0, Iterator::count) == 0,
-                "nothing is left behind"
-            );
+            assert!(fs::read_dir(imports).map_or(0, Iterator::count) == 0, "nothing is left behind");
             error.0
         }
     }
@@ -703,14 +591,7 @@ mod tests {
         assert_eq!(place.library.themes().len(), 9);
 
         for name in ["", "  ", &"a".repeat(81)] {
-            assert!(
-                place
-                    .library
-                    .save(&draft, Some(name))
-                    .unwrap_err()
-                    .0
-                    .contains("80 characters")
-            );
+            assert!(place.library.save(&draft, Some(name)).unwrap_err().0.contains("80 characters"));
         }
     }
 
@@ -727,10 +608,7 @@ mod tests {
         assert!(copy.exists());
 
         saved.background = Background::default();
-        assert_eq!(
-            place.library.save(&saved, None).unwrap().background.path,
-            ""
-        );
+        assert_eq!(place.library.save(&saved, None).unwrap().background.path, "");
         assert!(!copy.exists());
     }
 
@@ -746,40 +624,14 @@ mod tests {
         let mut changed = saved.clone();
         changed.set_color(Role::Text, Rgb(1, 2, 3));
         changed.background.path = broken.to_string_lossy().into_owned();
-        assert!(
-            place
-                .library
-                .save(&changed, None)
-                .unwrap_err()
-                .0
-                .contains("damaged")
-        );
+        assert!(place.library.save(&changed, None).unwrap_err().0.contains("damaged"));
         changed.background.path = place.root.join("gone.png").to_string_lossy().into_owned();
-        assert!(
-            place
-                .library
-                .save(&changed, None)
-                .unwrap_err()
-                .0
-                .starts_with("The theme could not be saved.")
-        );
+        assert!(place.library.save(&changed, None).unwrap_err().0.starts_with("The theme could not be saved."));
         changed.background.path.clear();
-        assert!(
-            place
-                .library
-                .save(&changed, None)
-                .unwrap_err()
-                .0
-                .contains("turn off the background")
-        );
+        assert!(place.library.save(&changed, None).unwrap_err().0.contains("turn off the background"));
         assert_eq!(fs::read(place.document(&saved.id)).unwrap(), before);
         assert_eq!(place.library.load(&saved.id).unwrap(), saved);
-        assert_eq!(
-            fs::read_dir(place.document(&saved.id).parent().unwrap())
-                .unwrap()
-                .count(),
-            2
-        );
+        assert_eq!(fs::read_dir(place.document(&saved.id).parent().unwrap()).unwrap().count(), 2);
         assert_eq!(place.settings.text(ACTIVE), saved.id);
 
         changed.id.clear();
@@ -792,9 +644,7 @@ mod tests {
         let place = place();
         let mut theme = place.draft(true);
         theme.set_color(Role::AccentSoft, Rgb(0x11, 0x22, 0x33));
-        theme
-            .recovery
-            .insert("legacy_background_path".into(), "C:/private.png".into());
+        theme.recovery.insert("legacy_background_path".into(), "C:/private.png".into());
         let path = place.root.join("shared.ramtheme");
         place.library.export(&theme, &path).unwrap();
         let mut archive = ZipArchive::new(File::open(&path).unwrap()).unwrap();
@@ -809,10 +659,7 @@ mod tests {
         assert_eq!(import.theme.customized, theme.customized);
         assert_eq!(import.theme.background.dim, 40);
         let staged = PathBuf::from(&import.theme.background.path);
-        assert_eq!(
-            fs::read(&staged).unwrap(),
-            testing::picture(ImageFormat::Png)
-        );
+        assert_eq!(fs::read(&staged).unwrap(), testing::picture(ImageFormat::Png));
         assert_eq!(place.settings.get(ACTIVE), None);
 
         let saved = place.library.save(&import.theme, None).unwrap();
@@ -829,14 +676,7 @@ mod tests {
         fs::write(&path, "old").unwrap();
         let mut theme = place.draft(false);
         theme.background.enabled = true;
-        assert!(
-            place
-                .library
-                .export(&theme, &path)
-                .unwrap_err()
-                .0
-                .contains("before exporting")
-        );
+        assert!(place.library.export(&theme, &path).unwrap_err().0.contains("before exporting"));
         assert_eq!(fs::read(&path).unwrap(), b"old");
         assert_eq!(fs::read_dir(&place.root).unwrap().count(), 2);
     }
@@ -850,92 +690,35 @@ mod tests {
             document[key] = value;
             document
         };
-        assert!(
-            place
-                .refuses(&changed("version", json!(2)), &[])
-                .contains("unsupported")
-        );
-        assert!(
-            place
-                .refuses(&changed("colors", json!({"TEXT": "red"})), &[])
-                .contains("every supported color")
-        );
+        assert!(place.refuses(&changed("version", json!(2)), &[]).contains("unsupported"));
+        assert!(place.refuses(&changed("colors", json!({"TEXT": "red"})), &[]).contains("every supported color"));
         assert!(place.refuses(&json!([]), &[]).contains("theme document"));
-        for name in [
-            "../escape.png",
-            "/absolute.png",
-            "C:/outside.png",
-            "folder\\escape.png",
-            "theme.json\0.png",
-        ] {
-            assert!(
-                place
-                    .refuses(&plain, &[(name, b"MZ")])
-                    .contains("unsafe paths"),
-                "{name}"
-            );
+        for name in ["../escape.png", "/absolute.png", "C:/outside.png", "folder\\escape.png", "theme.json\0.png"] {
+            assert!(place.refuses(&plain, &[(name, b"MZ")]).contains("unsafe paths"), "{name}");
         }
-        assert!(
-            place
-                .refuses(&plain, &[("extra.exe", b"MZ")])
-                .contains("unexpected file")
-        );
-        assert!(
-            place
-                .refuses(&plain, &[("a.png", b""), ("b.png", b"")])
-                .contains("at most one background")
-        );
+        assert!(place.refuses(&plain, &[("extra.exe", b"MZ")]).contains("unexpected file"));
+        assert!(place.refuses(&plain, &[("a.png", b""), ("b.png", b"")]).contains("at most one background"));
 
         let png = testing::picture(ImageFormat::Png);
         let background = |path: &str| {
-            changed(
-                "background",
-                json!({"enabled": true, "path": path, "blur": 0, "dim": 0, "tint": "#181818"}),
-            )
+            changed("background", json!({"enabled": true, "path": path, "blur": 0, "dim": 0, "tint": "#181818"}))
         };
-        assert!(
-            place
-                .refuses(&background("a.png"), &[("a.png", b"MZ")])
-                .contains("damaged")
-        );
-        assert!(
-            place
-                .refuses(&background("a.exe"), &[("a.exe", b"MZ")])
-                .contains("Choose a PNG")
-        );
-        assert!(
-            place
-                .refuses(&background("a.png"), &[("b.png", &png)])
-                .contains("missing")
-        );
-        assert!(
-            place
-                .refuses(&background(""), &[])
-                .contains("without including")
-        );
+        assert!(place.refuses(&background("a.png"), &[("a.png", b"MZ")]).contains("damaged"));
+        assert!(place.refuses(&background("a.exe"), &[("a.exe", b"MZ")]).contains("Choose a PNG"));
+        assert!(place.refuses(&background("a.png"), &[("b.png", &png)]).contains("missing"));
+        assert!(place.refuses(&background(""), &[]).contains("without including"));
         assert_eq!(place.library.themes().len(), 8);
 
         let mut future = background("a.png");
         future["future_field"] = json!({"anything": "allowed"});
-        assert!(
-            place
-                .library
-                .import(&place.package(&future, &[("a.png", &png)]))
-                .is_ok()
-        );
+        assert!(place.library.import(&place.package(&future, &[("a.png", &png)])).is_ok());
     }
 
     #[test]
     fn themes_are_renamed_and_deleted() {
         let place = place();
-        let saved = place
-            .library
-            .save(&place.draft(true), Some("../same/name"))
-            .unwrap();
-        assert_eq!(
-            place.library.rename(&saved.id, "  New name ").unwrap().name,
-            "New name"
-        );
+        let saved = place.library.save(&place.draft(true), Some("../same/name")).unwrap();
+        assert_eq!(place.library.rename(&saved.id, "  New name ").unwrap().name, "New name");
         place.library.activate(&saved.id).unwrap();
         place.library.delete(&saved.id).unwrap();
         assert_eq!(place.settings.text(ACTIVE), DEFAULT_ID);
@@ -951,32 +734,20 @@ mod tests {
         let place = place();
         let saved = place.library.save(&place.draft(false), None).unwrap();
         fs::write(place.document(&saved.id), "{broken").unwrap();
-        let values = json!({ACTIVE: saved.id, MIGRATED: 1})
-            .as_object()
-            .unwrap()
-            .clone();
+        let values = json!({ACTIVE: saved.id, MIGRATED: 1}).as_object().unwrap().clone();
         place.settings.replace(values).unwrap();
         assert_eq!(place.library.startup(), Theme::default());
         assert_eq!(place.settings.text(ACTIVE), DEFAULT_ID);
         assert_eq!(place.library.themes().len(), 8);
         let issues = place.library.issues();
-        assert!(
-            issues[0].starts_with("The selected theme is unavailable; Default is active"),
-            "{issues:?}"
-        );
-        assert!(
-            issues[1].starts_with(&format!("Theme {} is unavailable", saved.id)),
-            "{issues:?}"
-        );
+        assert!(issues[0].starts_with("The selected theme is unavailable; Default is active"), "{issues:?}");
+        assert!(issues[1].starts_with(&format!("Theme {} is unavailable", saved.id)), "{issues:?}");
         assert!(place.document(&saved.id).exists());
     }
 
     fn with_old_settings(values: Value) -> Place {
         let place = place();
-        place
-            .settings
-            .replace(values.as_object().unwrap().clone())
-            .unwrap();
+        place.settings.replace(values.as_object().unwrap().clone()).unwrap();
         place
     }
 
@@ -1008,14 +779,7 @@ mod tests {
         }}));
         let theme = place.library.startup();
         assert_eq!(theme.colors[Role::Text], Rgb(0x12, 0x34, 0x56));
-        assert_eq!(
-            (
-                theme.background.enabled,
-                theme.background.blur,
-                theme.background.dim
-            ),
-            (false, 50, 31)
-        );
+        assert_eq!((theme.background.enabled, theme.background.blur, theme.background.dim), (false, 50, 31));
         assert_eq!(theme.background.tint, Rgb(0x44, 0x55, 0x66));
         assert_eq!(theme.recovery["legacy_background_path"], "/gone.png");
         assert_eq!(place.library.issues().len(), 1);
@@ -1035,10 +799,7 @@ mod tests {
         let place = place();
         let path = place.root.join("source.png").to_string_lossy().into_owned();
         let settings = json!({"custom_background": {"enabled": true, "path": path}});
-        place
-            .settings
-            .replace(settings.as_object().unwrap().clone())
-            .unwrap();
+        place.settings.replace(settings.as_object().unwrap().clone()).unwrap();
         let theme = place.library.startup();
         assert!(theme.background.enabled && theme.recovery.is_empty());
         assert!(theme.background.path.contains(MIGRATED_ID));

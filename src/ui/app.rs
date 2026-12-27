@@ -141,26 +141,13 @@ impl Core {
     }
 
     pub fn after(&mut self, delay: Duration, action: impl FnOnce(&mut App) + 'static) {
-        self.timers.push(Timer {
-            name: None,
-            at: Instant::now() + delay,
-            action: Box::new(action),
-        });
+        self.timers.push(Timer { name: None, at: Instant::now() + delay, action: Box::new(action) });
     }
 
     /// Like [`Self::after`], but starting it again replaces the last one.
-    pub fn restart_timer(
-        &mut self,
-        name: &'static str,
-        delay: Duration,
-        action: impl FnOnce(&mut App) + 'static,
-    ) {
+    pub fn restart_timer(&mut self, name: &'static str, delay: Duration, action: impl FnOnce(&mut App) + 'static) {
         self.stop_timer(name);
-        self.timers.push(Timer {
-            name: Some(name),
-            at: Instant::now() + delay,
-            action: Box::new(action),
-        });
+        self.timers.push(Timer { name: Some(name), at: Instant::now() + delay, action: Box::new(action) });
     }
 
     pub fn stop_timer(&mut self, name: &str) {
@@ -228,11 +215,7 @@ impl Core {
     pub fn show_failure(&mut self, failure: &Failure) {
         let key = format!("{}|{}|{}", failure.code, failure.title, failure.message);
         let now = Instant::now();
-        if self
-            .last_failure
-            .as_ref()
-            .is_some_and(|(last, at)| *last == key && now - *at < Duration::from_secs(3))
-        {
+        if self.last_failure.as_ref().is_some_and(|(last, at)| *last == key && now - *at < Duration::from_secs(3)) {
             return;
         }
         self.last_failure = Some((key, now));
@@ -260,25 +243,14 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(
-        data_dir: &Path,
-        store: Arc<AccountStore>,
-        wake: impl Fn() + Send + Sync + 'static,
-    ) -> Self {
+    pub fn new(data_dir: &Path, store: Arc<AccountStore>, wake: impl Fn() + Send + Sync + 'static) -> Self {
         let (sender, receiver) = channel();
         let settings = Settings::new(data_dir);
-        let tasks = Tasks {
-            sender,
-            wake: Arc::new(wake),
-        };
+        let tasks = Tasks { sender, wake: Arc::new(wake) };
         let console = tasks.clone();
         diagnostics::set_console_wakeup(move || console.refresh());
         let storage = paths::local_app_data().join("Roblox").join("LocalStorage");
-        let multi_roblox = Arc::new(MultiRoblox::new(
-            data_dir.to_owned(),
-            paths::app_dir(),
-            storage,
-        ));
+        let multi_roblox = Arc::new(MultiRoblox::new(data_dir.to_owned(), paths::app_dir(), storage));
         let mut launcher = LaunchService::new(store.clone(), settings.clone());
         let gate = multi_roblox.clone();
         launcher.gate = Box::new(move || gate.wait_for_turn());
@@ -288,10 +260,9 @@ impl App {
         let launcher = Arc::new(launcher);
         let owners = Arc::new(Owners::new(store.clone()));
         let (status, windows, note) = (tasks.clone(), tasks.clone(), tasks.clone());
-        let headless =
-            HeadlessManager::new(store.clone(), owners.clone(), settings.clone(), move || {
-                windows.refresh();
-            });
+        let headless = HeadlessManager::new(store.clone(), owners.clone(), settings.clone(), move || {
+            windows.refresh();
+        });
         let headless = Arc::new(headless);
         let anti_afk = AntiAfk::new(headless.clone(), move |text| {
             note.post(move |app| app.pages.anti_afk.countdown = text);
@@ -301,11 +272,7 @@ impl App {
             headless,
             anti_afk,
             shortcuts: Arc::new(Shortcuts::new(data_dir)),
-            renamer: Arc::new(Renamer::new(
-                store.clone(),
-                owners.clone(),
-                settings.clone(),
-            )),
+            renamer: Arc::new(Renamer::new(store.clone(), owners.clone(), settings.clone())),
             ram_boost: Arc::new(RamBoost::new(settings.clone())),
             roblox_settings,
             grid_keys: None,
@@ -344,15 +311,7 @@ impl App {
         };
         let main = MainWindow::new(&core);
         let pages = Pages::new(&core);
-        Self {
-            core,
-            pages,
-            main,
-            receiver,
-            quit: false,
-            starts_again: false,
-            after_theme_save: None,
-        }
+        Self { core, pages, main, receiver, quit: false, starts_again: false, after_theme_save: None }
     }
 
     pub fn quit(&mut self) {
@@ -423,12 +382,7 @@ impl Shell for App {
     fn windows(&mut self, ctx: &egui::Context) -> Vec<WindowSpec> {
         let mut windows = self.main.windows(&self.core);
         windows.extend(self.core.dialogs.windows(ctx));
-        windows.extend(
-            self.pages
-                .anti_afk
-                .note()
-                .map(|(text, size)| mouse_note::window(ctx, text, size)),
-        );
+        windows.extend(self.pages.anti_afk.note().map(|(text, size)| mouse_note::window(ctx, text, size)));
         let background = &mut self.core.appearance.background;
         background.keep(|key| windows.iter().any(|window| window.key == key));
         let is_seen = |window: &WindowSpec| match window.key {
@@ -461,11 +415,7 @@ impl Shell for App {
         let s = style();
         let has_picture = s.media && !matches!(key, WindowKey::Splash | WindowKey::MouseNote);
         let background = &mut self.core.appearance.background;
-        let picture = if has_picture {
-            background.picture(key, size, s.palette[Role::Bg])
-        } else {
-            None
-        };
+        let picture = if has_picture { background.picture(key, size, s.palette[Role::Bg]) } else { None };
         picture.map_or(Backdrop::Color(s.solid_bg), Backdrop::Picture)
     }
 
@@ -478,12 +428,8 @@ impl Shell for App {
             self.core.recorder.window_left(key);
         }
         match (key, news) {
-            (WindowKey::Dialog(id), WindowNews::CloseRequested) => {
-                Dialogs::dismiss(&mut self.core, id)
-            }
-            (WindowKey::Dialog(id), WindowNews::Resized(size)) => {
-                self.core.dialogs.resized(id, size)
-            }
+            (WindowKey::Dialog(id), WindowNews::CloseRequested) => Dialogs::dismiss(&mut self.core, id),
+            (WindowKey::Dialog(id), WindowNews::Resized(size)) => self.core.dialogs.resized(id, size),
             _ => self.main_window_news(key, news),
         }
         self.run_actions();

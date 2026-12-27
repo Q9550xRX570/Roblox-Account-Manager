@@ -15,9 +15,8 @@ use super::model::{ThemeError, Trouble};
 pub const LARGEST: u64 = 250 * 1024 * 1024;
 pub const TOO_LARGE: &str = "The background is too large. Choose media smaller than 250 MiB.";
 /// Every ending a background can have.
-pub const ENDINGS: [&str; 11] = [
-    "png", "jpg", "jpeg", "webp", "bmp", "gif", "mp4", "webm", "avi", "mov", "mkv",
-];
+pub const ENDINGS: [&str; 11] =
+    ["png", "jpg", "jpeg", "webp", "bmp", "gif", "mp4", "webm", "avi", "mov", "mkv"];
 
 /// How deep the parts of a video file can be inside of each other.
 const DEEPEST: usize = 16;
@@ -36,39 +35,33 @@ pub enum Kind {
 impl Kind {
     /// What a file is, judging by its name.
     pub fn of(path: &Path) -> Option<Self> {
-        Some(
-            match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-                "png" => Self::Picture(ImageFormat::Png),
-                "jpg" | "jpeg" => Self::Picture(ImageFormat::Jpeg),
-                "webp" => Self::Picture(ImageFormat::WebP),
-                "bmp" => Self::Picture(ImageFormat::Bmp),
-                "gif" => Self::Gif,
-                "avi" => Self::Avi,
-                "mp4" => Self::Mp4,
-                "mov" => Self::Mov,
-                "webm" => Self::Webm,
-                "mkv" => Self::Mkv,
-                _ => return None,
-            },
-        )
+        Some(match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "png" => Self::Picture(ImageFormat::Png),
+            "jpg" | "jpeg" => Self::Picture(ImageFormat::Jpeg),
+            "webp" => Self::Picture(ImageFormat::WebP),
+            "bmp" => Self::Picture(ImageFormat::Bmp),
+            "gif" => Self::Gif,
+            "avi" => Self::Avi,
+            "mp4" => Self::Mp4,
+            "mov" => Self::Mov,
+            "webm" => Self::Webm,
+            "mkv" => Self::Mkv,
+            _ => return None,
+        })
     }
 }
 
 /// Fails unless `path` can be used as a background.
 pub(super) fn check(path: &Path) -> Result<(), Trouble> {
     let kind = Kind::of(path).ok_or_else(|| {
-        ThemeError::new(
-            "Choose a PNG, JPEG, GIF, BMP, WebP, MP4, MOV, WebM, MKV, or AVI background.",
-        )
+        ThemeError::new("Choose a PNG, JPEG, GIF, BMP, WebP, MP4, MOV, WebM, MKV, or AVI background.")
     })?;
     if fs::metadata(path)?.len() > LARGEST {
         return Err(ThemeError::new(TOO_LARGE).into());
     }
     let mut source = Source::open(path)?;
     let valid = match kind {
-        Kind::Picture(format) => ImageReader::with_format(source.file, format)
-            .decode()
-            .is_ok(),
+        Kind::Picture(format) => ImageReader::with_format(source.file, format).decode().is_ok(),
         Kind::Gif => gif(&mut source) == Some(true),
         Kind::Avi => avi(&mut source) == Some(true),
         Kind::Mp4 => mp4(&mut source, true) == Some(true),
@@ -97,12 +90,7 @@ impl Source {
     fn open(path: &Path) -> io::Result<Self> {
         let file = File::open(path)?;
         let size = file.metadata()?.len();
-        Ok(Self {
-            file: BufReader::new(file),
-            position: 0,
-            size,
-            budget: 1_000_000,
-        })
+        Ok(Self { file: BufReader::new(file), position: 0, size, budget: 1_000_000 })
     }
 
     fn count(&mut self) -> Option<()> {
@@ -111,9 +99,7 @@ impl Source {
     }
 
     fn go(&mut self, position: u64) -> Option<()> {
-        self.file
-            .seek_relative(position as i64 - self.position as i64)
-            .ok()?;
+        self.file.seek_relative(position as i64 - self.position as i64).ok()?;
         self.position = position;
         Some(())
     }
@@ -139,11 +125,7 @@ impl Source {
 fn gif(source: &mut Source) -> Option<bool> {
     /// Bytes of a color table.
     fn table(flags: u8) -> u64 {
-        if flags & 0x80 == 0 {
-            0
-        } else {
-            3 * (2 << (flags & 7))
-        }
+        if flags & 0x80 == 0 { 0 } else { 3 * (2 << (flags & 7)) }
     }
     /// Skips a chain of blocks and returns how much is in them.
     fn blocks(source: &mut Source) -> Option<u64> {
@@ -161,10 +143,7 @@ fn gif(source: &mut Source) -> Option<bool> {
 
     let end = source.size;
     let header: [u8; 13] = source.read(end)?;
-    if !matches!(&header[..6], b"GIF87a" | b"GIF89a")
-        || header[6..8] == [0, 0]
-        || header[8..10] == [0, 0]
-    {
+    if !matches!(&header[..6], b"GIF87a" | b"GIF89a") || header[6..8] == [0, 0] || header[8..10] == [0, 0] {
         return None;
     }
     source.skip(table(header[10]), end)?;
@@ -181,10 +160,7 @@ fn gif(source: &mut Source) -> Option<bool> {
                 let picture: [u8; 9] = source.read(end)?;
                 source.skip(table(picture[8]), end)?;
                 let [code_size] = source.read(end)?;
-                if (header[10] | picture[8]) & 0x80 == 0
-                    || !(1..=8).contains(&code_size)
-                    || blocks(source)? == 0
-                {
+                if (header[10] | picture[8]) & 0x80 == 0 || !(1..=8).contains(&code_size) || blocks(source)? == 0 {
                     return None;
                 }
                 pictures += 1;
@@ -201,14 +177,7 @@ fn avi(source: &mut Source) -> Option<bool> {
         frame: bool,
     }
 
-    fn list(
-        source: &mut Source,
-        mut position: u64,
-        end: u64,
-        depth: usize,
-        movie: bool,
-        found: &mut Found,
-    ) -> Option<()> {
+    fn list(source: &mut Source, mut position: u64, end: u64, depth: usize, movie: bool, found: &mut Found) -> Option<()> {
         if depth > DEEPEST {
             return None;
         }
@@ -225,14 +194,7 @@ fn avi(source: &mut Source) -> Option<bool> {
             match &kind {
                 b"LIST" => {
                     let name: [u8; 4] = source.read(inside + length)?;
-                    list(
-                        source,
-                        inside + 4,
-                        inside + length,
-                        depth + 1,
-                        movie || &name == b"movi",
-                        found,
-                    )?;
+                    list(source, inside + 4, inside + length, depth + 1, movie || &name == b"movi", found)?;
                 }
                 b"strh" => found.stream |= length >= 48 && &source.read::<4>(end)? == b"vids",
                 [b'0'..=b'9', b'0'..=b'9', b'd', b'c' | b'b'] if movie => found.frame |= length > 0,
@@ -272,13 +234,7 @@ fn mp4(source: &mut Source, needs_type: bool) -> Option<bool> {
         data: bool,
     }
 
-    fn walk(
-        source: &mut Source,
-        mut position: u64,
-        end: u64,
-        above: &[[u8; 4]],
-        found: &mut Found,
-    ) -> Option<()> {
+    fn walk(source: &mut Source, mut position: u64, end: u64, above: &[[u8; 4]], found: &mut Found) -> Option<()> {
         if above.len() > DEEPEST {
             return None;
         }
@@ -309,8 +265,7 @@ fn mp4(source: &mut Source, needs_type: bool) -> Option<bool> {
                     source.skip(8, next)?;
                     found.track |= &source.read::<4>(next)? == b"vide";
                 }
-                b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"moof" | b"traf" | b"mvex"
-                | b"edts" | b"dinf" => {
+                b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"moof" | b"traf" | b"mvex" | b"edts" | b"dinf" => {
                     found.movie |= above.is_empty() && &kind == b"moov";
                     walk(source, inside, next, &[above, &[kind]].concat(), found)?;
                 }
@@ -342,15 +297,7 @@ fn matroska(source: &mut Source, document: &[u8]) -> Option<bool> {
     const SIMPLE_BLOCK: u64 = 0xA3;
     /// What can follow a cluster that does not say how long it is.
     const BESIDE_CLUSTER: [u64; 9] = [
-        SEGMENT,
-        TRACKS,
-        CLUSTER,
-        0x114D_9B74,
-        0x1549_A966,
-        0x1C53_BB6B,
-        0x1941_A469,
-        0x1043_A770,
-        0x1254_C367,
+        SEGMENT, TRACKS, CLUSTER, 0x114D_9B74, 0x1549_A966, 0x1C53_BB6B, 0x1941_A469, 0x1043_A770, 0x1254_C367,
     ];
 
     /// A number whose first byte says how long it is. Names keep the mark for the length.
@@ -360,11 +307,7 @@ fn matroska(source: &mut Source, document: &[u8]) -> Option<bool> {
         if more > if name { 3 } else { 7 } {
             return None;
         }
-        let mut value = u64::from(if name {
-            first
-        } else {
-            first & (0x7F_u8 >> more)
-        });
+        let mut value = u64::from(if name { first } else { first & (0x7F_u8 >> more) });
         for _ in 0..more {
             value = value << 8 | u64::from(source.read::<1>(end)?[0]);
         }
@@ -410,13 +353,7 @@ fn matroska(source: &mut Source, document: &[u8]) -> Option<bool> {
         frames_of: Vec<u64>,
     }
 
-    fn walk(
-        source: &mut Source,
-        mut position: u64,
-        end: u64,
-        depth: usize,
-        found: &mut Found,
-    ) -> Option<()> {
+    fn walk(source: &mut Source, mut position: u64, end: u64, depth: usize, found: &mut Found) -> Option<()> {
         if depth > DEEPEST {
             return None;
         }
@@ -434,11 +371,7 @@ fn matroska(source: &mut Source, document: &[u8]) -> Option<bool> {
                             for _ in inside..after {
                                 value = value << 8 | u64::from(source.read::<1>(after)?[0]);
                             }
-                            *(if name == TRACK_NUMBER {
-                                &mut track
-                            } else {
-                                &mut kind
-                            }) = value;
+                            *(if name == TRACK_NUMBER { &mut track } else { &mut kind }) = value;
                         }
                         position = after;
                     }
@@ -456,9 +389,7 @@ fn matroska(source: &mut Source, document: &[u8]) -> Option<bool> {
                         found.frames_of.push(track);
                     }
                 }
-                SEGMENT | TRACKS | CLUSTER | BLOCK_GROUP => {
-                    walk(source, inside, next, depth + 1, found)?
-                }
+                SEGMENT | TRACKS | CLUSTER | BLOCK_GROUP => walk(source, inside, next, depth + 1, found)?,
                 _ => {}
             }
             position = next;
@@ -493,12 +424,7 @@ fn matroska(source: &mut Source, document: &[u8]) -> Option<bool> {
         }
         position = next;
     }
-    Some(
-        found
-            .video_tracks
-            .iter()
-            .any(|track| *track > 0 && found.frames_of.contains(track)),
-    )
+    Some(found.video_tracks.iter().any(|track| *track > 0 && found.frames_of.contains(track)))
 }
 
 #[cfg(test)]
@@ -523,31 +449,12 @@ pub mod testing {
 
     /// A video of JPEG pictures.
     pub fn avi(frames: &[Vec<u8>], [width, height]: [u32; 2]) -> Vec<u8> {
-        let numbers = |list: &[u32]| {
-            list.iter()
-                .flat_map(|number| number.to_le_bytes())
-                .collect::<Vec<u8>>()
-        };
+        let numbers = |list: &[u32]| list.iter().flat_map(|number| number.to_le_bytes()).collect::<Vec<u8>>();
         let count = frames.len() as u32;
-        let header = numbers(&[
-            100_000, 10_000, 0, 16, count, 0, 1, 65536, width, height, 0, 0, 0, 0,
-        ]);
+        let header = numbers(&[100_000, 10_000, 0, 16, count, 0, 1, 65536, width, height, 0, 0, 0, 0]);
         let stream = [
             &b"vidsMJPG"[..],
-            &numbers(&[
-                0,
-                0,
-                0,
-                1,
-                10,
-                0,
-                count,
-                65536,
-                u32::MAX,
-                0,
-                0,
-                width | height << 16,
-            ]),
+            &numbers(&[0, 0, 0, 1, 10, 0, count, 65536, u32::MAX, 0, 0, width | height << 16]),
         ]
         .concat();
         let format = [
@@ -556,40 +463,15 @@ pub mod testing {
             &numbers(&[width * height * 3, 0, 0, 0, 0]),
         ]
         .concat();
-        let stream = [
-            &b"strl"[..],
-            &riff(b"strh", &stream),
-            &riff(b"strf", &format),
-        ]
-        .concat();
-        let header = [
-            &b"hdrl"[..],
-            &riff(b"avih", &header),
-            &riff(b"LIST", &stream),
-        ]
-        .concat();
+        let stream = [&b"strl"[..], &riff(b"strh", &stream), &riff(b"strf", &format)].concat();
+        let header = [&b"hdrl"[..], &riff(b"avih", &header), &riff(b"LIST", &stream)].concat();
         let mut movie = b"movi".to_vec();
         let mut index = Vec::new();
         for frame in frames {
-            index.extend(
-                [
-                    &b"00dc"[..],
-                    &numbers(&[16, movie.len() as u32, frame.len() as u32]),
-                ]
-                .concat(),
-            );
+            index.extend([&b"00dc"[..], &numbers(&[16, movie.len() as u32, frame.len() as u32])].concat());
             movie.extend(riff(b"00dc", frame));
         }
-        riff(
-            b"RIFF",
-            &[
-                &b"AVI "[..],
-                &riff(b"LIST", &header),
-                &riff(b"LIST", &movie),
-                &riff(b"idx1", &index),
-            ]
-            .concat(),
-        )
+        riff(b"RIFF", &[&b"AVI "[..], &riff(b"LIST", &header), &riff(b"LIST", &movie), &riff(b"idx1", &index)].concat())
     }
 
     /// The parts of a WebM or MKV file. The frames are not real.
@@ -597,21 +479,10 @@ pub mod testing {
         let element = |name: u32, content: &[u8]| {
             let name = name.to_be_bytes();
             let first = name.iter().position(|byte| *byte != 0).unwrap();
-            [
-                &name[first..],
-                &(0x4000 | content.len() as u16).to_be_bytes(),
-                content,
-            ]
-            .concat()
+            [&name[first..], &(0x4000 | content.len() as u16).to_be_bytes(), content].concat()
         };
-        let endless =
-            |name: u32, content: &[u8]| [&name.to_be_bytes()[..], &[0xFF], content].concat();
-        let track = [
-            element(0xD7, &[1]),
-            element(0x83, &[1]),
-            element(0x86, b"V_VP8"),
-        ]
-        .concat();
+        let endless = |name: u32, content: &[u8]| [&name.to_be_bytes()[..], &[0xFF], content].concat();
+        let track = [element(0xD7, &[1]), element(0x83, &[1]), element(0x86, b"V_VP8")].concat();
         let cluster = [element(0xE7, &[0]), element(0xA3, b"\x81\0\0\x80frame")].concat();
         let mut segment = element(0x1654_AE6B, &element(0xAE, &track));
         for _ in 0..clusters {
@@ -628,12 +499,7 @@ pub mod testing {
         };
         let handler = part(b"hdlr", &[&[0; 8][..], b"vide", &[0; 12]].concat());
         let movie = part(b"moov", &part(b"trak", &part(b"mdia", &handler)));
-        [
-            part(b"ftyp", b"iso8\0\0\0\0isom"),
-            movie,
-            part(b"mdat", b"frames"),
-        ]
-        .concat()
+        [part(b"ftyp", b"iso8\0\0\0\0isom"), movie, part(b"mdat", b"frames")].concat()
     }
 }
 
@@ -691,10 +557,7 @@ mod tests {
         let movie = testing::mp4();
         assert!(!is_valid("a.mp4", &movie[..movie.len() - 3]));
         assert!(!is_valid("a.mp4", &movie[20..]));
-        assert!(!is_valid(
-            "a.webm",
-            b"\x1A\x45\xDF\xA3\x9F\x42\x82\x84webm\0\0\0\0"
-        ));
+        assert!(!is_valid("a.webm", b"\x1A\x45\xDF\xA3\x9F\x42\x82\x84webm\0\0\0\0"));
     }
 
     #[test]

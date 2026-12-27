@@ -40,25 +40,17 @@ struct State {
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
-    Mutex::new(State {
-        stage: "process start".into(),
-        ..State::default()
-    })
+    Mutex::new(State { stage: "process start".into(), ..State::default() })
 });
 static STOPPED: AtomicBool = AtomicBool::new(false);
 
 fn state() -> MutexGuard<'static, State> {
-    STATE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 static REDACTIONS: LazyLock<[(Regex, &str); 7]> = LazyLock::new(|| {
     [
-        (
-            r#"(?i)roblox-player:[^\s"'<>]+"#,
-            "[REDACTED ROBLOX LAUNCH URL]",
-        ),
+        (r#"(?i)roblox-player:[^\s"'<>]+"#, "[REDACTED ROBLOX LAUNCH URL]"),
         (r#"(?i)(\.ROBLOSECURITY\s*=\s*)[^;\s"']+"#, "${1}[REDACTED]"),
         (
             r#"(?i)(["']?(?:cookie|password|auth_ticket)["']?\s*[:=]\s*["'])[^"']+"#,
@@ -70,10 +62,7 @@ static REDACTIONS: LazyLock<[(Regex, &str); 7]> = LazyLock::new(|| {
             r#"https://(?:canary\.)?discord(?:app)?\.com/api/webhooks/[^\s"']+"#,
             "[REDACTED DISCORD WEBHOOK]",
         ),
-        (
-            r#"_\|WARNING:-DO-NOT-SHARE-THIS\.[^\s"']+"#,
-            "[REDACTED ROBLOX COOKIE]",
-        ),
+        (r#"_\|WARNING:-DO-NOT-SHARE-THIS\.[^\s"']+"#, "[REDACTED ROBLOX COOKIE]"),
     ]
     .map(|(pattern, replacement)| (Regex::new(pattern).expect("valid pattern"), replacement))
 });
@@ -125,10 +114,7 @@ fn record(line: &str, source: &str) {
         state.console.pop_front();
     }
     let first = state.console.is_empty();
-    state.console.push_back(ConsoleLine {
-        text: format!("[{time}] {cleaned}"),
-        color: color_of(&cleaned),
-    });
+    state.console.push_back(ConsoleLine { text: format!("[{time}] {cleaned}"), color: color_of(&cleaned) });
     if first && let Some(wakeup) = &state.wakeup {
         wakeup();
     }
@@ -195,19 +181,12 @@ fn root() -> PathBuf {
 
 /// Deletes the oldest log files. Returns how many were deleted.
 pub fn prune_old_logs(root: &Path, keep: i64, protect: Option<&Path>) -> usize {
-    let Some(keep) = usize::try_from(keep).ok().filter(|keep| *keep > 0) else {
-        return 0;
-    };
+    let Some(keep) = usize::try_from(keep).ok().filter(|keep| *keep > 0) else { return 0 };
     let mut removed = 0;
-    for (folder, prefix) in [
-        ("logs", "session-"),
-        ("logs", "hang-"),
-        ("logs", "update-"),
-        ("crash_logs", "crash-"),
-    ] {
-        let Ok(entries) = fs::read_dir(root.join(folder)) else {
-            continue;
-        };
+    for (folder, prefix) in
+        [("logs", "session-"), ("logs", "hang-"), ("logs", "update-"), ("crash_logs", "crash-")]
+    {
+        let Ok(entries) = fs::read_dir(root.join(folder)) else { continue };
         let mut files: Vec<_> = entries
             .flatten()
             .filter(|entry| {
@@ -216,8 +195,7 @@ pub fn prune_old_logs(root: &Path, keep: i64, protect: Option<&Path>) -> usize {
             })
             .filter_map(|entry| {
                 let data = entry.metadata().ok()?;
-                data.is_file()
-                    .then_some((data.modified().ok()?, entry.path()))
+                data.is_file().then_some((data.modified().ok()?, entry.path()))
             })
             .collect();
         files.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
@@ -237,17 +215,9 @@ fn report_header(context: &str, fatal: bool) -> String {
         "Evanovar RAM crash report\nTimestamp: {}\nApplication version: {APP_VERSION}\nMode: {}\n\
          System: {}\nExecutable: {}\nThread: {}\nStartup stage: {stage}\nFatal: {fatal}\nContext: {}\n",
         timestamp(),
-        if cfg!(debug_assertions) {
-            "debug"
-        } else {
-            "release"
-        },
+        if cfg!(debug_assertions) { "debug" } else { "release" },
         crate::platform::system_name(),
-        redact(
-            &std::env::current_exe()
-                .unwrap_or_default()
-                .to_string_lossy()
-        ),
+        redact(&std::env::current_exe().unwrap_or_default().to_string_lossy()),
         std::thread::current().name().unwrap_or("unnamed"),
         redact(context),
     )
@@ -264,9 +234,7 @@ pub fn report_crash(context: &str, error: &str, fatal: bool) -> Option<PathBuf> 
         redact(error.trim_end()),
         recent_lines(200).join("\n"),
     );
-    let written = fs::create_dir_all(&folder)
-        .and_then(|()| fs::write(&path, report))
-        .is_ok();
+    let written = fs::create_dir_all(&folder).and_then(|()| fs::write(&path, report)).is_ok();
     let first_line = error.lines().next().unwrap_or_default();
     record(&format!("[ERROR] {context}: {first_line}"), "diagnostics");
     flush_session_log();
@@ -292,9 +260,7 @@ fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
     let error = format!("{text}\n  at {place}\n\n{trace}");
     if name == "main" {
         let path = report_crash("Unhandled main-thread exception", &error, true);
-        let place = path
-            .or_else(session_log_path)
-            .unwrap_or_else(|| "AccountManagerData".into());
+        let place = path.or_else(session_log_path).unwrap_or_else(|| "AccountManagerData".into());
         show_native_error(
             "Evanovar RAM Crashed",
             &format!(
@@ -303,18 +269,9 @@ fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
             ),
         );
     } else {
-        let path = report_crash(
-            &format!("Unhandled background exception in {name}"),
-            &error,
-            false,
-        );
-        let place = path
-            .map(|path| path.display().to_string())
-            .unwrap_or_default();
-        record(
-            &format!("[ERROR] Background task crashed. Report: {place}"),
-            "diagnostics",
-        );
+        let path = report_crash(&format!("Unhandled background exception in {name}"), &error, false);
+        let place = path.map(|path| path.display().to_string()).unwrap_or_default();
+        record(&format!("[ERROR] Background task crashed. Report: {place}"), "diagnostics");
     }
 }
 
@@ -329,11 +286,7 @@ impl log::Log for Forward {
 
     fn log(&self, entry: &log::Record<'_>) {
         if self.enabled(entry.metadata()) {
-            let level = if entry.level() == log::Level::Error {
-                "ERROR"
-            } else {
-                "WARNING"
-            };
+            let level = if entry.level() == log::Level::Error { "ERROR" } else { "WARNING" };
             record_message(format_args!("{}: {}", entry.target(), entry.args()), level);
         }
     }
@@ -360,56 +313,40 @@ pub fn install(keep_logs: i64) {
     if log::set_logger(&Forward).is_ok() {
         log::set_max_level(log::LevelFilter::Warn);
     }
-    record_message(
-        format!("Diagnostics started. Session log: {}", path.display()),
-        "INFO",
-    );
+    record_message(format!("Diagnostics started. Session log: {}", path.display()), "INFO");
     set_startup_stage("diagnostics initialized");
 }
 
 /// Writes a report when the interface stops answering. `ping` asks it to call [`pulse`].
 pub fn watch_interface(ping: impl Fn() + Send + 'static) {
-    let _ = std::thread::Builder::new()
-        .name("diagnostics-health".into())
-        .spawn(move || {
-            let mut warned = false;
-            while !STOPPED.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_secs(5));
-                ping();
-                flush_session_log();
-                let Some(stalled) = state().heartbeat.map(|at| at.elapsed()) else {
-                    continue;
-                };
-                if stalled < Duration::from_secs(15) {
-                    warned = false;
-                } else if stalled >= Duration::from_secs(30) && !warned {
-                    warned = true;
-                    report_stall(stalled);
-                }
+    let _ = std::thread::Builder::new().name("diagnostics-health".into()).spawn(move || {
+        let mut warned = false;
+        while !STOPPED.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_secs(5));
+            ping();
+            flush_session_log();
+            let Some(stalled) = state().heartbeat.map(|at| at.elapsed()) else { continue };
+            if stalled < Duration::from_secs(15) {
+                warned = false;
+            } else if stalled >= Duration::from_secs(30) && !warned {
+                warned = true;
+                report_stall(stalled);
             }
-        });
+        }
+    });
 }
 
 fn report_stall(stalled: Duration) {
     let seconds = stalled.as_secs_f32();
     let folder = root().join("logs");
-    let path = folder.join(format!(
-        "hang-{}.log",
-        Local::now().format("%Y-%m-%d_%H-%M-%S_%6f")
-    ));
+    let path = folder.join(format!("hang-{}.log", Local::now().format("%Y-%m-%d_%H-%M-%S_%6f")));
     let report = format!(
         "UI heartbeat stalled for {seconds:.1} seconds.\n\n{}\nRecent console:\n{}\n",
         report_header("Interface does not answer", false),
         recent_lines(200).join("\n"),
     );
-    if fs::create_dir_all(&folder)
-        .and_then(|()| fs::write(&path, report))
-        .is_ok()
-    {
-        record_message(
-            format!("UI hang report saved: {}", path.display()),
-            "WARNING",
-        );
+    if fs::create_dir_all(&folder).and_then(|()| fs::write(&path, report)).is_ok() {
+        record_message(format!("UI hang report saved: {}", path.display()), "WARNING");
     }
     record_message(
         format!("The UI event loop has not responded for {seconds:.1} seconds."),
@@ -426,15 +363,9 @@ pub fn release_session_log() -> Option<PathBuf> {
 }
 
 pub fn resume_session_log(path: Option<PathBuf>) {
-    let Some(path) = path.filter(|path| path.is_file()) else {
-        return;
-    };
+    let Some(path) = path.filter(|path| path.is_file()) else { return };
     let mut state = state();
-    state.log = File::options()
-        .append(true)
-        .open(&path)
-        .ok()
-        .map(BufWriter::new);
+    state.log = File::options().append(true).open(&path).ok().map(BufWriter::new);
     state.log_path = Some(path);
 }
 
@@ -454,32 +385,14 @@ mod tests {
     #[test]
     fn secrets_are_removed() {
         for (text, expected) in [
-            (
-                "open roblox-player:1+launchmode:play+gameinfo:abc now",
-                "open [REDACTED ROBLOX LAUNCH URL] now",
-            ),
-            (
-                ".ROBLOSECURITY = abc123; path=/",
-                ".ROBLOSECURITY = [REDACTED]; path=/",
-            ),
-            (
-                r#"{"cookie": "abc", "name": "x"}"#,
-                r#"{"cookie": "[REDACTED]", "name": "x"}"#,
-            ),
+            ("open roblox-player:1+launchmode:play+gameinfo:abc now", "open [REDACTED ROBLOX LAUNCH URL] now"),
+            (".ROBLOSECURITY = abc123; path=/", ".ROBLOSECURITY = [REDACTED]; path=/"),
+            (r#"{"cookie": "abc", "name": "x"}"#, r#"{"cookie": "[REDACTED]", "name": "x"}"#),
             (r#"Password='p w'"#, "Password='[REDACTED]'"),
-            (
-                "?privateServerLinkCode=99&x=1",
-                "?privateServerLinkCode=[REDACTED]&x=1",
-            ),
+            ("?privateServerLinkCode=99&x=1", "?privateServerLinkCode=[REDACTED]&x=1"),
             ("Link code: abc_D-9.", "Link code: [REDACTED]."),
-            (
-                "https://discord.com/api/webhooks/1/abc",
-                "[REDACTED DISCORD WEBHOOK]",
-            ),
-            (
-                "got _|WARNING:-DO-NOT-SHARE-THIS.--x|_ABC done",
-                "got [REDACTED ROBLOX COOKIE] done",
-            ),
+            ("https://discord.com/api/webhooks/1/abc", "[REDACTED DISCORD WEBHOOK]"),
+            ("got _|WARNING:-DO-NOT-SHARE-THIS.--x|_ABC done", "got [REDACTED ROBLOX COOKIE] done"),
             ("nothing here", "nothing here"),
         ] {
             assert_eq!(redact(text), expected);
@@ -495,24 +408,15 @@ mod tests {
         for n in 0..5u64 {
             for name in [format!("session-{n}.log"), format!("hang-{n}.log")] {
                 let file = File::create(logs.join(name)).unwrap();
-                file.set_modified(now - Duration::from_secs(100 - n))
-                    .unwrap();
+                file.set_modified(now - Duration::from_secs(100 - n)).unwrap();
             }
         }
         fs::write(logs.join("notes.txt"), "x").unwrap();
         let protect = logs.join("session-0.log");
         assert_eq!(prune_old_logs(folder.path(), 2, Some(&protect)), 5);
-        assert!(
-            protect.exists()
-                && logs.join("session-4.log").exists()
-                && logs.join("notes.txt").exists()
-        );
+        assert!(protect.exists() && logs.join("session-4.log").exists() && logs.join("notes.txt").exists());
         assert!(!logs.join("session-2.log").exists());
-        assert_eq!(
-            prune_old_logs(folder.path(), 0, None),
-            0,
-            "0 keeps everything"
-        );
+        assert_eq!(prune_old_logs(folder.path(), 0, None), 0, "0 keeps everything");
     }
 
     #[test]

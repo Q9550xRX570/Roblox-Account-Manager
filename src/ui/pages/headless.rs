@@ -10,9 +10,7 @@ use crate::ui::app::{Action, App, Core};
 use crate::ui::fonts::Font;
 use crate::ui::style::style;
 use crate::ui::text;
-use crate::ui::widgets::{
-    FIELD_FONT, ListBox, Menu, NumberField, Selection, area, button, check_box, list_frame, tip,
-};
+use crate::ui::widgets::{FIELD_FONT, ListBox, Menu, NumberField, Selection, area, button, check_box, list_frame, tip};
 
 const INTERVAL_TIP: &str = "How often the Headless Manager looks for new Roblox windows.\n\
     A longer interval uses less CPU but notices new clients later.";
@@ -39,10 +37,7 @@ pub struct HeadlessPage {
 
 impl Default for HeadlessPage {
     fn default() -> Self {
-        Self {
-            rows: Vec::new(),
-            selection: Selection::several(),
-        }
+        Self { rows: Vec::new(), selection: Selection::several() }
     }
 }
 
@@ -54,35 +49,22 @@ fn rows(core: &Core, auto_hide: &[String]) -> Vec<Row> {
     let hidden: HashSet<String> = auto_hide.iter().map(|name| name.to_lowercase()).collect();
     for account in core.store.accounts() {
         let name = account.username.to_lowercase();
-        if hidden.contains(&name)
-            || clients
-                .iter()
-                .any(|client| client.username.to_lowercase() == name)
-        {
+        if hidden.contains(&name) || clients.iter().any(|client| client.username.to_lowercase() == name) {
             known.insert(name);
             names.push((account.username, account.user_id));
         }
     }
-    let mut others: Vec<&String> = auto_hide
-        .iter()
-        .filter(|name| !known.contains(&name.to_lowercase()))
-        .collect();
+    let mut others: Vec<&String> = auto_hide.iter().filter(|name| !known.contains(&name.to_lowercase())).collect();
     others.sort_by_key(|name| name.to_lowercase());
     names.extend(others.into_iter().map(|name| (name.clone(), String::new())));
 
     let mut rows = Vec::new();
     for (username, user_id) in names {
-        let (own, rest): (Vec<_>, Vec<_>) = clients
-            .into_iter()
-            .partition(|client| client.username.to_lowercase() == username.to_lowercase());
+        let (own, rest): (Vec<_>, Vec<_>) =
+            clients.into_iter().partition(|client| client.username.to_lowercase() == username.to_lowercase());
         clients = rest;
         if own.is_empty() {
-            rows.push(Row {
-                pid: None,
-                username: username.clone(),
-                user_id,
-                hidden: false,
-            });
+            rows.push(Row { pid: None, username: username.clone(), user_id, hidden: false });
         }
         rows.extend(own.into_iter().map(|client| Row {
             pid: Some(client.identity.pid),
@@ -106,49 +88,21 @@ impl HeadlessPage {
         let (left, right) = (rect.min.x + 10.0, rect.max.x - 10.0);
         let line = |top: f32, height: f32| area(left, rect.min.y + top, right - left, height);
         let title = line(10.0, 17.0);
-        text::label(
-            ui.painter(),
-            title,
-            Align2::LEFT_CENTER,
-            "Headless Manager",
-            Font::bold(13.0),
-            s.text,
-        );
+        text::label(ui.painter(), title, Align2::LEFT_CENTER, "Headless Manager", Font::bold(13.0), s.text);
         let hint = "Right-click for actions";
-        text::label(
-            ui.painter(),
-            title,
-            Align2::RIGHT_CENTER,
-            hint,
-            Font::regular(9.0),
-            s.muted,
-        );
+        text::label(ui.painter(), title, Align2::RIGHT_CENTER, hint, Font::regular(9.0), s.muted);
         let about = "Hide Roblox windows while the clients keep running. \
             Auto Hide accounts are hidden every time they open, even after Auto-Rejoin.";
         let lines = text::wrap(ui.ctx(), about, SMALL, right - left);
         for (index, words) in lines.iter().enumerate() {
             let place = line(35.0 + index as f32 * 15.0, 15.0);
-            text::label(
-                ui.painter(),
-                place,
-                Align2::LEFT_CENTER,
-                words,
-                SMALL,
-                s.muted,
-            );
+            text::label(ui.painter(), place, Align2::LEFT_CENTER, words, SMALL, s.muted);
         }
         let top = 43.0 + lines.len() as f32 * 15.0;
         let mut on = core.settings.flag("headless_manager_enabled", false);
         let tip_text = "Scan for running Roblox clients so their windows can be hidden or shown.\n\
             Turning it off shows every hidden window again.";
-        if check_box(
-            ui,
-            line(top, 15.0),
-            "Enable Headless Manager",
-            &mut on,
-            true,
-            tip_text,
-        ) {
+        if check_box(ui, line(top, 15.0), "Enable Headless Manager", &mut on, true, tip_text) {
             core.act(move |app| app.set_headless_manager(on));
         }
 
@@ -160,29 +114,17 @@ impl HeadlessPage {
         let font = FIELD_FONT;
         let width = text::width(ui.painter(), "Scan Interval", font).ceil();
         let label = area(field.min.x - 6.0 - width, foot.min.y, width, 32.0);
-        text::label(
-            ui.painter(),
-            label,
-            Align2::LEFT_CENTER,
-            "Scan Interval",
-            font,
-            s.text,
-        );
+        text::label(ui.painter(), label, Align2::LEFT_CENTER, "Scan Interval", font, s.text);
         let response = ui.interact(label, ui.scope_id().with("interval"), egui::Sense::hover());
         tip(ui, &response, INTERVAL_TIP);
         let mut seconds = headless::scan_pause(&core.settings).round();
-        let number = NumberField::new("seconds", 3.0..=60.0)
-            .suffix(" s")
-            .tip(INTERVAL_TIP);
+        let number = NumberField::new("seconds", 3.0..=60.0).suffix(" s").tip(INTERVAL_TIP);
         if number.show(ui, field, &mut seconds) {
             core.save_setting("headless_scan_interval_seconds", seconds as i64);
         }
         let add = button("Add Auto Hide Account")
             .tip("Choose saved accounts whose windows are hidden every time they open");
-        if add
-            .show(ui, area(left, foot.min.y, label.min.x - 16.0 - left, 32.0))
-            .clicked()
-        {
+        if add.show(ui, area(left, foot.min.y, label.min.x - 16.0 - left, 32.0)).clicked() {
             core.act(App::ask_for_auto_hide);
         }
     }
@@ -192,14 +134,9 @@ impl HeadlessPage {
         if rows == self.rows {
             return;
         }
-        let selected: Vec<Row> = self
-            .selection
-            .rows()
-            .map(|row| self.rows[row].clone())
-            .collect();
+        let selected: Vec<Row> = self.selection.rows().map(|row| self.rows[row].clone()).collect();
         let is_selected = |row: &Row| selected.iter().any(|old| old.is_same(row));
-        self.selection
-            .set((0..rows.len()).filter(|row| is_selected(&rows[*row])));
+        self.selection.set((0..rows.len()).filter(|row| is_selected(&rows[*row])));
         self.rows = rows;
     }
 
@@ -215,14 +152,7 @@ impl HeadlessPage {
             } else {
                 "No Auto Hide accounts, press Add Auto Hide Account."
             };
-            text::label(
-                ui.painter(),
-                line,
-                Align2::LEFT_CENTER,
-                message,
-                SMALL,
-                style().muted,
-            );
+            text::label(ui.painter(), line, Align2::LEFT_CENTER, message, SMALL, style().muted);
             return;
         }
         let is_automatic = |name: &str| {
@@ -230,11 +160,7 @@ impl HeadlessPage {
             auto_hide.iter().any(|known| known.to_lowercase() == name)
         };
         let small = Font::regular(10.0);
-        let list = ListBox {
-            height: ROW,
-            count: self.rows.len(),
-            selection: &mut self.selection,
-        };
+        let list = ListBox { height: ROW, count: self.rows.len(), selection: &mut self.selection };
         let clicks = list.show(ui, "headless", inner, |ui, index, rect, selected| {
             let entry = &self.rows[index];
             let row = AccountRow::new(core, ui, rect, &entry.user_id, selected, false);
@@ -249,42 +175,21 @@ impl HeadlessPage {
                     let about = "No Roblox client was found for this account.";
                     ("not running", row.style.muted, about.to_owned())
                 }
-                Some(pid) if entry.hidden => (
-                    "hidden",
-                    row.style.success,
-                    format!("Window hidden (PID {pid})"),
-                ),
-                Some(pid) => (
-                    "shown",
-                    row.style.error,
-                    format!("Window shown (PID {pid})"),
-                ),
+                Some(pid) if entry.hidden => ("hidden", row.style.success, format!("Window hidden (PID {pid})")),
+                Some(pid) => ("shown", row.style.error, format!("Window shown (PID {pid})")),
             };
             let place = row.put(status, small, color, 6.0);
             let salt = format!("{}{:?}", entry.username, entry.pid);
             row.explain(ui, place, &salt, &about);
             if is_automatic(&entry.username) {
                 let place = row.end("Auto Hide", small, row.style.note);
-                row.explain(
-                    ui,
-                    place,
-                    &salt,
-                    "This account's window is hidden every time it opens.",
-                );
+                row.explain(ui, place, &salt, "This account's window is hidden every time it opens.");
             }
         });
         let Some((_, at)) = clicks.menu else { return };
-        let chosen: Vec<Row> = self
-            .selection
-            .rows()
-            .map(|row| self.rows[row].clone())
-            .collect();
+        let chosen: Vec<Row> = self.selection.rows().map(|row| self.rows[row].clone()).collect();
         let pids = |hidden: bool| -> Vec<u32> {
-            chosen
-                .iter()
-                .filter(|row| row.hidden == hidden)
-                .filter_map(|row| row.pid)
-                .collect()
+            chosen.iter().filter(|row| row.hidden == hidden).filter_map(|row| row.pid).collect()
         };
         let (shown, hidden) = (pids(false), pids(true));
         let reason = match (on, shown.is_empty() && hidden.is_empty()) {
@@ -306,15 +211,8 @@ impl HeadlessPage {
             }
         }
         let automatic = names.iter().all(|name| is_automatic(name));
-        let name = if automatic {
-            "Remove from Auto Hide"
-        } else {
-            "Add to Auto Hide"
-        };
-        menu.add(
-            name,
-            Box::new(move |app: &mut App| app.set_auto_hide(&names, !automatic)),
-        );
+        let name = if automatic { "Remove from Auto Hide" } else { "Add to Auto Hide" };
+        menu.add(name, Box::new(move |app: &mut App| app.set_auto_hide(&names, !automatic)));
         core.open_menu(at, menu);
     }
 }

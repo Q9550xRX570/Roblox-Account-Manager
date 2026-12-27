@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+
 use super::save_failed;
 use crate::accounts::list;
 use crate::core::Outcome;
@@ -27,10 +28,7 @@ impl Core {
                 Status::Invalid => "invalid",
                 Status::Unknown => "could not verify",
             };
-            lines.push(format!(
-                "Last cookie check: {}, {label}",
-                at.format("%H:%M:%S")
-            ));
+            lines.push(format!("Last cookie check: {}, {label}", at.format("%H:%M:%S")));
         }
         lines.join("\n")
     }
@@ -60,11 +58,7 @@ impl App {
     /// Opens a browser to sign in. `javascript` runs on the page.
     pub fn add_account(&mut self, javascript: String) {
         let browsers = self.core.browsers.clone();
-        self.core.tasks.run(
-            "add account",
-            move || browsers.add_account(&javascript),
-            App::account_added,
-        );
+        self.core.tasks.run("add account", move || browsers.add_account(&javascript), App::account_added);
     }
 
     pub fn ask_for_cookies(&mut self) {
@@ -73,11 +67,7 @@ impl App {
 
     pub fn import_cookies(&mut self, text: String) {
         let store = self.core.store.clone();
-        self.core.tasks.run(
-            "import cookies",
-            move || cookies::import(&store, &text),
-            App::account_added,
-        );
+        self.core.tasks.run("import cookies", move || cookies::import(&store, &text), App::account_added);
     }
 
     pub fn ask_for_passwords(&mut self) {
@@ -86,11 +76,7 @@ impl App {
 
     pub fn import_passwords(&mut self, pairs: Vec<(String, String)>) {
         let browsers = self.core.browsers.clone();
-        self.core.tasks.run(
-            "import passwords",
-            move || browsers.import(&pairs),
-            App::account_added,
-        );
+        self.core.tasks.run("import passwords", move || browsers.import(&pairs), App::account_added);
     }
 
     pub fn ask_for_javascript(&mut self) {
@@ -103,17 +89,15 @@ impl App {
 
     pub fn create_accounts(&mut self, amount: usize, options: CreatorOptions) {
         let browsers = self.core.browsers.clone();
-        self.core.tasks.run(
-            "account creator",
-            move || browsers.create(amount, &options),
-            |app, result| match result {
+        self.core.tasks.run("account creator", move || browsers.create(amount, &options), |app, result| {
+            match result {
                 Ok(message) => {
                     app.core.complete_accounts();
                     app.core.show_info("Account Creator", message);
                 }
                 Err(failure) => app.core.show_failure(&failure),
-            },
-        );
+            }
+        });
     }
 
     pub fn refresh_accounts(&mut self) {
@@ -121,12 +105,7 @@ impl App {
     }
 
     /// Puts accounts in front of another one, or at the end of the visible ones.
-    pub fn move_accounts(
-        &mut self,
-        moved: Vec<String>,
-        before: Option<String>,
-        visible: Vec<String>,
-    ) {
+    pub fn move_accounts(&mut self, moved: Vec<String>, before: Option<String>, visible: Vec<String>) {
         let order = self.core.store.names();
         let new_order = list::move_accounts(&order, &moved, before.as_deref(), &visible);
         if new_order == order {
@@ -136,23 +115,15 @@ impl App {
             say!("[WARNING] Could not save account order: {error}");
             return;
         }
-        let Some(position) = new_order.iter().position(|name| moved.contains(name)) else {
-            return;
-        };
+        let Some(position) = new_order.iter().position(|name| moved.contains(name)) else { return };
         match moved.as_slice() {
             [name] => say!("[INFO] Moved '{name}' to position {}.", position + 1),
-            _ => say!(
-                "[INFO] Moved {} accounts to position {}.",
-                moved.len(),
-                position + 1
-            ),
+            _ => say!("[INFO] Moved {} accounts to position {}.", moved.len(), position + 1),
         }
     }
 
     pub fn ask_to_remove_accounts(&mut self) {
-        let Some(names) = self.selected_accounts("Please select an account to remove.") else {
-            return;
-        };
+        let Some(names) = self.selected_accounts("Please select an account to remove.") else { return };
         let text = match names.as_slice() {
             [name] => format!("Remove account '{name}'? This cannot be undone."),
             _ => format!("Remove {} accounts? This cannot be undone.", names.len()),
@@ -171,18 +142,9 @@ impl App {
 
     pub fn ask_for_note(&mut self) {
         let hint = "Please select at least one account first.";
-        let Some(names) = self.selected_accounts(hint) else {
-            return;
-        };
+        let Some(names) = self.selected_accounts(hint) else { return };
         let (label, note) = match names.as_slice() {
-            [name] => (
-                name.clone(),
-                self.core
-                    .store
-                    .get(name)
-                    .map(|account| account.note)
-                    .unwrap_or_default(),
-            ),
+            [name] => (name.clone(), self.core.store.get(name).map(|account| account.note).unwrap_or_default()),
             _ => (format!("{} accounts", names.len()), String::new()),
         };
         self.core.open(Note::new(&label, note, move |app, note| {
@@ -200,17 +162,10 @@ impl App {
         let count = names.len();
         let checked = names.clone();
         let done = move |results: Vec<Status>| {
-            tasks.post(move |app| {
-                app.core
-                    .show_info("Cookie Check", describe_check(&checked, &results))
-            });
+            tasks.post(move |app| app.core.show_info("Cookie Check", describe_check(&checked, &results)));
         };
         let tasks = self.core.tasks.clone();
-        if self
-            .core
-            .cookies
-            .start(Some(names), move || tasks.refresh(), done)
-        {
+        if self.core.cookies.start(Some(names), move || tasks.refresh(), done) {
             say!("[INFO] Checking cookies for {count} account(s)...");
         } else {
             let text = "A cookie check is already running. Try again when it finishes.";
@@ -240,8 +195,7 @@ impl App {
         let request = FileRequest::save("Save Export", &format!("export_{field}.txt"))
             .filter("Text Files", &["txt"])
             .filter("All Files", &["*"]);
-        self.core
-            .choose_file(request, move |app, path| app.export_lines(&lines, &path));
+        self.core.choose_file(request, move |app, path| app.export_lines(&lines, &path));
     }
 
     fn export_lines(&mut self, lines: &[String], path: &Path) {
@@ -251,11 +205,7 @@ impl App {
         }
         let file = path.file_name().unwrap_or_default().to_string_lossy();
         say!("[SUCCESS] Exported {} entries to {file}", lines.len());
-        let text = format!(
-            "Exported {} account(s) to:\n{}",
-            lines.len(),
-            path.display()
-        );
+        let text = format!("Exported {} account(s) to:\n{}", lines.len(), path.display());
         self.core.show_info("Export Done", text);
     }
 
@@ -264,60 +214,49 @@ impl App {
         result
             .map_err(|error| {
                 let title = "Group Changes Could Not Be Saved";
-                self.core
-                    .show_failure(&save_failed("GROUP_SAVE_FAILED", title, error));
+                self.core.show_failure(&save_failed("GROUP_SAVE_FAILED", title, error));
             })
             .ok()
     }
 
     pub fn ask_for_new_group(&mut self) {
-        self.core
-            .open(Input::new("New Group", "Group name:", "", |app, name| {
-                let name = name.trim();
-                if name.is_empty() {
-                    return;
-                }
-                let result = app.core.groups.create(name);
-                if app.group_saved(result) == Some(false) {
-                    app.core
-                        .show_error("Error", format!("Group '{name}' already exists."));
-                }
-            }));
+        self.core.open(Input::new("New Group", "Group name:", "", |app, name| {
+            let name = name.trim();
+            if name.is_empty() {
+                return;
+            }
+            let result = app.core.groups.create(name);
+            if app.group_saved(result) == Some(false) {
+                app.core.show_error("Error", format!("Group '{name}' already exists."));
+            }
+        }));
     }
 
     pub fn ask_to_rename_group(&mut self, old: String) {
         let text = old.clone();
-        self.core.open(Input::new(
-            "Rename Group",
-            "New name:",
-            &text,
-            move |app, name| {
-                let name = name.trim();
-                if name.is_empty() {
-                    return;
-                }
-                let result = app.core.groups.rename(&old, name);
-                match app.group_saved(result) {
-                    Some(true) => {
-                        if app.pages.accounts.group.as_ref() == Some(&old) {
-                            app.pages.accounts.group = Some(name.to_owned());
-                        }
+        self.core.open(Input::new("Rename Group", "New name:", &text, move |app, name| {
+            let name = name.trim();
+            if name.is_empty() {
+                return;
+            }
+            let result = app.core.groups.rename(&old, name);
+            match app.group_saved(result) {
+                Some(true) => {
+                    if app.pages.accounts.group.as_ref() == Some(&old) {
+                        app.pages.accounts.group = Some(name.to_owned());
                     }
-                    Some(false) => app
-                        .core
-                        .show_error("Error", "Could not rename, name may already exist."),
-                    None => {}
                 }
-            },
-        ));
+                Some(false) => app.core.show_error("Error", "Could not rename, name may already exist."),
+                None => {}
+            }
+        }));
     }
 
     pub fn ask_to_delete_group(&mut self, name: String) {
         let text = format!("Delete group '{name}'?\nAccounts in this group will become ungrouped.");
         self.core.ask("Delete Group", text, true, move |app| {
             let result = app.core.groups.delete(&name);
-            if app.group_saved(result).is_some() && app.pages.accounts.group.as_ref() == Some(&name)
-            {
+            if app.group_saved(result).is_some() && app.pages.accounts.group.as_ref() == Some(&name) {
                 app.pages.accounts.group = None;
             }
         });
@@ -339,9 +278,7 @@ fn describe_check(names: &[String], results: &[Status]) -> String {
             Status::Valid => format!("The cookie for {name} is valid."),
             Status::Invalid => format!("The cookie for {name} was rejected by Roblox."),
             Status::Unknown => {
-                format!(
-                    "The cookie for {name} could not be verified. Check the console for details."
-                )
+                format!("The cookie for {name} could not be verified. Check the console for details.")
             }
         };
     }

@@ -6,13 +6,11 @@ use std::time::Duration;
 
 #[cfg(test)]
 pub use super::fake::{
-    command_line, description, file_users, kill_process, open_link, processes, start_program,
-    trim_memory,
+    command_line, description, file_users, kill_process, open_link, processes, start_program, trim_memory,
 };
 #[cfg(not(test))]
 pub use super::system::{
-    command_line, description, file_users, kill_process, open_link, processes, start_program,
-    trim_memory,
+    command_line, description, file_users, kill_process, open_link, processes, start_program, trim_memory,
 };
 use crate::core::{Failure, Outcome};
 
@@ -45,10 +43,7 @@ pub struct Running {
 
 /// The running Roblox clients by their process ID.
 pub fn roblox_clients() -> BTreeMap<u32, Identity> {
-    processes(&[CLIENT])
-        .into_iter()
-        .map(|running| (running.identity.pid, running.identity))
-        .collect()
+    processes(&[CLIENT]).into_iter().map(|running| (running.identity.pid, running.identity)).collect()
 }
 
 pub fn roblox_is_running() -> bool {
@@ -77,22 +72,12 @@ pub fn close_roblox() -> Outcome<String> {
             break;
         }
     }
-    let closed = clients
-        .values()
-        .filter(|client| remaining.get(&client.pid) != Some(client))
-        .count();
+    let closed = clients.values().filter(|client| remaining.get(&client.pid) != Some(client)).count();
     if remaining.is_empty() {
         return Ok(format!("Closed {closed} Roblox process(es)."));
     }
-    let mut lines: Vec<String> = remaining
-        .keys()
-        .map(|pid| format!("Remaining PID: {pid}"))
-        .collect();
-    lines.extend(
-        problems
-            .iter()
-            .map(|(pid, problem)| format!("PID {pid}: {problem}")),
-    );
+    let mut lines: Vec<String> = remaining.keys().map(|pid| format!("Remaining PID: {pid}")).collect();
+    lines.extend(problems.iter().map(|(pid, problem)| format!("PID {pid}: {problem}")));
     Err(Failure::new(
         "ROBLOX_PROCESS_KILL_FAILED",
         "Some Roblox Processes Could Not Be Closed",

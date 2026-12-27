@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use egui::epaint::ClippedShape;
 use egui::{
-    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect,
-    TouchPhase, Vec2, ViewportId, ViewportInfo, vec2,
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase,
+    Vec2, ViewportId, ViewportInfo, vec2,
 };
 
 use super::app::App;
@@ -28,15 +28,7 @@ pub struct Headless {
 impl Headless {
     pub fn new(size: Vec2, scale: f32) -> Self {
         let (ctx, renderer) = super::new_context();
-        Self {
-            ctx,
-            renderer,
-            size,
-            scale,
-            time: 0.0,
-            shapes: Vec::new(),
-            pixels: Vec::new(),
-        }
+        Self { ctx, renderer, size, scale, time: 0.0, shapes: Vec::new(), pixels: Vec::new() }
     }
 
     pub fn resize(&mut self, size: Vec2) {
@@ -45,10 +37,7 @@ impl Headless {
 
     /// Pixel width and height.
     pub fn resolution(&self) -> [usize; 2] {
-        [
-            (self.size.x * self.scale).round() as usize,
-            (self.size.y * self.scale).round() as usize,
-        ]
+        [(self.size.x * self.scale).round() as usize, (self.size.y * self.scale).round() as usize]
     }
 
     /// Runs one pass. [`Self::paint`] draws it.
@@ -63,11 +52,7 @@ impl Headless {
         };
         input.viewports.insert(
             ViewportId::ROOT,
-            ViewportInfo {
-                native_pixels_per_point: Some(self.scale),
-                focused: Some(true),
-                ..Default::default()
-            },
+            ViewportInfo { native_pixels_per_point: Some(self.scale), focused: Some(true), ..Default::default() },
         );
         let output = self.ctx.run_ui(input, run);
         self.renderer.update_textures(output.textures_delta);
@@ -79,11 +64,7 @@ impl Headless {
         self.pixels.resize(width * height, 0);
         self.renderer.paint(
             &self.ctx,
-            &mut Canvas {
-                pixels: &mut self.pixels,
-                width,
-                height,
-            },
+            &mut Canvas { pixels: &mut self.pixels, width, height },
             backdrop,
             std::mem::take(&mut self.shapes),
             self.scale,
@@ -97,11 +78,7 @@ impl Headless {
 
     pub fn image(&self) -> image::RgbImage {
         let [width, height] = self.resolution();
-        let bytes = self
-            .pixels
-            .iter()
-            .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
-            .collect();
+        let bytes = self.pixels.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect();
         image::RgbImage::from_raw(width as u32, height as u32, bytes).expect("the size matches")
     }
 }
@@ -118,31 +95,18 @@ pub struct Stage {
 impl Stage {
     pub fn new(app: App, scale: f32) -> Self {
         let (ctx, _) = super::new_context();
-        Self {
-            app,
-            windows: HashMap::new(),
-            ctx,
-            scale,
-        }
+        Self { app, windows: HashMap::new(), ctx, scale }
     }
 
     /// Draws every window once. The events go to one of them.
     pub fn frame(&mut self, target: WindowKey, events: &[Event]) {
         self.app.tick(Instant::now());
         let specs = self.app.windows(&self.ctx);
-        self.windows
-            .retain(|key, _| specs.iter().any(|spec| spec.key == *key));
+        self.windows.retain(|key, _| specs.iter().any(|spec| spec.key == *key));
         for spec in specs {
-            let window = self
-                .windows
-                .entry(spec.key)
-                .or_insert_with(|| Headless::new(spec.size, self.scale));
+            let window = self.windows.entry(spec.key).or_insert_with(|| Headless::new(spec.size, self.scale));
             window.resize(spec.size);
-            let events = if target == spec.key {
-                events.to_vec()
-            } else {
-                Vec::new()
-            };
+            let events = if target == spec.key { events.to_vec() } else { Vec::new() };
             window.run(events, |ui| self.app.show(spec.key, ui));
             window.paint(self.app.backdrop(spec.key, window.resolution()));
         }
@@ -176,15 +140,7 @@ impl Stage {
         let pos = at.into();
         self.frame(window, &[Event::PointerMoved(pos)]);
         for pressed in [true, false] {
-            self.frame(
-                window,
-                &[Event::PointerButton {
-                    pos,
-                    button,
-                    pressed,
-                    modifiers: Modifiers::NONE,
-                }],
-            );
+            self.frame(window, &[Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE }]);
         }
         self.settle();
     }

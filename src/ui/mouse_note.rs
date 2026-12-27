@@ -39,20 +39,7 @@ pub fn window(ctx: &egui::Context, text: &str, percent: u32) -> WindowSpec {
 pub fn show(ui: &Ui, text: &str, percent: u32) {
     let s = style();
     let rect = ui.max_rect();
-    ui.painter().rect(
-        rect,
-        4.0,
-        s.solid_panel,
-        Stroke::new(1.0, s.line),
-        StrokeKind::Inside,
-    );
+    ui.painter().rect(rect, 4.0, s.solid_panel, Stroke::new(1.0, s.line), StrokeKind::Inside);
     let (font, _) = layout(ui.ctx(), text, percent);
-    text::label(
-        ui.painter(),
-        rect,
-        Align2::CENTER_CENTER,
-        text,
-        font,
-        s.text,
-    );
+    text::label(ui.painter(), rect, Align2::CENTER_CENTER, text, font, s.text);
 }

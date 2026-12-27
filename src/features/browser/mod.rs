@@ -15,11 +15,7 @@ pub struct Browsers {
 
 impl Browsers {
     pub fn new(data_dir: &Path, store: Arc<AccountStore>, settings: Settings) -> Self {
-        Self {
-            store,
-            settings,
-            data_dir: data_dir.to_owned(),
-        }
+        Self { store, settings, data_dir: data_dir.to_owned() }
     }
 
     pub fn open_home(&self, username: &str) -> Outcome {

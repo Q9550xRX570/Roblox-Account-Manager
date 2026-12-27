@@ -26,30 +26,20 @@ pub struct AntiAfkPage {
 /// Whether the key can be pressed for the user.
 fn usable(name: &str) -> bool {
     match name.chars().next() {
-        Some(letter) if name.chars().nth(1).is_none() => {
-            letter.is_alphanumeric() || "-=[]\\;',./`".contains(letter)
-        }
+        Some(letter) if name.chars().nth(1).is_none() => letter.is_alphanumeric() || "-=[]\\;',./`".contains(letter),
         _ => Press::from_name(name).is_some(),
     }
 }
 
 impl AntiAfkPage {
     pub fn new(core: &Core) -> Self {
-        Self {
-            config: Config::load(&core.settings),
-            countdown: None,
-            preview: false,
-            picked_click: false,
-        }
+        Self { config: Config::load(&core.settings), countdown: None, preview: false, picked_click: false }
     }
 
     /// The text next to the mouse and its size in percent.
     pub fn note(&self) -> Option<(&str, u32)> {
         let preview = self.preview.then_some("Anti-AFK Maintenance in 30s");
-        self.countdown
-            .as_deref()
-            .or(preview)
-            .map(|text| (text, self.config.note_size))
+        self.countdown.as_deref().or(preview).map(|text| (text, self.config.note_size))
     }
 
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
@@ -59,28 +49,12 @@ impl AntiAfkPage {
         let painter = ui.painter().clone();
         let before = self.config.clone();
 
-        text::label(
-            &painter,
-            line(10.0, 17.0),
-            Align2::LEFT_CENTER,
-            "Anti-AFK",
-            Font::bold(13.0),
-            s.text,
-        );
-        let (status, color) = if self.config.enabled {
-            ("Status: Running", s.success)
-        } else {
-            ("Status: Stopped", s.error)
-        };
-        text::label(
-            &painter,
-            line(10.0, 17.0),
-            Align2::RIGHT_CENTER,
-            status,
-            SMALL,
-            color,
-        );
-        let about = "Automatically sends key presses to all Roblox windows at set intervals to prevent AFK kicks.";
+        text::label(&painter, line(10.0, 17.0), Align2::LEFT_CENTER, "Anti-AFK", Font::bold(13.0), s.text);
+        let (status, color) =
+            if self.config.enabled { ("Status: Running", s.success) } else { ("Status: Stopped", s.error) };
+        text::label(&painter, line(10.0, 17.0), Align2::RIGHT_CENTER, status, SMALL, color);
+        let about =
+            "Automatically sends key presses to all Roblox windows at set intervals to prevent AFK kicks.";
         let font = Font::regular(10.0);
         let lines = text::wrap(ui.ctx(), about, font, width);
         for (index, words) in lines.iter().enumerate() {
@@ -90,29 +64,15 @@ impl AntiAfkPage {
         let more = (lines.len().max(1) - 1) as f32 * 14.0;
         let line = |top: f32, height: f32| line(top + more, height);
 
-        CheckBox::new("Enable Anti-AFK")
-            .font(Font::bold(12.0))
-            .show(ui, line(57.0, 16.0), &mut self.config.enabled);
-        let trigger = button("Trigger Anti-AFK Now")
-            .padding(12.0)
-            .enabled(before.enabled);
+        CheckBox::new("Enable Anti-AFK").font(Font::bold(12.0)).show(ui, line(57.0, 16.0), &mut self.config.enabled);
+        let trigger = button("Trigger Anti-AFK Now").padding(12.0).enabled(before.enabled);
         let size = trigger.width(&painter);
-        if trigger
-            .show(ui, area(left, line(86.0, 0.0).min.y, size, 36.0))
-            .clicked()
-        {
+        if trigger.show(ui, area(left, line(86.0, 0.0).min.y, size, 36.0)).clicked() {
             core.anti_afk.trigger();
         }
 
         let label = |top: f32, height: f32, name: &str| {
-            text::label(
-                &painter,
-                line(top, height),
-                Align2::LEFT_CENTER,
-                name,
-                SMALL,
-                s.muted,
-            );
+            text::label(&painter, line(top, height), Align2::LEFT_CENTER, name, SMALL, s.muted);
             let top = line(top, height).min.y;
             move |width: f32, height: f32| area(left + 88.0, top, width, height)
         };
@@ -121,45 +81,26 @@ impl AntiAfkPage {
 
         let mut presses = f64::from(self.config.press_count);
         let place = label(173.0, 38.0, "Press Count:")(60.0, 38.0);
-        NumberField::new("presses", 1.0..=10.0)
-            .boxed(3.0)
-            .show(ui, place, &mut presses);
+        NumberField::new("presses", 1.0..=10.0).boxed(3.0).show(ui, place, &mut presses);
         self.config.press_count = presses as u32;
         let mut minutes = self.config.minutes as f64;
         let place = label(221.0, 38.0, "Interval (min):")(60.0, 38.0);
-        NumberField::new("minutes", 1.0..=120.0)
-            .boxed(3.0)
-            .show(ui, place, &mut minutes);
+        NumberField::new("minutes", 1.0..=120.0).boxed(3.0).show(ui, place, &mut minutes);
         self.config.minutes = minutes as u64;
 
         let countdown = CheckBox::new("Show countdown tooltip").color(s.muted);
         countdown.show(ui, line(269.0, 15.0), &mut self.config.countdown);
-        let preview = button(if self.preview {
-            "Hide Tooltip"
-        } else {
-            "Show Tooltip"
-        })
-        .id("preview")
-        .padding(12.0);
+        let preview = button(if self.preview { "Hide Tooltip" } else { "Show Tooltip" }).id("preview").padding(12.0);
         let size = preview.width(&painter);
-        if preview
-            .show(ui, area(left, line(299.0, 0.0).min.y, size, 36.0))
-            .clicked()
-        {
+        if preview.show(ui, area(left, line(299.0, 0.0).min.y, size, 36.0)).clicked() {
             self.preview = !self.preview;
         }
         let mut size = f64::from(self.config.note_size);
         let place = label(340.0, 38.0, "Tooltip Size (%):")(60.0, 38.0);
-        NumberField::new("size", 50.0..=200.0)
-            .step(10.0)
-            .boxed(0.0)
-            .show(ui, place, &mut size);
+        NumberField::new("size", 50.0..=200.0).step(10.0).boxed(0.0).show(ui, place, &mut size);
         self.config.note_size = size as u32;
 
-        let worker = Config {
-            note_size: before.note_size,
-            ..self.config.clone()
-        };
+        let worker = Config { note_size: before.note_size, ..self.config.clone() };
         if worker != before {
             core.act(App::change_anti_afk);
         } else if self.config != before {
@@ -172,12 +113,7 @@ impl AntiAfkPage {
         if recording {
             let pressed = ui.input(|input| {
                 input.events.iter().find_map(|event| match event {
-                    Event::PointerButton {
-                        pos,
-                        button,
-                        pressed: true,
-                        ..
-                    } => Some((*pos, *button)),
+                    Event::PointerButton { pos, button, pressed: true, .. } => Some((*pos, *button)),
                     _ => None,
                 })
             });
@@ -197,32 +133,15 @@ impl AntiAfkPage {
             }
         }
         let recording = core.recorder.is_on(RECORDING);
-        let name = if recording {
-            "...".into()
-        } else {
-            self.config.key.to_uppercase()
-        };
-        let key = button(&name)
-            .id("key")
-            .font(Font::bold(11.0))
-            .left()
-            .radius(3.0);
+        let name = if recording { "...".into() } else { self.config.key.to_uppercase() };
+        let key = button(&name).id("key").font(Font::bold(11.0)).left().radius(3.0);
         let clicked = key.show(ui, rect).clicked();
         if recording {
             let hint = area(rect.max.x + 8.0, rect.min.y - 3.0, 120.0, rect.height());
             let color = style().note;
-            text::label(
-                ui.painter(),
-                hint,
-                Align2::LEFT_CENTER,
-                "Click to record",
-                Font::regular(10.0),
-                color,
-            );
+            text::label(ui.painter(), hint, Align2::LEFT_CENTER, "Click to record", Font::regular(10.0), color);
         }
-        if ui.input(|input| input.pointer.primary_released())
-            && std::mem::take(&mut self.picked_click)
-        {
+        if ui.input(|input| input.pointer.primary_released()) && std::mem::take(&mut self.picked_click) {
             return;
         }
         if clicked {
@@ -243,17 +162,7 @@ mod tests {
 
     #[test]
     fn keys_without_a_use_are_not_taken() {
-        for name in [
-            "w",
-            "ş",
-            "ı",
-            "5",
-            "'",
-            "space",
-            "f12",
-            "altgr",
-            "numpadenter",
-        ] {
+        for name in ["w", "ş", "ı", "5", "'", "space", "f12", "altgr", "numpadenter"] {
             assert!(usable(name), "{name}");
         }
         for name in ["", "esc", "f13", "+", "€"] {

@@ -12,33 +12,18 @@ impl Stop {
     }
 
     pub fn stop(&self) {
-        *self
-            .0
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+        *self.0.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
         self.0.1.notify_all();
     }
 
     pub fn is_stopped(&self) -> bool {
-        *self
-            .0
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        *self.0.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Pauses the thread. Returns early with `true` when it should end.
     pub fn wait(&self, pause: Duration) -> bool {
-        let stopped = self
-            .0
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let result = self
-            .0
-            .1
-            .wait_timeout_while(stopped, pause, |stopped| !*stopped);
+        let stopped = self.0.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let result = self.0.1.wait_timeout_while(stopped, pause, |stopped| !*stopped);
         *result.unwrap_or_else(|poisoned| poisoned.into_inner()).0
     }
 }

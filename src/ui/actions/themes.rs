@@ -14,8 +14,7 @@ impl App {
     }
 
     fn theme_error(&mut self, error: ThemeError) {
-        self.core
-            .open(Message::warning("Theme could not be updated", error.0));
+        self.core.open(Message::warning("Theme could not be updated", error.0));
     }
 
     pub fn edit_theme(&mut self, change: impl FnOnce(&mut Theme)) {
@@ -62,11 +61,7 @@ impl App {
             return false;
         }
         let baseline = self.themes().baseline.clone();
-        let reverted = self
-            .core
-            .appearance
-            .apply(&baseline)
-            .and_then(|()| self.discard_theme_import());
+        let reverted = self.core.appearance.apply(&baseline).and_then(|()| self.discard_theme_import());
         if let Err(error) = reverted {
             let draft = self.themes().draft.clone();
             let _ = self.core.appearance.apply(&draft);
@@ -122,16 +117,13 @@ impl App {
         let draft = self.themes().draft.clone();
         if draft.id.is_empty() {
             let Some(name) = &name else {
-                let question =
-                    Input::new("Save theme", "Theme name", &draft.name, move |app, name| {
-                        app.save_theme(Some(name), then);
-                    });
+                let question = Input::new("Save theme", "Theme name", &draft.name, move |app, name| {
+                    app.save_theme(Some(name), then);
+                });
                 return self.core.open(question);
             };
             if !(1..=80).contains(&name.trim().chars().count()) {
-                return self.theme_error(ThemeError::new(
-                    "Enter a theme name between 1 and 80 characters.",
-                ));
+                return self.theme_error(ThemeError::new("Enter a theme name between 1 and 80 characters."));
             }
         }
         // The continuation stays on this thread.
@@ -158,11 +150,8 @@ impl App {
         }
         // A built-in theme keeps the background, so nothing is lost when only that changed.
         let is_builtin = id.starts_with("builtin:");
-        let same = Theme {
-            id: page.baseline.id.clone(),
-            background: page.baseline.background.clone(),
-            ..page.draft.clone()
-        };
+        let same =
+            Theme { id: page.baseline.id.clone(), background: page.baseline.background.clone(), ..page.draft.clone() };
         if is_builtin && !page.is_new && same == page.baseline {
             self.switch_theme(&id);
         } else {
@@ -210,22 +199,17 @@ impl App {
     pub fn rename_theme(&mut self) {
         self.leave_theme(|app| {
             let theme = app.themes().baseline.clone();
-            app.core.open(Input::new(
-                "Rename theme",
-                "Theme name",
-                &theme.name,
-                move |app, name| {
-                    let library = app.core.appearance.library.clone();
-                    app.run_theme_work(
-                        move || library.rename(&theme.id, &name),
-                        |app, theme| {
-                            app.use_theme(&theme)?;
-                            app.reload_themes();
-                            Ok(())
-                        },
-                    );
-                },
-            ));
+            app.core.open(Input::new("Rename theme", "Theme name", &theme.name, move |app, name| {
+                let library = app.core.appearance.library.clone();
+                app.run_theme_work(
+                    move || library.rename(&theme.id, &name),
+                    |app, theme| {
+                        app.use_theme(&theme)?;
+                        app.reload_themes();
+                        Ok(())
+                    },
+                );
+            }));
         });
     }
 
@@ -233,9 +217,7 @@ impl App {
         self.leave_theme(|app| {
             let theme = app.themes().baseline.clone();
             let text = format!("Delete \"{}\"?", theme.name);
-            app.core.ask("Delete theme", text, false, move |app| {
-                app.delete_theme_now(theme)
-            });
+            app.core.ask("Delete theme", text, false, move |app| app.delete_theme_now(theme));
         });
     }
 
@@ -253,11 +235,7 @@ impl App {
             Ok((library.delete(&theme.id), library.load(&theme.id)))
         };
         self.run_theme_work(work, |app, (deleted, rest)| {
-            let theme = if deleted.is_ok() {
-                Theme::default()
-            } else {
-                rest.clone().unwrap_or_default()
-            };
+            let theme = if deleted.is_ok() { Theme::default() } else { rest.clone().unwrap_or_default() };
             app.use_theme(&theme)?;
             app.reload_themes();
             deleted.map_err(|error| {
@@ -277,12 +255,9 @@ impl App {
     }
 
     pub fn choose_theme_to_import(&mut self) {
-        self.core.choose_file(
-            FileRequest::open("Import theme").filter(FILES.0, FILES.1),
-            |app, path| {
-                app.import_theme(path);
-            },
-        );
+        self.core.choose_file(FileRequest::open("Import theme").filter(FILES.0, FILES.1), |app, path| {
+            app.import_theme(path);
+        });
     }
 
     pub fn import_theme(&mut self, path: std::path::PathBuf) {
@@ -305,10 +280,7 @@ impl App {
     pub fn export_theme(&mut self) {
         let request = FileRequest::save("Export theme", "theme.ramtheme").filter(FILES.0, FILES.1);
         self.core.choose_file(request, |app, mut path| {
-            if !path
-                .extension()
-                .is_some_and(|ending| ending.eq_ignore_ascii_case("ramtheme"))
-            {
+            if !path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("ramtheme")) {
                 path.as_mut_os_string().push(".ramtheme");
             }
             let theme = app.themes().draft.clone();

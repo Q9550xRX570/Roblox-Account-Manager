@@ -89,9 +89,7 @@ impl Signal {
     }
 
     fn wait(&self, time: Duration) -> Woken {
-        let state = self
-            .changed
-            .wait_timeout_while(lock(&self.state), time, |state| !state.stop && !state.now);
+        let state = self.changed.wait_timeout_while(lock(&self.state), time, |state| !state.stop && !state.now);
         let mut state = state.unwrap_or_else(|poisoned| poisoned.into_inner()).0;
         if state.stop {
             Woken::Stopped
@@ -109,25 +107,13 @@ impl Signal {
     /// Waits without looking at [`Woken::Now`].
     fn pause(&self, milliseconds: u64) -> Result<(), Stopped> {
         let time = Duration::from_millis(milliseconds);
-        let state = self
-            .changed
-            .wait_timeout_while(lock(&self.state), time, |state| !state.stop);
-        if state
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .0
-            .stop
-        {
-            Err(Stopped)
-        } else {
-            Ok(())
-        }
+        let state = self.changed.wait_timeout_while(lock(&self.state), time, |state| !state.stop);
+        if state.unwrap_or_else(|poisoned| poisoned.into_inner()).0.stop { Err(Stopped) } else { Ok(()) }
     }
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    value
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    value.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub struct AntiAfk {
@@ -158,27 +144,16 @@ impl AntiAfk {
         headless: Arc<HeadlessManager>,
         note: impl Fn(Option<String>) + Send + Sync + 'static,
     ) -> Self {
-        Self {
-            headless,
-            note: Arc::new(note),
-            worker: Mutex::default(),
-        }
+        Self { headless, note: Arc::new(note), worker: Mutex::default() }
     }
 
     /// Starts to wait for the next time, also when it is already running.
     pub fn start(&self, config: Config) {
         self.stop();
         let signal = Arc::new(Signal::default());
-        let run = Run {
-            config,
-            headless: self.headless.clone(),
-            note: self.note.clone(),
-            signal: signal.clone(),
-        };
-        match thread::Builder::new()
-            .name("anti-afk".into())
-            .spawn(move || run.work())
-        {
+        let run =
+            Run { config, headless: self.headless.clone(), note: self.note.clone(), signal: signal.clone() };
+        match thread::Builder::new().name("anti-afk".into()).spawn(move || run.work()) {
             Ok(thread) => {
                 *lock(&self.worker) = Some((signal, thread));
                 say!("[Anti-AFK] Started");
@@ -225,11 +200,7 @@ impl Run {
             if ready.is_err() {
                 return;
             }
-            next = if self.press_everywhere() {
-                pause
-            } else {
-                RETRY
-            };
+            next = if self.press_everywhere() { pause } else { RETRY };
         }
     }
 
@@ -258,10 +229,7 @@ impl Run {
 
     /// Returns whether it worked for every client.
     fn press_everywhere(&self) -> bool {
-        let pids: Vec<u32> = clients::running()
-            .iter()
-            .map(|client| client.identity.pid)
-            .collect();
+        let pids: Vec<u32> = clients::running().iter().map(|client| client.identity.pid).collect();
         if pids.is_empty() {
             say!("[Anti-AFK] No Roblox processes found");
             return false;
@@ -273,13 +241,7 @@ impl Run {
                 let hidden = self.headless.is_hidden(pid);
                 let window = screen::main_window(&windows, pid, hidden)?;
                 let placement = screen::placement_of(window.handle);
-                Some(Seen {
-                    pid,
-                    window: window.handle,
-                    visible: window.visible,
-                    hidden,
-                    placement,
-                })
+                Some(Seen { pid, window: window.handle, visible: window.visible, hidden, placement })
             })
             .collect();
         if seen.is_empty() {
@@ -305,10 +267,7 @@ impl Run {
             focus(original);
         }
         if done < seen.len() && !self.signal.is_stopped() {
-            say!(
-                "[Anti-AFK] Completed {done}/{} Roblox windows, retrying failed windows",
-                seen.len()
-            );
+            say!("[Anti-AFK] Completed {done}/{} Roblox windows, retrying failed windows", seen.len());
         }
         done == seen.len()
     }
@@ -334,9 +293,7 @@ impl Run {
     }
 
     fn press(&self) -> Result<bool, Stopped> {
-        let Some(press) = Press::from_name(&self.config.key) else {
-            return Ok(false);
-        };
+        let Some(press) = Press::from_name(&self.config.key) else { return Ok(false) };
         // Shorter than this, the game does not notice it.
         let hold = match press {
             Press::Mouse(_) => 150,
@@ -397,20 +354,10 @@ mod tests {
     fn run(folder: &std::path::Path, key: &str) -> Run {
         let store = store(folder);
         let owners = Arc::new(Owners::new(store.clone()));
-        let headless = Arc::new(HeadlessManager::new(
-            store,
-            owners,
-            Settings::new(folder),
-            || {},
-        ));
+        let headless = Arc::new(HeadlessManager::new(store, owners, Settings::new(folder), || {}));
         let mut config = Config::load(&Settings::new(folder));
         (config.key, config.press_count) = (key.into(), 2);
-        Run {
-            config,
-            headless,
-            note: Arc::new(|_| {}),
-            signal: Arc::default(),
-        }
+        Run { config, headless, note: Arc::new(|_| {}), signal: Arc::default() }
     }
 
     #[test]
@@ -422,19 +369,11 @@ mod tests {
         world.start(1, 1000.0, "");
         world.start(2, 1001.0, "");
         assert!(!run.press_everywhere(), "there is no window");
-        let (first, second, editor) = (
-            world.window(1, "Roblox"),
-            world.window(2, "Bob"),
-            world.window(9, "Editor"),
-        );
+        let (first, second, editor) = (world.window(1, "Roblox"), world.window(2, "Bob"), world.window(9, "Editor"));
         assert!(run.press_everywhere());
 
-        let key = Press::Key {
-            code: 0x74,
-            extended: false,
-        };
-        let pressed =
-            |window| vec![(Some(window), key, true), (Some(window), key, false)].repeat(2);
+        let key = Press::Key { code: 0x74, extended: false };
+        let pressed = |window| vec![(Some(window), key, true), (Some(window), key, false)].repeat(2);
         assert_eq!(world.inputs(), [pressed(first), pressed(second)].concat());
         // Everything is like before.
         assert_eq!(screen::foreground_window(), Some(editor));
@@ -451,10 +390,7 @@ mod tests {
         let signal = Arc::new(Signal::default());
         assert_eq!(signal.wait(Duration::from_millis(1)), Woken::Time);
         signal.set(|wanted| wanted.now = true);
-        assert!(
-            signal.pause(1).is_ok(),
-            "only the pause between two times ends early"
-        );
+        assert!(signal.pause(1).is_ok(), "only the pause between two times ends early");
         assert_eq!(signal.wait(Duration::from_secs(60)), Woken::Now);
         assert_eq!(signal.wait(Duration::from_millis(1)), Woken::Time);
         signal.set(|wanted| (wanted.now, wanted.stop) = (true, true));

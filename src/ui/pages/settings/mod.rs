@@ -30,14 +30,7 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Self; 6] = [
-        Self::General,
-        Self::Roblox,
-        Self::Themes,
-        Self::Misc,
-        Self::Developer,
-        Self::Donations,
-    ];
+    const ALL: [Self; 6] = [Self::General, Self::Roblox, Self::Themes, Self::Misc, Self::Developer, Self::Donations];
 
     fn name(self) -> &'static str {
         match self {
@@ -81,11 +74,7 @@ impl SettingsPage {
     }
 
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
-        self.sections(
-            core,
-            ui,
-            area(rect.min.x, rect.min.y, COLUMN, rect.height()),
-        );
+        self.sections(core, ui, area(rect.min.x, rect.min.y, COLUMN, rect.height()));
         let rect = Rect::from_min_max(pos2(rect.min.x + COLUMN, rect.min.y), rect.max);
         let now = ui.input(|input| input.time);
         let opened_at = *self.opened_at.get_or_insert(now);
@@ -108,25 +97,9 @@ impl SettingsPage {
         text::spaced(ui.painter(), title, "Settings", Font::bold(9.0), s.muted);
         for (index, section) in Section::ALL.into_iter().enumerate() {
             let checked = section == self.section;
-            let place = area(
-                rect.min.x,
-                rect.min.y + 30.0 + index as f32 * 36.0,
-                rect.width(),
-                34.0,
-            );
-            let font = if checked {
-                Font::bold(12.0)
-            } else {
-                Font::regular(12.0)
-            };
-            if button(section.name())
-                .look(Look::Tab(checked))
-                .font(font)
-                .left()
-                .show(ui, place)
-                .clicked()
-                && !checked
-            {
+            let place = area(rect.min.x, rect.min.y + 30.0 + index as f32 * 36.0, rect.width(), 34.0);
+            let font = if checked { Font::bold(12.0) } else { Font::regular(12.0) };
+            if button(section.name()).look(Look::Tab(checked)).font(font).left().show(ui, place).clicked() && !checked {
                 // Afterwards, so a field of this section notices that it is left.
                 core.act(move |app| app.pages.settings.open(section));
             }
@@ -170,10 +143,7 @@ mod testing {
     /// The program with a section of the settings in its whole length.
     pub fn stage(folder: &std::path::Path, section: Section) -> Stage {
         let mut stage = testing::stage(folder);
-        stage.app.news(
-            WindowKey::Main,
-            WindowNews::Resized(EDGE.to_vec2() + vec2(333.0, 1400.0)),
-        );
+        stage.app.news(WindowKey::Main, WindowNews::Resized(EDGE.to_vec2() + vec2(333.0, 1400.0)));
         stage.app.open_page(Page::Settings);
         stage.app.pages.settings.open(section);
         stage.settle();
