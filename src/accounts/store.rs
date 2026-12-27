@@ -1,0 +1,703 @@
+//! `saved_accounts.json`: loading, saving, backup and recovery.
+
+use std::collections::VecDeque;
+use std::fmt;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use serde_json::{Map, Value, json};
+
+use super::encryption::{DecryptError, EncryptionConfig, Encryptor, HardwareKey, Method, PasswordKey};
+use crate::core::json as text;
+use crate::core::{Failure, Outcome};
+use crate::say;
+
+pub type Record = Map<String, Value>;
+
+/// A copy of what is known about an account.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Account {
+    pub username: String,
+    pub cookie: String,
+    /// Empty when it is not known.
+    pub user_id: String,
+    pub password: String,
+    pub note: String,
+    pub avatar_url: String,
+    /// `None` until the cookie was checked.
+    pub cookie_valid: Option<bool>,
+    pub roblox_plus: Option<bool>,
+}
+
+impl Account {
+    fn from_record(username: &str, record: &Record) -> Self {
+        let field = |key: &str| text::text(record, key).to_owned();
+        Self {
+            username: username.to_owned(),
+            cookie: field("cookie"),
+            user_id: user_id(record).unwrap_or_default(),
+            password: field("password"),
+            note: field("note"),
+            avatar_url: field("avatar_url"),
+            cookie_valid: record.get("cookie_valid").and_then(Value::as_bool),
+            roblox_plus: record.get("roblox_plus").and_then(Value::as_bool),
+        }
+    }
+}
+
+/// The user ID as digits, stored as a number or as text.
+pub fn user_id(record: &Record) -> Option<String> {
+    let id = match record.get("user_id")? {
+        Value::Number(number) => number.to_string(),
+        Value::String(text) => text.trim().to_owned(),
+        _ => return None,
+    };
+    (id.bytes().all(|byte| byte.is_ascii_digit()) && id.bytes().any(|byte| byte != b'0')).then_some(id)
+}
+
+/// Why the saved accounts could not be opened at the start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StartupError {
+    PasswordRequired,
+    WrongPassword(String),
+    /// Encrypted on another computer.
+    Hardware(String),
+    Damaged(String),
+}
+
+impl fmt::Display for StartupError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PasswordRequired => f.write_str("Password is required for password-based encryption."),
+            Self::WrongPassword(text) | Self::Hardware(text) | Self::Damaged(text) => f.write_str(text),
+        }
+    }
+}
+
+impl std::error::Error for StartupError {}
+
+struct State {
+    accounts: Map<String, Value>,
+    secure: Map<String, Value>,
+    /// Secure settings of a kind this version cannot open. They are kept as they are.
+    locked_secure: Option<Map<String, Value>>,
+    encryptor: Option<Encryptor>,
+    /// The accounts came from the backup, do not overwrite it with the damaged file.
+    using_backup: bool,
+    /// The backup has to be written with the current encryption.
+    refresh_backup: bool,
+    launches: VecDeque<(String, Launch)>,
+}
+
+/// A launch of this session, used to match Roblox windows to accounts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Launch {
+    pub user_id: String,
+    /// Seconds since 1970.
+    pub time: f64,
+}
+
+/// The saved accounts. Every method can be called from any thread.
+pub struct AccountStore {
+    file: PathBuf,
+    backup: PathBuf,
+    pub config: EncryptionConfig,
+    state: Mutex<State>,
+}
+
+struct Payload {
+    accounts: Map<String, Value>,
+    secure: Option<Value>,
+    bytes: Vec<u8>,
+    encrypted: bool,
+}
+
+impl AccountStore {
+    pub fn open(data_dir: &Path, password: Option<&str>) -> Result<Self, StartupError> {
+        let _ = fs::create_dir_all(data_dir);
+        let file = data_dir.join("saved_accounts.json");
+        let backup = data_dir.join("saved_accounts.json.bak");
+        let config = EncryptionConfig::load(data_dir);
+        let encryptor = match config.method() {
+            Method::None => None,
+            Method::Hardware => Some(Encryptor::Hardware(HardwareKey::new())),
+            Method::Password => {
+                let password = password.ok_or(StartupError::PasswordRequired)?;
+                let salt = config.salt().ok_or_else(|| {
+                    StartupError::Damaged("Password encryption is enabled, but its salt is missing.".into())
+                })?;
+                Some(Encryptor::Password(PasswordKey::new(password, &salt).map_err(|_| {
+                    StartupError::Damaged("The password encryption configuration is invalid.".into())
+                })?))
+            }
+        };
+        let store = Self {
+            file,
+            backup,
+            config,
+            state: Mutex::new(State {
+                accounts: Map::new(),
+                secure: Map::new(),
+                locked_secure: None,
+                encryptor,
+                using_backup: false,
+                refresh_backup: false,
+                launches: VecDeque::new(),
+            }),
+        };
+        store.load()?;
+        Ok(store)
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn load(&self) -> Result<(), StartupError> {
+        if !self.file.exists() && !self.backup.exists() {
+            return Ok(());
+        }
+        let mut state = self.state();
+        let payload = match read(&self.file, state.encryptor.as_ref(), false) {
+            Ok(payload) => payload,
+            Err(error) => {
+                let Ok(payload) = read(&self.backup, state.encryptor.as_ref(), true) else {
+                    return Err(error);
+                };
+                state.using_backup = true;
+                say!(
+                    "[WARNING] Accounts recovered from saved_accounts.json.bak. Recent changes may be missing."
+                );
+                payload
+            }
+        };
+        state.accounts = payload.accounts;
+        for record in state.accounts.values_mut().filter_map(Value::as_object_mut) {
+            if !record.contains_key("note") {
+                record.insert("note".into(), "".into());
+            }
+            if !record.contains_key("cookie_valid") {
+                let old = record.get("valid").filter(|value| value.is_boolean()).cloned();
+                record.insert("cookie_valid".into(), old.unwrap_or(Value::Null));
+            }
+        }
+        let (secure, locked) = open_secure(payload.secure);
+        state.secure = secure;
+        state.locked_secure = locked;
+        Ok(())
+    }
+
+    /// Backup file the accounts were recovered from, until they are saved again.
+    pub fn recovered_from(&self) -> Option<&Path> {
+        self.state().using_backup.then_some(self.backup.as_path())
+    }
+
+    fn save(&self, state: &mut State) -> io::Result<()> {
+        let payload = json!({
+            "accounts": state.accounts,
+            "secure_settings": state.locked_secure.as_ref().unwrap_or(&state.secure),
+        });
+        let document = match &state.encryptor {
+            Some(encryptor) => json!({"encrypted": true, "data": encryptor.seal(&payload)}),
+            None => payload,
+        };
+        let contents = text::pretty(&document).into_bytes();
+        let mut backup = Some(contents.clone());
+        if !state.refresh_backup {
+            if state.using_backup {
+                backup = None;
+            } else if self.file.exists() {
+                match read(&self.file, state.encryptor.as_ref(), false) {
+                    Ok(previous) if previous.encrypted == state.encryptor.is_some() => {
+                        backup = Some(previous.bytes);
+                    }
+                    Ok(_) => {}
+                    // The main file was damaged from outside, keep a good backup.
+                    Err(_) => {
+                        if read(&self.backup, state.encryptor.as_ref(), true).is_ok() {
+                            backup = None;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(backup) = backup {
+            write(&self.backup, &backup)?;
+        }
+        write(&self.file, &contents)?;
+        state.using_backup = false;
+        state.refresh_backup = false;
+        Ok(())
+    }
+
+    /// Changes the accounts and saves them. A failed save undoes the change.
+    pub fn change<T>(&self, change: impl FnOnce(&mut Map<String, Value>) -> T) -> io::Result<T> {
+        let mut state = self.state();
+        let before = state.accounts.clone();
+        let result = change(&mut state.accounts);
+        if state.accounts == before {
+            return Ok(result);
+        }
+        if let Err(error) = self.save(&mut state) {
+            state.accounts = before;
+            return Err(error);
+        }
+        Ok(result)
+    }
+
+    /// Changes the accounts without writing the file. Used by checks that touch many
+    /// accounts and call [`Self::save_now`] at the end.
+    pub fn change_unsaved<T>(&self, change: impl FnOnce(&mut Map<String, Value>) -> T) -> T {
+        change(&mut self.state().accounts)
+    }
+
+    pub fn save_now(&self) -> io::Result<()> {
+        let mut state = self.state();
+        self.save(&mut state)
+    }
+
+    pub fn accounts(&self) -> Vec<Account> {
+        self.state()
+            .accounts
+            .iter()
+            .filter_map(|(name, record)| Some(Account::from_record(name, record.as_object()?)))
+            .collect()
+    }
+
+    pub fn records(&self) -> Map<String, Value> {
+        self.state().accounts.clone()
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.state().accounts.keys().cloned().collect()
+    }
+
+    pub fn len(&self) -> usize {
+        self.state().accounts.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn contains(&self, username: &str) -> bool {
+        self.state().accounts.contains_key(username)
+    }
+
+    pub fn get(&self, username: &str) -> Option<Account> {
+        let state = self.state();
+        Some(Account::from_record(username, state.accounts.get(username)?.as_object()?))
+    }
+
+    /// Adds an account or replaces it after a new login. An existing note is kept.
+    pub fn insert(&self, username: &str, mut record: Record, save: bool) -> io::Result<()> {
+        let merge = |accounts: &mut Map<String, Value>| {
+            if text::text(&record, "note").is_empty()
+                && let Some(note) = accounts.get(username).and_then(|old| old.get("note"))
+            {
+                record.insert("note".into(), note.clone());
+            }
+            accounts.insert(username.to_owned(), Value::Object(record));
+        };
+        if save {
+            self.change(merge)
+        } else {
+            self.change_unsaved(merge);
+            Ok(())
+        }
+    }
+
+    pub fn delete(&self, username: &str) -> io::Result<bool> {
+        let deleted = self.change(|accounts| accounts.shift_remove(username).is_some())?;
+        if deleted {
+            say!("[SUCCESS] Deleted account: {username}");
+        } else {
+            say!("[ERROR] Account '{username}' not found");
+        }
+        Ok(deleted)
+    }
+
+    pub fn set_note(&self, username: &str, note: &str) -> io::Result<bool> {
+        let found = self.change(|accounts| {
+            let record = accounts.get_mut(username).and_then(Value::as_object_mut);
+            record.map(|record| record.insert("note".into(), note.into())).is_some()
+        })?;
+        if found {
+            say!("[SUCCESS] Note updated for account: {username}");
+        } else {
+            say!("[ERROR] Account '{username}' not found");
+        }
+        Ok(found)
+    }
+
+    /// Notes that a launch worked, so the cookie is fine, and which account started it.
+    pub fn record_launch(&self, username: &str, cookie: &str, tracker: &str, time: f64) -> String {
+        let mut state = self.state();
+        let Some(record) = state.accounts.get_mut(username).and_then(Value::as_object_mut) else {
+            return String::new();
+        };
+        let id = user_id(record).unwrap_or_default();
+        let same_cookie = text::text(record, "cookie") == cookie;
+        let known = record.get("cookie_valid") == Some(&Value::Bool(true)) && !record.contains_key("valid");
+        if same_cookie && !known {
+            record.insert("cookie_valid".into(), true.into());
+            record.shift_remove("valid");
+            if let Err(error) = self.save(&mut state) {
+                say!("[WARNING] The account status could not be saved: {error}");
+            }
+        }
+        if !tracker.is_empty() && !id.is_empty() {
+            state.launches.retain(|(known, _)| known != tracker);
+            state.launches.push_back((tracker.to_owned(), Launch { user_id: id.clone(), time }));
+            while state.launches.len() > 256 {
+                state.launches.pop_front();
+            }
+        }
+        id
+    }
+
+    /// Launches of this session by browser tracker ID, oldest first.
+    pub fn launches(&self) -> Vec<(String, Launch)> {
+        self.state().launches.iter().cloned().collect()
+    }
+
+    pub fn secure_setting(&self, key: &str) -> Option<Value> {
+        self.state().secure.get(key).cloned()
+    }
+
+    /// Stores a sensitive setting next to the accounts. `None` removes it.
+    pub fn set_secure_setting(&self, key: &str, value: Option<Value>) -> Outcome {
+        let title = if value.is_some() {
+            "Secure Setting Could Not Be Saved"
+        } else {
+            "Secure Setting Could Not Be Removed"
+        };
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(Failure::new(
+                "SECURE_SETTING_KEY_INVALID",
+                title,
+                "The secure setting name is invalid.",
+            ));
+        }
+        let mut state = self.state();
+        if state.locked_secure.is_some() {
+            return Err(Failure::new(
+                "SECURE_SETTINGS_UNAVAILABLE",
+                title,
+                "Encrypted secure settings could not be opened on this computer.",
+            )
+            .detail("The existing encrypted secure settings were preserved."));
+        }
+        let before = state.secure.clone();
+        match value {
+            Some(value) => {
+                state.secure.insert(key.to_owned(), value);
+            }
+            None => {
+                state.secure.shift_remove(key);
+            }
+        }
+        self.save(&mut state).map_err(|error| {
+            state.secure = before;
+            say!("[ERROR] Failed to save secure setting '{key}': {error}");
+            Failure::unexpected(&format!("Saving secure setting '{key}'"), error)
+        })
+    }
+
+    pub fn encryption_method(&self) -> Method {
+        self.config.method()
+    }
+
+    /// Encrypts everything in a different way. On a problem nothing changes.
+    pub fn switch_encryption(&self, method: Method, password: Option<&str>) -> Result<(), String> {
+        let mut state = self.state();
+        if method == self.config.method() {
+            say!("[INFO] Already using this encryption method");
+            return Ok(());
+        }
+        let salt = (method == Method::Password).then(super::encryption::new_salt);
+        let encryptor = match method {
+            Method::None => None,
+            Method::Hardware => Some(Encryptor::Hardware(HardwareKey::new())),
+            Method::Password => {
+                let password = password.ok_or("Password must be provided for password encryption")?;
+                let salt = salt.as_deref().unwrap_or_default();
+                Some(Encryptor::Password(PasswordKey::new(password, salt)?))
+            }
+        };
+
+        let old_config = self.config.snapshot();
+        let old_backup = match fs::read(&self.backup) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.to_string()),
+        };
+        let old_encryptor = std::mem::replace(&mut state.encryptor, encryptor);
+        let old_flags = (state.using_backup, state.refresh_backup);
+        // The old backup may be readable for everyone or need the old salt.
+        state.refresh_backup = true;
+        let saved = self
+            .config
+            .set(method, salt.as_deref())
+            .and_then(|()| self.save(&mut state));
+        if let Err(error) = saved {
+            state.encryptor = old_encryptor;
+            (state.using_backup, state.refresh_backup) = old_flags;
+            let restored = match &old_backup {
+                Some(bytes) => write(&self.backup, bytes),
+                None if self.backup.exists() => fs::remove_file(&self.backup),
+                None => Ok(()),
+            };
+            if let Err(error) = restored {
+                say!("[ERROR] Could not restore the previous account backup: {error}");
+            }
+            if let Err(error) = self.config.restore(old_config) {
+                say!("[ERROR] Could not restore the previous encryption config: {error}");
+            }
+            return Err(error.to_string());
+        }
+        say!("[SUCCESS] Switched to {} encryption", method.name());
+        Ok(())
+    }
+}
+
+/// Writes next to the file first, so the accounts are never cut off half way.
+fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = PathBuf::from(temporary);
+    let written = (|| {
+        let mut file = fs::File::create(&temporary)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, path)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written
+}
+
+fn read(path: &Path, encryptor: Option<&Encryptor>, backup: bool) -> Result<Payload, StartupError> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let damaged = |message: String| StartupError::Damaged(message);
+    let bytes = fs::read(path).map_err(|_| damaged(format!("{name} could not be read.")))?;
+    let document: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| damaged(format!("{name} does not contain valid JSON.")))?;
+    let Value::Object(mut document) = document else {
+        return Err(damaged(format!("{name} does not contain an account object.")));
+    };
+    let encrypted = document.get("encrypted").is_some_and(text::truthy);
+    if backup && encrypted != encryptor.is_some() {
+        return Err(damaged("The account backup does not match the active encryption method.".into()));
+    }
+    let mut data = if encrypted {
+        let encryptor = encryptor.ok_or_else(|| {
+            damaged("The account file is encrypted, but encryption is disabled in its configuration.".into())
+        })?;
+        let opened = encryptor.open(document.get("data").unwrap_or(&Value::Null));
+        match opened {
+            Ok(Value::Object(data)) => data,
+            Ok(_) => return Err(damaged("The decrypted account payload is not an object.".into())),
+            Err(DecryptError::Password) => {
+                return Err(StartupError::WrongPassword(format!(
+                    "The password did not authenticate {name}."
+                )));
+            }
+            Err(DecryptError::Hardware) => {
+                return Err(StartupError::Hardware(
+                    "The hardware-encrypted account file could not be opened with a compatible key.".into(),
+                ));
+            }
+            Err(DecryptError::Malformed(_)) => {
+                return Err(damaged(format!("{name} contains a malformed encrypted payload.")));
+            }
+        }
+    } else {
+        std::mem::take(&mut document)
+    };
+    let secure = data.get("secure_settings").cloned();
+    // Very old files only contain the accounts.
+    let (accounts, secure) = match data.shift_remove("accounts") {
+        Some(Value::Object(accounts)) => (accounts, secure),
+        Some(_) => return Err(damaged(format!("{name} contains invalid account records."))),
+        None => (data, None),
+    };
+    if accounts.values().any(|record| !record.is_object()) {
+        return Err(damaged(format!("{name} contains invalid account records.")));
+    }
+    Ok(Payload { accounts, secure, bytes, encrypted })
+}
+
+/// Returns the readable settings, or the unreadable ones to keep.
+fn open_secure(secure: Option<Value>) -> (Map<String, Value>, Option<Map<String, Value>>) {
+    let Some(Value::Object(secure)) = secure else { return (Map::new(), None) };
+    if !secure.get("encrypted").is_some_and(text::truthy) {
+        return (secure, None);
+    }
+    let supported = secure.get("method").and_then(Value::as_str) == Some("hardware")
+        && secure.get("version").and_then(Value::as_i64) == Some(1)
+        && secure.get("data").is_some_and(Value::is_object);
+    if !supported {
+        say!("[ERROR] Secure settings use an unsupported encrypted format");
+        return (Map::new(), Some(secure));
+    }
+    match Encryptor::Hardware(HardwareKey::new()).open(&secure["data"]) {
+        Ok(Value::Object(settings)) => (settings, None),
+        Ok(_) => {
+            say!("[ERROR] Decrypted secure settings are not valid");
+            (Map::new(), Some(secure))
+        }
+        Err(_) => {
+            say!("[ERROR] Failed to decrypt secure settings");
+            (Map::new(), Some(secure))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(cookie: &str) -> Record {
+        json!({"username": "x", "cookie": cookie, "user_id": 5, "note": ""}).as_object().unwrap().clone()
+    }
+
+    fn open(folder: &Path) -> AccountStore {
+        AccountStore::open(folder, None).unwrap()
+    }
+
+    #[test]
+    fn accounts_keep_their_order_and_unknown_fields() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(
+            folder.path().join("saved_accounts.json"),
+            r#"{"Zed": {"cookie": "a", "custom": [1], "valid": false}, "Abe": {"cookie": "b", "user_id": "77"}}"#,
+        )
+        .unwrap();
+        let store = open(folder.path());
+        assert_eq!(store.names(), ["Zed", "Abe"]);
+        assert_eq!(store.get("Zed").unwrap().cookie_valid, Some(false));
+        assert_eq!(store.get("Abe").unwrap().user_id, "77");
+        assert!(store.set_note("Abe", "günlük").unwrap());
+
+        let store = open(folder.path());
+        assert_eq!(store.names(), ["Zed", "Abe"]);
+        assert_eq!(store.records()["Zed"]["custom"], json!([1]));
+        assert_eq!(store.get("Abe").unwrap().note, "günlük");
+    }
+
+    #[test]
+    fn a_new_login_keeps_the_note() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(folder.path());
+        store.insert("A", record("1"), true).unwrap();
+        store.set_note("A", "main").unwrap();
+        store.insert("A", record("2"), true).unwrap();
+        let account = store.get("A").unwrap();
+        assert_eq!((account.cookie.as_str(), account.note.as_str()), ("2", "main"));
+    }
+
+    #[test]
+    fn damaged_file_is_recovered_from_the_backup() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(folder.path());
+        store.insert("A", record("1"), true).unwrap();
+        store.insert("B", record("2"), true).unwrap();
+        let file = folder.path().join("saved_accounts.json");
+        fs::write(&file, "{\"accounts\": {").unwrap();
+
+        let store = open(folder.path());
+        assert_eq!(store.names(), ["A"], "the backup is one step behind");
+        assert!(store.recovered_from().is_some());
+        store.insert("C", record("3"), true).unwrap();
+        assert!(store.recovered_from().is_none());
+        assert_eq!(open(folder.path()).names(), ["A", "C"]);
+    }
+
+    #[test]
+    fn damaged_file_without_backup_is_reported() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join("saved_accounts.json"), "oops").unwrap();
+        let error = AccountStore::open(folder.path(), None).err().unwrap();
+        assert_eq!(error, StartupError::Damaged("saved_accounts.json does not contain valid JSON.".into()));
+    }
+
+    #[test]
+    fn switching_encryption_and_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(folder.path());
+        store.insert("Ayşe", record("1"), true).unwrap();
+        store.set_secure_setting("ws", Some(json!("secret"))).unwrap();
+        store.switch_encryption(Method::Password, Some("p")).unwrap();
+        for name in ["saved_accounts.json", "saved_accounts.json.bak"] {
+            let text = fs::read_to_string(folder.path().join(name)).unwrap();
+            assert!(!text.contains("Ayşe") && text.contains("ciphertext"), "{name}");
+        }
+        assert_eq!(AccountStore::open(folder.path(), None).err(), Some(StartupError::PasswordRequired));
+        assert!(matches!(
+            AccountStore::open(folder.path(), Some("q")).err(),
+            Some(StartupError::WrongPassword(_))
+        ));
+        let store = AccountStore::open(folder.path(), Some("p")).unwrap();
+        assert_eq!(store.secure_setting("ws"), Some(json!("secret")));
+        store.switch_encryption(Method::Hardware, None).unwrap();
+        let store = open(folder.path());
+        assert_eq!(store.names(), ["Ayşe"]);
+        store.switch_encryption(Method::None, None).unwrap();
+        assert_eq!(open(folder.path()).get("Ayşe").unwrap().cookie, "1");
+    }
+
+    #[test]
+    fn failed_switch_changes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(folder.path());
+        store.insert("A", record("1"), true).unwrap();
+        // The temporary file cannot be created, so saving fails.
+        fs::create_dir(folder.path().join("saved_accounts.json.tmp")).unwrap();
+        assert!(store.switch_encryption(Method::Password, Some("p")).is_err());
+        assert_eq!(store.encryption_method(), Method::None);
+        fs::remove_dir(folder.path().join("saved_accounts.json.tmp")).unwrap();
+        assert_eq!(open(folder.path()).names(), ["A"]);
+        store.insert("B", record("2"), true).unwrap();
+        assert_eq!(open(folder.path()).names(), ["A", "B"]);
+    }
+
+    #[test]
+    fn unreadable_secure_settings_survive() {
+        let folder = tempfile::tempdir().unwrap();
+        let secure = json!({"encrypted": true, "method": "future", "version": 9});
+        fs::write(
+            folder.path().join("saved_accounts.json"),
+            json!({"accounts": {"A": {"cookie": "x"}}, "secure_settings": secure}).to_string(),
+        )
+        .unwrap();
+        let store = open(folder.path());
+        assert_eq!(
+            store.set_secure_setting("a", Some(json!(1))).unwrap_err().code,
+            "SECURE_SETTINGS_UNAVAILABLE"
+        );
+        store.set_note("A", "n").unwrap();
+        let text = fs::read_to_string(folder.path().join("saved_accounts.json")).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["secure_settings"], secure);
+    }
+
+    #[test]
+    fn launches_are_limited_and_mark_the_cookie() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(folder.path());
+        store.insert("A", record("c"), true).unwrap();
+        assert_eq!(store.record_launch("A", "other", "0", 1.0), "5");
+        assert_eq!(store.get("A").unwrap().cookie_valid, None, "the cookie was replaced meanwhile");
+        for n in 1..=300 {
+            store.record_launch("A", "c", &n.to_string(), f64::from(n));
+        }
+        assert_eq!(store.get("A").unwrap().cookie_valid, Some(true));
+        let launches = store.launches();
+        assert_eq!((launches.len(), launches[0].0.as_str()), (256, "45"));
+    }
+}
