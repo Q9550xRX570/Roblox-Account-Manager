@@ -184,6 +184,12 @@ impl Stage {
         }
     }
 
+    /// The titles of the open dialogs, the newest last.
+    pub fn titles(&mut self) -> Vec<String> {
+        let dialogs = self.app.windows(&self.ctx).into_iter();
+        dialogs.filter(|spec| matches!(spec.key, WindowKey::Dialog(_))).map(|spec| spec.title).collect()
+    }
+
     /// The newest dialog, or the main window.
     pub fn dialog(&self) -> WindowKey {
         let dialogs = self.windows.keys().filter_map(|key| match key {

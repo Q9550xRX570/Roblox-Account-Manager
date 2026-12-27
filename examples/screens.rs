@@ -14,6 +14,7 @@ use egui::{Event, Modifiers, PointerButton, Vec2, pos2, vec2};
 use ram::accounts::store::AccountStore;
 use ram::core::Failure;
 use ram::features::auto_rejoin::Config;
+use ram::features::presets::Preset;
 use ram::features::updater::Release;
 use ram::ui::app::App;
 use ram::ui::dialogs::{
@@ -216,6 +217,23 @@ fn accounts(stage: &mut Pictures) {
         stage.save(WindowKey::Main, name);
         stage.click((500.0, 20.0));
     }
+    presets(stage, "m_presets", (738.0, 249.0), (640.0, 350.0));
+}
+
+/// The menu of the button that joins, with two presets.
+fn presets(stage: &mut Pictures, name: &str, button: (f32, f32), entry: (f32, f32)) {
+    let names: Vec<String> = stage.app.core.store.accounts().into_iter().map(|account| account.username).collect();
+    for (name, count, place_id) in [("Pet farm", 3, "920587237"), ("Trading", 2, "4924922222")] {
+        let accounts = names.iter().take(count).cloned().collect();
+        let preset = Preset { name: name.into(), accounts, place_id: place_id.into(), ..Preset::default() };
+        stage.app.core.presets.save(preset).unwrap();
+    }
+    stage.press(WindowKey::Main, button, PointerButton::Primary);
+    stage.frame(WindowKey::Main, &[Event::PointerMoved(entry.into())]);
+    stage.settle();
+    stage.save(WindowKey::Main, name);
+    stage.click((500.0, 20.0));
+    stage.dialog_picture(&format!("{name}_save"), App::ask_to_save_preset);
 }
 
 fn dialogs(stage: &mut Pictures) {
@@ -324,6 +342,7 @@ fn modern(stage: &mut Pictures) {
         stage.save(WindowKey::Main, name);
         stage.click((480.0, 20.0));
     }
+    presets(stage, "n_m_presets", (964.0, 578.0), (900.0, 449.0));
     // Sweeps over several cards, the settings have to allow it.
     let button = |pos, pressed| Event::PointerButton { pos, button: left, pressed, modifiers: Modifiers::NONE };
     let (from, to) = (pos2(600.0, 163.0), pos2(360.0, 300.0));

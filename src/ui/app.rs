@@ -36,6 +36,7 @@ use crate::features::groups::Groups;
 use crate::features::headless::HeadlessManager;
 use crate::features::launching::LaunchService;
 use crate::features::multi_roblox::MultiRoblox;
+use crate::features::presets::Presets;
 use crate::features::ram_boost::RamBoost;
 use crate::features::renamer::Renamer;
 use crate::features::roblox_plus::PlusChecker;
@@ -105,6 +106,7 @@ pub struct Core {
     pub groups: Arc<Groups>,
     pub recent: Arc<RecentGames>,
     pub favorites: Arc<Favorites>,
+    pub presets: Presets,
     pub launcher: Arc<LaunchService>,
     pub cookies: Arc<CookieChecker>,
     pub avatars: Arc<Avatars>,
@@ -318,6 +320,7 @@ impl App {
             groups: Arc::new(Groups::open(data_dir)),
             recent: Arc::new(RecentGames::open(data_dir)),
             favorites: Arc::new(Favorites::open(data_dir)),
+            presets: Presets::open(data_dir),
             appearance: Appearance::new(data_dir, settings.clone(), &tasks),
             settings,
             tasks,

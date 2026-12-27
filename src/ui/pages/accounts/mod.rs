@@ -239,11 +239,27 @@ impl AccountsPage {
     }
 
     /// Other ways to join a game.
-    fn join_menu() -> Menu<Action> {
+    fn join_menu(core: &Core) -> Menu<Action> {
         let mut menu: Menu<Action> = Menu::default();
         menu.add("Join User", Box::new(App::ask_for_user_to_join));
         menu.add("Job ID", Box::new(App::ask_for_job_id));
         menu.add("Small Server", Box::new(App::join_small_server));
+        menu.line();
+        let presets = core.presets.list();
+        let (mut launch, mut delete): (Menu<Action>, Menu<Action>) = Default::default();
+        for preset in &presets {
+            let label = format!("{} ({})", preset.name, preset.accounts.len());
+            let (name, other) = (preset.name.clone(), preset.name.clone());
+            launch.add(label.clone(), Box::new(move |app: &mut App| app.launch_preset(&name)));
+            delete.add(label, Box::new(move |app: &mut App| app.ask_to_delete_preset(other)));
+        }
+        if !presets.is_empty() {
+            menu.sub("Launch Preset", launch);
+        }
+        menu.add("Save as Preset", Box::new(App::ask_to_save_preset));
+        if !presets.is_empty() {
+            menu.sub("Delete Preset", delete);
+        }
         menu
     }
 
@@ -666,7 +682,7 @@ impl AccountsPage {
             core.act(App::join_place);
         }
         if let Some(at) = pressed.menu {
-            core.open_menu(at, Self::join_menu());
+            core.open_menu(at, Self::join_menu(core));
         }
 
         muted(ui, at(243.0, 26.0), "Recent games");

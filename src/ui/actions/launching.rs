@@ -26,7 +26,7 @@ impl App {
     }
 
     /// Asks before accounts with a bad cookie are used.
-    fn accept_invalid(&mut self, names: Vec<String>, then: impl FnOnce(&mut App, Vec<String>) + 'static) {
+    pub(super) fn accept_invalid(&mut self, names: Vec<String>, then: impl FnOnce(&mut App, Vec<String>) + 'static) {
         let flagged: Vec<&str> = names
             .iter()
             .filter(|name| self.core.store.get(name).is_some_and(|account| account.cookie_valid == Some(false)))
@@ -44,7 +44,7 @@ impl App {
     }
 
     /// Asks before a launch when the user wants that.
-    fn confirm_launch(
+    pub(super) fn confirm_launch(
         &mut self,
         action: &str,
         names: Vec<String>,
@@ -100,7 +100,7 @@ impl App {
     }
 
     /// Starts a game. Without a place the private server link has to name it.
-    fn join(&mut self, names: Vec<String>, place_id: String, private_server: String) {
+    pub(super) fn join(&mut self, names: Vec<String>, place_id: String, private_server: String) {
         if !place_id.is_empty() {
             return self.join_known(names, place_id.clone(), private_server, place_id);
         }
@@ -204,19 +204,21 @@ impl App {
 
     pub fn launch_home(&mut self) {
         let Some(names) = self.selected_accounts("Please select an account first.") else { return };
-        self.check_and_confirm("Launch Roblox Home", names, |app, names| {
-            match names.as_slice() {
-                [name] => say!("[INFO] Launching Roblox Home for {name}"),
-                _ => say!("[INFO] Launching Roblox Home for {} accounts", names.len()),
-            }
-            app.start_launch(
-                names,
-                Box::new(|service, names| {
-                    let home = Destination::default();
-                    service.launch_all("launch_home", "Launched Roblox Home for", names, &home)
-                }),
-            );
-        });
+        self.check_and_confirm("Launch Roblox Home", names, Self::start_home);
+    }
+
+    pub(super) fn start_home(&mut self, names: Vec<String>) {
+        match names.as_slice() {
+            [name] => say!("[INFO] Launching Roblox Home for {name}"),
+            _ => say!("[INFO] Launching Roblox Home for {} accounts", names.len()),
+        }
+        self.start_launch(
+            names,
+            Box::new(|service, names| {
+                let home = Destination::default();
+                service.launch_all("launch_home", "Launched Roblox Home for", names, &home)
+            }),
+        );
     }
 
     pub fn launch_browser_home(&mut self) {

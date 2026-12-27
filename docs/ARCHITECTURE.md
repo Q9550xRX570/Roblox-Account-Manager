@@ -84,6 +84,7 @@ All in the data folder. The formats are the ones of the original, do not change 
 | `encryption_config.json` | `accounts/encryption.rs` |
 | `ui_settings.json` | `core/settings.rs`, all settings |
 | `groups.json`, `recent_games.json`, `favorites.json`, `auto_rejoin.json` | their feature, `core/file.rs` |
+| `presets.json` | `features/presets.rs`, not in the original |
 | `RobloxSettings.json` | `features/roblox_settings` |
 | `themes/`, `avatar_cache/`, `Chromium/` | `theme/library.rs`, `features/avatars.rs`, `features/chromium.rs` |
 | `logs/`, `crash_logs/` | `features/diagnostics.rs` |

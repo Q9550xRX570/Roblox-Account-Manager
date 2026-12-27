@@ -90,7 +90,7 @@ impl AccountsPage {
                 core.act(App::join_place);
             }
             if pressed.menu.is_some() {
-                let mut menu = Self::join_menu();
+                let mut menu = Self::join_menu(core);
                 menu.line();
                 menu.add("Launch Roblox Home", Box::new(App::launch_home));
                 menu.add("Launch Browser Home", Box::new(App::launch_browser_home));

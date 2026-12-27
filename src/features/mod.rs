@@ -19,6 +19,7 @@ pub mod headless;
 pub mod instance;
 pub mod launching;
 pub mod multi_roblox;
+pub mod presets;
 pub mod private_servers;
 pub mod profile;
 pub mod ram_boost;

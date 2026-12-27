@@ -34,7 +34,7 @@ its folder, Handle64 needs the signature of its maker, logs hide cookies and pas
 
 ## Ideas for features, not decided
 
-- **Launch presets**: a name for accounts, game and server, started with one click. Small, fits into both interfaces.
+- **More for launch presets**: a place of their own in Modern, a tray menu, shortcuts on the desktop that start one.
 - **Overview of all clients**: running time, memory, last rejoin and reason, buttons to close or join again.
 - **Notifications** from Windows when an account needs a new sign-in or Auto-Rejoin has stopped.
 - **Take over accounts** from the folder of the original program.
@@ -44,4 +44,4 @@ its folder, Handle64 needs the signature of its maker, logs hide cookies and pas
 
 ## Suggested order
 
-1. Try the program with a real account, `docs/STATUS.md`. 2. Launch presets. 3. Signed updates, name and icon, first release.
+1. Try the program with a real account, `docs/STATUS.md`. 2. Signed updates, name and icon, first release.
