@@ -46,9 +46,9 @@ jobs:
           }
       - name: Name the program
         shell: pwsh
-        run: Copy-Item target/release/roblox-account-manager.exe EvanovarRAM.exe
+        run: Copy-Item target/release/roblox-account-manager.exe RobloxAccountManager.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: EvanovarRAM
-          path: EvanovarRAM.exe
+          name: RobloxAccountManager
+          path: RobloxAccountManager.exe
           if-no-files-found: error

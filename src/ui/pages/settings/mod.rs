@@ -1,7 +1,6 @@
 //! Everything that can be changed, split into sections.
 
 pub mod developer;
-mod donations;
 mod form;
 mod general;
 pub mod roblox;
@@ -28,11 +27,10 @@ pub enum Section {
     Themes,
     Misc,
     Developer,
-    Donations,
 }
 
 impl Section {
-    const ALL: [Self; 6] = [Self::General, Self::Roblox, Self::Themes, Self::Misc, Self::Developer, Self::Donations];
+    const ALL: [Self; 5] = [Self::General, Self::Roblox, Self::Themes, Self::Misc, Self::Developer];
 
     fn name(self) -> &'static str {
         match self {
@@ -41,7 +39,6 @@ impl Section {
             Self::Themes => "Themes",
             Self::Misc => "Misc",
             Self::Developer => "Developer",
-            Self::Donations => "Donations",
         }
     }
 }
@@ -89,7 +86,6 @@ impl SettingsPage {
             ui.set_opacity(opacity);
             match self.section {
                 Section::Themes => self.themes.show(core, ui, rect),
-                Section::Donations => donations::show(core, ui, rect),
                 _ => self.form(core, ui, rect),
             }
         });

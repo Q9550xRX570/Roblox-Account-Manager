@@ -100,9 +100,9 @@ fn find_asset(release: &Value) -> Option<Asset> {
         .filter(|asset| !asset.url.is_empty() && asset.name.to_lowercase().ends_with(".exe"))
         .collect();
     let version = version_of(release);
-    let expected = format!("evanovarram-v{version}.exe");
+    let expected = format!("robloxaccountmanager-v{version}.exe");
     let is_numbered = |name: &str| {
-        let version = name.strip_prefix("evanovarram-v").and_then(|rest| rest.strip_suffix(".exe"));
+        let version = name.strip_prefix("robloxaccountmanager-v").and_then(|rest| rest.strip_suffix(".exe"));
         version.is_some_and(|version| {
             let parts: Vec<&str> = version.split('.').collect();
             let is_number = |part: &&str| !part.is_empty() && part.bytes().all(|digit| digit.is_ascii_digit());
@@ -112,7 +112,7 @@ fn find_asset(release: &Value) -> Option<Asset> {
     let rules: [&dyn Fn(&str) -> bool; 3] = [
         &|name| name == expected,
         &is_numbered,
-        &|name| ["evanovarram.exe", "robloxaccountmanager.exe"].contains(&name),
+        &|name| name == "robloxaccountmanager.exe",
     ];
     let index = rules.iter().find_map(|rule| assets.iter().position(|asset| rule(&asset.name.to_lowercase())))?;
     assets.into_iter().nth(index)
@@ -167,7 +167,7 @@ pub fn update(program: &Path, progress: impl Fn(u8)) -> Result<(), String> {
     progress(0);
     let release = find_release().map_err(|failure| failure.message)?;
     let asset = release.as_ref().and_then(find_asset);
-    let asset = asset.ok_or("No Evanovar RAM executable was found in the latest release.")?;
+    let asset = asset.ok_or("No Roblox Account Manager executable was found in the latest release.")?;
     if !asset.url.starts_with("https://github.com/") {
         return Err("The update download address is not a github.com HTTPS link.".into());
     }
@@ -278,11 +278,11 @@ mod tests {
             json!({"tag_name": "v2.8.0", "assets": assets})
         };
         let chosen = |names: &[&str]| find_asset(&release(names)).map(|asset| asset.name);
-        let names = ["notes.txt", "EvanovarRAM.exe", "EvanovarRAM-v2.7.9.exe", "evanovarram-v2.8.0.exe"];
+        let names = ["notes.txt", "RobloxAccountManager.exe", "RobloxAccountManager-v2.7.9.exe", "robloxaccountmanager-v2.8.0.exe"];
         assert_eq!(chosen(&names).as_deref(), Some(names[3]));
         assert_eq!(chosen(&names[..3]).as_deref(), Some(names[2]));
         assert_eq!(chosen(&names[..2]).as_deref(), Some(names[1]));
-        assert_eq!(chosen(&["Other.exe", "EvanovarRAM-vnext.exe"]), None);
+        assert_eq!(chosen(&["Other.exe", "RobloxAccountManager-vnext.exe"]), None);
     }
 
     #[test]
@@ -295,7 +295,7 @@ mod tests {
         let serve = |url: &'static str, digest: String, body: &'static str| {
             testing::set(move |request| {
                 if request.url.starts_with("https://api.github.com/") {
-                    let asset = json!({"name": "EvanovarRAM.exe", "browser_download_url": url, "size": 6, "digest": digest});
+                    let asset = json!({"name": "RobloxAccountManager.exe", "browser_download_url": url, "size": 6, "digest": digest});
                     return testing::reply(200, &json!({"tag_name": "9.0", "assets": [asset]}).to_string());
                 }
                 assert_eq!(request.url, url);

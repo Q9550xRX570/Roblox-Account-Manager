@@ -174,7 +174,7 @@ fn root() -> PathBuf {
     if fs::create_dir_all(&preferred).is_ok() {
         return preferred;
     }
-    let fallback = std::env::temp_dir().join("EvanovarRAM");
+    let fallback = std::env::temp_dir().join("RobloxAccountManager");
     let _ = fs::create_dir_all(&fallback);
     fallback
 }
@@ -212,7 +212,7 @@ pub fn prune_old_logs(root: &Path, keep: i64, protect: Option<&Path>) -> usize {
 fn report_header(context: &str, fatal: bool) -> String {
     let stage = state().stage.clone();
     format!(
-        "Evanovar RAM crash report\nTimestamp: {}\nApplication version: {APP_VERSION}\nMode: {}\n\
+        "Roblox Account Manager crash report\nTimestamp: {}\nApplication version: {APP_VERSION}\nMode: {}\n\
          System: {}\nExecutable: {}\nThread: {}\nStartup stage: {stage}\nFatal: {fatal}\nContext: {}\n",
         timestamp(),
         if cfg!(debug_assertions) { "debug" } else { "release" },
@@ -262,7 +262,7 @@ fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
         let path = report_crash("Unhandled main-thread exception", &error, true);
         let place = path.or_else(session_log_path).unwrap_or_else(|| "AccountManagerData".into());
         show_native_error(
-            "Evanovar RAM Crashed",
+            "Roblox Account Manager Crashed",
             &format!(
                 "The application encountered an unexpected error.\n\nCrash report:\n{}",
                 place.display()

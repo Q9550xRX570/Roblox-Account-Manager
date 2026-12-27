@@ -1,11 +1,9 @@
-# Roblox Account Manager, native Rust edition
+# Roblox Account Manager
 
-A fast, native Windows port of
-[Evanovar's Roblox Account Manager](https://github.com/evanovar/RobloxAccountManager) 2.7.5.
-The interface and the saved files are the same as in the original. It is one program file without Python, Qt
-or Selenium.
+A fast, native Windows program to manage several Roblox accounts. The name is temporary.
+It is one program file without a runtime to install.
 
-> **Work in progress.** See [what is missing](#what-is-missing) before you switch.
+> **Work in progress.** See [what is missing](#what-is-missing) before you use it.
 
 ## Features
 
@@ -27,9 +25,9 @@ or Selenium.
 ## Download
 
 Every change is built by [GitHub Actions](../../actions/workflows/build.yml). Open the newest successful run and
-download **EvanovarRAM** at the bottom of the page.
+download **RobloxAccountManager** at the bottom of the page.
 
-The program uses the same data folder as the original (`%LOCALAPPDATA%\Evanovar\RobloxAccountManager`).
+The accounts are saved in `%LOCALAPPDATA%\RobloxAccountManager`.
 Make a backup before you try it with your real accounts. Your cookies give full access to your accounts, never
 share them.
 
@@ -55,9 +53,8 @@ The program is `target/release/roblox-account-manager.exe`. `cargo test --lib` r
 
 ## License and credits
 
-[GPL-3.0](LICENSE), like the original. The design, the features and the assets come from
-[evanovar](https://github.com/evanovar) and the contributors of the original, which was inspired by the Roblox
-Account Manager of [ic3w0lf22](https://github.com/ic3w0lf22/Roblox-Account-Manager).
+[GPL-3.0](LICENSE). This is a modified version, rewritten in Rust in 2026, of
+[RobloxAccountManager](https://github.com/evanovar/RobloxAccountManager) by evanovar and contributors.
 
 This project is not affiliated with Roblox Corporation. Several clients at once, automation and changed clients can
 be against the rules of Roblox. Use it at your own risk.

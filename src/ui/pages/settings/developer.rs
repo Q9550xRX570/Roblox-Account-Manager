@@ -7,7 +7,6 @@ use crate::ui::app::Core;
 use crate::ui::fonts::Font;
 use crate::ui::widgets::check_box;
 
-const DOCUMENTATION: &str = "https://www.evanovarram.com/documentation/developer";
 
 pub struct Developer {
     password: String,
@@ -77,9 +76,6 @@ impl Developer {
         });
         if form.button_at(set, "Set", |button| button.enabled(enabled)).clicked() {
             self.save(form.core);
-        }
-        if form.wide_button("Read Documentation", |button| button).clicked() {
-            form.core.open_link(DOCUMENTATION);
         }
     }
 

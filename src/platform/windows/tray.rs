@@ -122,7 +122,7 @@ fn run(title: &str, file: Option<PathBuf>, event: Box<dyn Fn(TrayEvent)>, ready:
     };
     // SAFETY: the window, its messages and the icon are only used on this thread.
     unsafe {
-        let class = w!("EvanovarRAMTray");
+        let class = w!("RobloxAccountManagerTray");
         let window = GetModuleHandleW(None).and_then(|module| {
             // Fails when the class exists from an earlier icon, which is fine.
             RegisterClassW(&WNDCLASSW {

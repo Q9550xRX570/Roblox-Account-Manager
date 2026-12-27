@@ -33,11 +33,11 @@ fn main() -> ExitCode {
     paths::set_active(data_dir.clone());
     let settings = Settings::new(&data_dir);
     diagnostics::install(settings.integer("log_retention_count", 20, 0..=1000));
-    say!("[INFO] Evanovar RAM {APP_VERSION}");
+    say!("[INFO] Roblox Account Manager {APP_VERSION}");
     if let Some(warning) = warning {
         say!("[WARNING] {warning}");
     }
-    platform::set_program_id("evanovar.robloxaccountmanager.ram");
+    platform::set_program_id("q9550xrx570.robloxaccountmanager");
 
     let code = match run(&data_dir, &settings, smoke_test) {
         Ok(End::Quit) => 0,
@@ -51,7 +51,7 @@ fn main() -> ExitCode {
             let place = report.or_else(diagnostics::session_log_path).unwrap_or_default();
             let text =
                 format!("The application encountered an unexpected error.\n\nCrash report:\n{}", place.display());
-            platform::native_error("Evanovar RAM Could Not Start", &text);
+            platform::native_error("Roblox Account Manager Could Not Start", &text);
             1
         }
     };

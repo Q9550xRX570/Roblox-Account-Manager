@@ -19,7 +19,7 @@ use crate::core::settings::Settings;
 use crate::features::categories::{Categories, DEFAULT_ORDER};
 use crate::say;
 
-pub const TITLE: &str = "Evanovar's Roblox Account Manager";
+pub const TITLE: &str = "Roblox Account Manager";
 const TITLE_BAR: f32 = 32.0;
 const SMALLEST: Vec2 = vec2(640.0, 520.0);
 const TAB: f32 = 34.0;
@@ -109,7 +109,7 @@ impl MainWindow {
         };
         let detached = self.detached.iter().map(|window| WindowSpec {
             key: WindowKey::Page(window.page),
-            title: format!("{} - Evanovar RAM", window.page.name()),
+            title: format!("{} - Roblox Account Manager", window.page.name()),
             size: window.size,
             min_size: Some(vec2(480.0, 360.0)),
             framed: true,

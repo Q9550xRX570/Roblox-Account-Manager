@@ -67,7 +67,7 @@ fn explain(error: TrayError) -> Failure {
         TrayError::Unavailable => Failure::new(
             "SYSTEM_TRAY_UNAVAILABLE",
             "System Tray Unavailable",
-            "Windows did not provide a system tray for Evanovar RAM.",
+            "Windows did not provide a system tray for Roblox Account Manager.",
         ),
         TrayError::NoIcon => Failure::new(
             "SYSTEM_TRAY_SETUP_FAILED",

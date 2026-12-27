@@ -1,5 +1,4 @@
-//! Where the program keeps its files. The folders are the ones the Python version
-//! uses, so both see the same accounts.
+//! Where the program keeps its files.
 
 use std::env;
 use std::ffi::OsString;
@@ -60,7 +59,7 @@ impl Locations {
     }
 
     fn config_dir(&self) -> PathBuf {
-        self.local_app_data.join("Evanovar").join("RobloxAccountManager")
+        self.local_app_data.join("RobloxAccountManager")
     }
 
     pub fn default_data_dir(&self) -> PathBuf {

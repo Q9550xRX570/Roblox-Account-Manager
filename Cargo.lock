@@ -1946,7 +1946,7 @@ dependencies = [
 
 [[package]]
 name = "roblox-account-manager"
-version = "2.7.5"
+version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "base64",

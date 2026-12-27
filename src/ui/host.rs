@@ -266,7 +266,7 @@ impl<S: Shell> Host<S> {
             attributes = attributes
                 .with_skip_taskbar(!spec.taskbar)
                 .with_drag_and_drop(false)
-                .with_class_name("EvanovarRAM")
+                .with_class_name("RobloxAccountManager")
                 .with_undecorated_shadow(false)
                 .with_taskbar_icon(self.icon.clone());
             if spec.passive {

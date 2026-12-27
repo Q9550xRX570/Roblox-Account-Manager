@@ -44,7 +44,7 @@ impl Shortcuts {
         let programs = self.programs.as_ref()?;
         Some(match place {
             Place::StartMenu => programs.join("Roblox Account Manager.lnk"),
-            Place::Startup => programs.join("Startup").join("Evanovar RAM.lnk"),
+            Place::Startup => programs.join("Startup").join("Roblox Account Manager.lnk"),
         })
     }
 
@@ -65,10 +65,10 @@ impl Shortcuts {
         let result = if on { self.create(place, &path) } else { remove(&path) };
         result.map_err(|error| {
             let (code, done, message) = if on {
-                let message = format!("Windows could not create the Evanovar RAM {name} shortcut.");
+                let message = format!("Windows could not create the Roblox Account Manager {name} shortcut.");
                 ("SHORTCUT_CREATE_FAILED", "Created", message)
             } else {
-                let message = format!("The Evanovar RAM {name} shortcut could not be removed.");
+                let message = format!("The Roblox Account Manager {name} shortcut could not be removed.");
                 ("SHORTCUT_REMOVE_FAILED", "Removed", message)
             };
             Failure::new(&place.code(code), format!("{name} Shortcut Could Not Be {done}"), message)
@@ -83,7 +83,7 @@ impl Shortcuts {
         let icon = self.data_dir.join("icon.ico");
         let description = match place {
             Place::StartMenu => "Roblox Account Manager",
-            Place::Startup => "Start Evanovar RAM with Windows",
+            Place::Startup => "Start Roblox Account Manager with Windows",
         };
         let target = std::env::current_exe()?;
         // Without an own icon Windows shows the one of the program.
@@ -120,7 +120,7 @@ mod tests {
 
         let nowhere = Shortcuts { programs: None, data_dir: folder.path().to_owned() };
         assert_eq!(nowhere.set(Place::Startup, true).unwrap_err().code, "STARTUP_FOLDER_UNAVAILABLE");
-        let blocked = Shortcuts { programs: Some(folder.path().join("Programs/Startup/Evanovar RAM.lnk")), ..nowhere };
+        let blocked = Shortcuts { programs: Some(folder.path().join("Programs/Startup/Roblox Account Manager.lnk")), ..nowhere };
         assert_eq!(blocked.set(Place::StartMenu, true).unwrap_err().code, "START_MENU_SHORTCUT_CREATE_FAILED");
     }
 }

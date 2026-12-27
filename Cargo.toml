@@ -1,9 +1,9 @@
 [package]
 name = "roblox-account-manager"
-version = "2.7.5"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.92"
-description = "Roblox Account Manager, native Rust edition"
+description = "Roblox Account Manager"
 license = "GPL-3.0-only"
 repository = "https://github.com/Q9550xRX570/Roblox-Account-Manager"
 publish = false

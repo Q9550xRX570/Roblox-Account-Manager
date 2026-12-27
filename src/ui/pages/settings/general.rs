@@ -40,7 +40,7 @@ impl General {
         if let Some(on) = form.setting("enable_topmost", false, "Always on Top", hint) {
             say!("[INFO] Always on Top {}", if on { "enabled" } else { "disabled" });
         }
-        let hint = "Keep Evanovar RAM running in the system tray when the main window is closed.\n\
+        let hint = "Keep Roblox Account Manager running in the system tray when the main window is closed.\n\
             Use the tray icon to show the window again or exit the application.";
         let on = form.core.settings.flag(tray::SETTING, false);
         if let Some(on) = form.check_box("Hide to System Tray", on, true, hint) {
@@ -125,7 +125,7 @@ impl General {
         });
         let hint = "Create (or remove) a Start Menu shortcut for this application.";
         self.switch(form, Place::StartMenu, "Add to Start Menu", hint);
-        let hint = "Start Evanovar RAM automatically when you sign in to Windows.\n\
+        let hint = "Start Roblox Account Manager automatically when you sign in to Windows.\n\
             This creates a shortcut in your Windows Startup folder.";
         self.switch(form, Place::Startup, "Start with Windows", hint);
 

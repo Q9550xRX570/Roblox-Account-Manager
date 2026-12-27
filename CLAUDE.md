@@ -2,15 +2,16 @@
 
 ## Goal
 
-This is the user's own application, not just a port. It started from evanovar/RobloxAccountManager 2.7.5
-(Python/PySide6, GPL-3.0): the same interface on a faster native Rust base, and on top of that the user wants to build
-their own product with their own features. The port is the finished first step.
+This is the user's own application, not just a port. It started as a Rust port of a
+Python program (GPL-3.0, credited in the README), and on top of that the user wants to build their own product with
+their own features. The port is the finished first step.
 
 - Keep the look of the interface. New features should fit into it.
 - The original is a starting point, not a limit. Matching it further is not a goal by itself.
-- Still open, ask the user: name, icon, version number, links (Discord, donations) and which features come first.
-  The program still shows the name and links of Evanovar.
-- The license stays GPL-3.0 and the credit to evanovar stays, also under a new name.
+- "Roblox Account Manager", the icon and version 0.1.0 are temporary. Still open, ask the user: final name and icon,
+  a Discord link (`DISCORD` in `src/ui/pages/accounts.rs`) and which features come first.
+- Nothing of the original author is shown in the program: no name, links, icon or donations. Do not bring them back.
+- The license stays GPL-3.0 and the one credit line in the README stays, the license needs it.
 
 The user writes in Turkish; answer in Turkish.
 
@@ -24,7 +25,7 @@ Every page and feature of the original is ported. Open:
 - Video backgrounds (`src/platform/windows/video.rs`) and showing the window again from the tray are untested on real
   Windows. Wine can not play the test video; the test in that file runs in GitHub Actions.
 - Pictures not compared with the original yet: password window, Account Creator, games list and favorites.
-- No release is published. The updater looks at the releases of this repository, asset `EvanovarRAM-v<version>.exe`.
+- No release is published. The updater looks at the releases of this repository, asset `RobloxAccountManager-v<version>.exe`.
 
 ## Working
 
@@ -33,7 +34,6 @@ Every page and feature of the original is ported. Open:
 - Do not run plain `cargo fmt`, it changes files that are formatted by hand. Only edited files:
   `rustfmt --edition 2024 --config-path rustfmt.toml --config skip_children=true <files>`
 - Look at pages without a window: `cargo run --example screens -- <out> <data folder> [scale] [part]...`
-- Original for comparison: `git clone https://github.com/evanovar/RobloxAccountManager` outside of this folder.
 - Commit and push after every small step. Look at `git status` first, tests with Wine can leave files here.
 
 ## Structure
@@ -49,4 +49,5 @@ Every page and feature of the original is ported. Open:
 - The Account Creator only suggests names and passwords. People sign up themselves: no invented birthdays, no hiding
   of automation.
 - "Wipe All Data" deletes only known files of the program.
-- No Selenium or ChromeDriver. Existing data folders and encrypted files have to stay readable in both directions.
+- No Selenium or ChromeDriver. The format of saved and encrypted files stays the one of the original. The data folder is
+  `%LOCALAPPDATA%\RobloxAccountManager`, the folder of the original is not touched.

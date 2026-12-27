@@ -118,11 +118,8 @@ fn main() {
 }
 
 fn general(stage: &mut Pictures) {
-    for (name, section) in [("s_0_general", Section::General), ("s_5_donations", Section::Donations)] {
-        stage.app.pages.settings.open(section);
-        stage.page_picture(name, Page::Settings);
-    }
     stage.app.pages.settings.open(Section::General);
+    stage.page_picture("s_0_general", Page::Settings);
     stage.section_picture("s_0_general_full0");
 }
 

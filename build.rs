@@ -8,12 +8,11 @@ fn main() {
     let mut resource = winresource::WindowsResource::new();
     resource
         .set_icon("assets/icon.ico")
-        .set("CompanyName", "evanovar")
-        .set("FileDescription", "Evanovar RAM")
-        .set("InternalName", "EvanovarRAM")
-        .set("LegalCopyright", "Copyright (C) evanovar")
-        .set("OriginalFilename", "EvanovarRAM.exe")
-        .set("ProductName", "Evanovar RAM")
+        .set("FileDescription", "Roblox Account Manager")
+        .set("InternalName", "RobloxAccountManager")
+        .set("LegalCopyright", "GPL-3.0-only")
+        .set("OriginalFilename", "RobloxAccountManager.exe")
+        .set("ProductName", "Roblox Account Manager")
         .set_manifest(MANIFEST);
     resource.compile().expect("the resources can be compiled");
 }

@@ -24,6 +24,8 @@ use crate::ui::widgets::{
 };
 
 const RIGHT_PANEL: f32 = 228.0;
+/// The Discord server of this program. The logo is only shown when there is one.
+const DISCORD: Option<&str> = None;
 
 /// What a row of the list shows.
 #[derive(Clone, Debug)]
@@ -637,20 +639,22 @@ impl AccountsPage {
         }
 
         muted(ui, at(243.0, 26.0), "Recent games");
-        let logo = ui.interact(small(247.0), ui.scope_id().with("discord"), Sense::click());
-        pictures::paint(
-            ui.painter(),
-            area(small(247.0).min.x + 1.0, small(247.0).min.y + 5.0, 16.0, 16.0),
-            "discord",
-            pictures::Shape::Square,
-            pictures::discord_logo,
-        );
-        tip(ui, &logo, "Join Discord server");
-        if logo.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-        }
-        if logo.clicked() {
-            core.open_link("https://discord.gg/SZaZU8zwZA");
+        if let Some(link) = DISCORD {
+            let logo = ui.interact(small(247.0), ui.scope_id().with("discord"), Sense::click());
+            pictures::paint(
+                ui.painter(),
+                area(small(247.0).min.x + 1.0, small(247.0).min.y + 5.0, 16.0, 16.0),
+                "discord",
+                pictures::Shape::Square,
+                pictures::discord_logo,
+            );
+            tip(ui, &logo, "Join Discord server");
+            if logo.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            }
+            if logo.clicked() {
+                core.open_link(link);
+            }
         }
         self.recent_games(core, ui, at(277.0, 90.0 - (missing - 8.0).max(0.0)));
 
