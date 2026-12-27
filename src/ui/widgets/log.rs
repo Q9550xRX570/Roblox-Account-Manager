@@ -37,6 +37,10 @@ pub struct LogView {
     most: usize,
     width: f32,
     news: bool,
+    /// Height of the visible lines that were removed since the last frame.
+    dropped: f32,
+    /// The offset that showed the last line in the last frame.
+    end: f32,
     /// Where the selection began and where it ends.
     selection: Option<(Place, Place)>,
 }
@@ -44,7 +48,8 @@ pub struct LogView {
 impl LogView {
     /// Keeps the last `most` lines.
     pub fn new(most: usize) -> Self {
-        Self { lines: VecDeque::new(), removed: 0, most, width: 0.0, news: false, selection: None }
+        let (width, news, dropped, end) = Default::default();
+        Self { lines: VecDeque::new(), removed: 0, most, width, news, dropped, end, selection: None }
     }
 
     pub fn push(&mut self, text: &str, color: Option<Color32>) {
@@ -52,7 +57,7 @@ impl LogView {
             self.lines.push_back(Line { text: text.to_owned(), color, height: 0.0 });
         }
         while self.lines.len() > self.most {
-            self.lines.pop_front();
+            self.dropped += self.lines.pop_front().map_or(0.0, |line| line.height);
             self.removed += 1;
         }
         self.news = true;
@@ -183,8 +188,15 @@ impl LogView {
             length = self.measure(ui, wide - super::SCROLL_BAR);
         }
         let mut scroll = Scroll::vertical(ui, id, inner, length + pad);
+        // New lines are followed, unless the user has scrolled up to read older ones.
+        let dropped = std::mem::take(&mut self.dropped);
+        let end = std::mem::replace(&mut self.end, scroll.limit());
         if std::mem::take(&mut self.news) {
-            scroll.to_end();
+            if scroll.rests_at(end) {
+                scroll.to_end();
+            } else if dropped > 0.0 {
+                scroll.move_by(-dropped);
+            }
         }
         let view = scroll.view;
         let origin = scroll.origin() + vec2(MARGIN - 1.0, MARGIN - 1.0);
@@ -297,6 +309,9 @@ fn galley_x(row: &egui::epaint::text::PlacedRow, letter: usize) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::headless::Headless;
+    use crate::ui::widgets::area;
+    use crate::ui::widgets::motion::{Motion, set_motion};
 
     #[test]
     fn old_lines_are_dropped() {
@@ -311,6 +326,42 @@ mod tests {
         log.clear();
         assert_eq!(log.text(), "");
         assert!(!log.has_selection());
+    }
+
+    #[test]
+    fn older_lines_stay_in_place_while_new_ones_arrive() {
+        let mut window = Headless::new(vec2(400.0, 200.0), 1.0);
+        let mut log = LogView::new(60);
+        let mut frame = |log: &mut LogView, new: usize, events: Vec<Event>| {
+            (0..new).for_each(|_| log.push("line", None));
+            let mut offset = 0.0;
+            window.run(events, |ui| {
+                set_motion(ui.ctx(), Motion::Jump);
+                let (id, rect) = (Id::unique("log"), area(0.0, 0.0, 400.0, 200.0));
+                log.show(ui, id, rect);
+                offset = Scroll::vertical(ui, id, rect, f32::MAX).offset();
+            });
+            offset
+        };
+        let wheel = |lines: f32| {
+            let (unit, phase) = (egui::MouseWheelUnit::Line, egui::TouchPhase::Move);
+            let (delta, modifiers) = (vec2(0.0, lines), egui::Modifiers::NONE);
+            Event::MouseWheel { unit, delta, phase, source: egui::MouseWheelSource::Wheel, modifiers }
+        };
+        let height = FONT.line_height();
+        let end = frame(&mut log, 50, vec![Event::PointerMoved(pos2(50.0, 50.0))]);
+        assert!(end > 0.0);
+        assert_eq!(frame(&mut log, 2, Vec::new()), end + 2.0 * height, "the end is followed");
+        let above = frame(&mut log, 0, vec![wheel(3.0)]);
+        assert_eq!(above, end + 2.0 * height - 144.0);
+        assert_eq!(frame(&mut log, 8, Vec::new()), above);
+        // Older lines are removed, so everything else moves up.
+        assert_eq!(frame(&mut log, 3, Vec::new()), above - 3.0 * height);
+        frame(&mut log, 0, vec![wheel(-100.0)]);
+        assert_eq!(frame(&mut log, 1, Vec::new()), end + 10.0 * height);
+        log.clear();
+        frame(&mut log, 0, Vec::new());
+        assert_eq!(frame(&mut log, 50, Vec::new()), end);
     }
 
     #[test]

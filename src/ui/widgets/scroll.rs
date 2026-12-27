@@ -52,7 +52,8 @@ impl Scroll {
         self.state.offset
     }
 
-    fn limit(&self) -> f32 {
+    /// The offset that shows the end.
+    pub fn limit(&self) -> f32 {
         (self.length - self.view.height()).max(0.0)
     }
 
@@ -83,8 +84,9 @@ impl Scroll {
         self.state.target = None;
     }
 
-    pub fn at_end(&self) -> bool {
-        self.state.offset >= self.limit() - 1.0
+    /// Whether it was at an offset or below it, and does not move away from there.
+    pub fn rests_at(&self, offset: f32) -> bool {
+        self.state.target.unwrap_or(self.state.offset) >= offset - 1.0
     }
 
     /// Handles the wheel and the bar and paints the bar. Call after the contents were
