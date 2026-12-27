@@ -9,6 +9,7 @@ or Selenium.
 
 ## Features
 
+- Signing in with Chrome, Edge, Firefox or Chromium, by cookie or from a list of names and passwords
 - Accounts with groups, notes, drag and drop, search, avatars and cookie checks
 - Launch one or many accounts into a game, a private server or a small server, or join a user
 - Games list, favorites and private servers
@@ -21,8 +22,6 @@ or Selenium.
 
 ## What is missing
 
-- Signing in with a browser: adding accounts, Browser Home, User:Pass import and the Account Creator.
-  Accounts can be added by cookie or from a backup.
 - The icon in the system tray and the loading screen
 - Videos as a background
 

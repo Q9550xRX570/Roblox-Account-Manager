@@ -1,36 +1,430 @@
 //! Browsers that are used to sign in.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+mod find;
+mod session;
 
-use super::creator::CreatorOptions;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use super::cookies::new_record;
+use super::creator::{CreatorOptions, MOST_BROWSERS};
 use crate::accounts::store::AccountStore;
-use crate::core::{Failure, Outcome, Settings};
+use crate::core::{Failure, Outcome, Settings, Stop};
+use crate::roblox::api;
+use crate::say;
+use find::Browser;
+use session::{Problem, Session};
+
+const COOKIE: &str = ".ROBLOSECURITY";
+const LOGIN: &str = "https://www.roblox.com/login";
+const SIGN_UP: &str = "https://www.roblox.com/CreateAccount";
+/// How long somebody can take to sign in.
+const LOGIN_TIME: Duration = Duration::from_secs(300);
 
 pub struct Browsers {
     store: Arc<AccountStore>,
     settings: Settings,
     data_dir: PathBuf,
+    stop: Stop,
+    /// Browsers that are open.
+    open: AtomicUsize,
+}
+
+/// Counts an open browser.
+struct Open<'a>(&'a AtomicUsize);
+
+impl<'a> Open<'a> {
+    fn new(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::AcqRel);
+        Self(count)
+    }
+}
+
+impl Drop for Open<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// One browser window in which somebody signs in.
+struct SignIn {
+    url: &'static str,
+    script: String,
+    /// Saved unless another one is typed.
+    password: String,
+    /// Which of several windows it is.
+    index: usize,
+    count: usize,
+}
+
+/// Whether a page is only shown to people who are signed in.
+fn is_signed_in(url: &str) -> bool {
+    const PAGES: [&str; 11] = [
+        "/home",
+        "/games",
+        "/catalog",
+        "/avatar",
+        "/discover",
+        "/friends",
+        "/profile",
+        "/groups",
+        "/develop",
+        "/create",
+        "/transactions",
+    ];
+    let url = url.to_lowercase();
+    let Some((host, path)) = url.strip_prefix("https://").map(|rest| rest.split_once('/').unwrap_or((rest, ""))) else {
+        return false;
+    };
+    let path = format!("/{}", path.split(['?', '#']).next().unwrap_or_default());
+    (host == "roblox.com" || host.ends_with(".roblox.com"))
+        && !["/login", "/createaccount", "/signup"].iter().any(|page| path.contains(page))
+        && PAGES.iter().any(|page| path.contains(page))
+}
+
+/// Shared by the scripts that fill in fields.
+const FILL: &str = "
+    function fill(element, value) {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(element, value);
+        element.dispatchEvent(new Event('input', {bubbles: true}));
+        element.dispatchEvent(new Event('change', {bubbles: true}));
+    }
+";
+
+fn login_script(username: &str, password: &str) -> String {
+    let [username, password] = [username, password].map(|text| Value::from(text).to_string());
+    format!(
+        "{FILL}
+    function attempt(left) {{
+        var user = document.getElementById('login-username');
+        var pass = document.getElementById('login-password');
+        var button = document.getElementById('login-button');
+        if (user && pass && button) {{
+            fill(user, {username});
+            fill(pass, {password});
+            setTimeout(function() {{ button.click(); }}, 300);
+        }} else if (left > 0) {{
+            setTimeout(function() {{ attempt(left - 1); }}, 250);
+        }}
+    }}
+    attempt(20);"
+    )
+}
+
+/// Writes the suggestions into empty fields. Everything else is done by the person who signs up.
+fn suggestion_script(username: &str, password: &str) -> String {
+    let [username, password] = [username, password].map(|text| Value::from(text).to_string());
+    format!(
+        "{FILL}
+    var open = {{'signup-username': {username}, 'signup-password': {password}, 'signup-v2-password': {password}}};
+    setInterval(function() {{
+        for (var id in open) {{
+            var field = document.getElementById(id);
+            if (field) {{
+                if (!field.value) fill(field, open[id]);
+                delete open[id];
+            }}
+        }}
+    }}, 300);"
+    )
 }
 
 impl Browsers {
     pub fn new(data_dir: &Path, store: Arc<AccountStore>, settings: Settings) -> Self {
-        Self { store, settings, data_dir: data_dir.to_owned() }
+        Self { store, settings, data_dir: data_dir.to_owned(), stop: Stop::new(), open: AtomicUsize::new(0) }
     }
 
-    pub fn open_home(&self, username: &str) -> Outcome {
-        Err(Failure::new("TODO", "TODO", username))
+    /// Closes every browser this program has opened.
+    pub fn stop(&self) {
+        self.stop.stop();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while self.open.load(Ordering::Acquire) > 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn find(&self) -> Outcome<Browser> {
+        find::find(&self.settings, &self.data_dir)
+    }
+
+    fn start(browser: &Browser) -> Outcome<Session> {
+        Session::start(browser, &[]).map_err(|error| {
+            let label = browser.label;
+            say!("[ERROR] {label} could not start: {error}");
+            let text = format!("The selected {label} browser could not be opened.");
+            Failure::new("BROWSER_START_FAILED", &format!("{label} Could Not Start"), text).detail(error)
+        })
+    }
+
+    /// Opens the website as one of the accounts. Returns when the page is there.
+    pub fn open_home(self: &Arc<Self>, username: &str) -> Outcome {
+        let Some(account) = self.store.get(username) else {
+            let text = "The selected account is no longer available.";
+            return Err(Failure::new("ACCOUNT_NOT_FOUND", "Account Not Found", text));
+        };
+        if account.cookie.trim().is_empty() {
+            let text = "The selected account does not have a saved Roblox cookie.";
+            return Err(Failure::new("COOKIE_MISSING", "Account Cookie Missing", text));
+        }
+        let browser = self.find()?;
+        let browsers = self.clone();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let work = move || {
+            let _open = Open::new(&browsers.open);
+            let opened = Self::start(&browser).and_then(|mut session| {
+                show_home(&mut session, &account.cookie)?;
+                Ok(session)
+            });
+            let mut session = match opened {
+                Ok(session) => session,
+                Err(failure) => return drop(sender.send(Err(failure))),
+            };
+            let _ = sender.send(Ok(()));
+            // The profile is deleted when the user is done.
+            while !browsers.stop.wait(Duration::from_millis(500)) && session.is_open() {}
+        };
+        let failed = |detail: String| {
+            let text = "The selected browser could not open Roblox Home.";
+            Failure::new("BROWSER_HOME_FAILED", "Roblox Home Could Not Be Opened", text).detail(detail)
+        };
+        thread::Builder::new().name("browser-home".into()).spawn(work).map_err(|error| failed(error.to_string()))?;
+        receiver.recv().unwrap_or_else(|error| Err(failed(error.to_string())))?;
+        say!("[SUCCESS] Opened Browser Home for {username}");
+        Ok(())
+    }
+
+    /// Waits until somebody has signed in. Returns the name of the account.
+    fn sign_in(&self, browser: &Browser, order: SignIn) -> Outcome<String> {
+        let _open = Open::new(&self.open);
+        let mut session = Self::start(browser)?;
+        let _ = session.place(order.index, order.count);
+        say!("[INFO] Opening {} (instance {}/{})...", order.url, order.index + 1, order.count);
+        let mut tries = 0;
+        while let Err(problem) = session.open(order.url) {
+            tries += 1;
+            let Problem::Failed(detail) = problem else { return Err(closed()) };
+            if tries == 3 {
+                let text = "The browser opened but the Roblox login page could not be loaded.";
+                let failure = Failure::new("BROWSER_NAVIGATION_FAILED", "Roblox Login Could Not Open", text);
+                return Err(failure.detail(detail).retryable());
+            }
+            say!("[WARNING] Navigation attempt {tries} failed, retrying...");
+            if self.stop.wait(Duration::from_secs(2)) {
+                return Err(closed());
+            }
+        }
+        if !order.script.trim().is_empty()
+            && let Err(problem) = session.run(&order.script)
+        {
+            say!("[WARNING] Javascript execution failed: {problem:?}");
+        }
+
+        let mut password = order.password;
+        let cookie = self.wait_for_cookie(&mut session, &mut password)?;
+        let mut user = None;
+        for _ in 0..3 {
+            user = api::authenticated_user(&cookie);
+            if user.is_some() || self.stop.wait(Duration::from_secs(1)) {
+                break;
+            }
+        }
+        let user = user.ok_or_else(|| {
+            let text = "The login completed, but the account information could not be read.";
+            Failure::new("ACCOUNT_EXTRACTION_FAILED", "Account Information Missing", text)
+        })?;
+        self.store
+            .insert(&user.name, new_record(&user.name, &cookie, user.id, &password), true)
+            .map_err(|error| Failure::unexpected("Saving the account", error))?;
+        say!("[SUCCESS] Successfully added account: {}", user.name);
+        Ok(user.name)
+    }
+
+    /// Also keeps the password that is typed, so it can be saved with the account.
+    fn wait_for_cookie(&self, session: &mut Session, password: &mut String) -> Outcome<String> {
+        const LOOK: &str = "(function() {
+            var field = ['login-password', 'signup-password', 'signup-v2-password', 'password']
+                .map(function(id) { return document.getElementById(id); })
+                .find(function(field) { return field; }) || document.querySelector('input[type=\"password\"]');
+            return [location.href, field ? field.value : ''];
+        })()";
+        let deadline = Instant::now() + LOGIN_TIME;
+        while Instant::now() < deadline {
+            match session.evaluate(LOOK) {
+                Ok(page) => {
+                    if let Some(typed) = page[1].as_str().filter(|typed| !typed.is_empty()) {
+                        *password = typed.to_owned();
+                    }
+                    if is_signed_in(page[0].as_str().unwrap_or_default())
+                        && let Ok(Some(cookie)) = session.cookie(COOKIE)
+                    {
+                        return Ok(cookie);
+                    }
+                }
+                Err(Problem::Closed) => return Err(closed()),
+                // The page changes right now.
+                Err(Problem::Failed(_)) => {}
+            }
+            if self.stop.wait(Duration::from_millis(150)) {
+                return Err(closed());
+            }
+        }
+        let text = "The Roblox browser login did not finish within five minutes.";
+        Err(Failure::new("BROWSER_LOGIN_TIMEOUT", "Browser Login Timed Out", text).retryable())
     }
 
     pub fn add_account(&self, javascript: &str) -> Outcome<String> {
-        Err(Failure::new("TODO", "TODO", javascript))
+        let order = SignIn { url: LOGIN, script: javascript.to_owned(), password: String::new(), index: 0, count: 1 };
+        self.sign_in(&self.find()?, order)
     }
 
+    /// Signs in with names and passwords, some at the same time.
     pub fn import(&self, pairs: &[(String, String)]) -> Outcome<String> {
-        Err(Failure::new("TODO", "TODO", pairs.len().to_string()))
+        if pairs.is_empty() {
+            let text = "No username:password pairs provided.";
+            return Err(Failure::new("ACCOUNT_ADD_FAILED", "Account Could Not Be Added", text));
+        }
+        let browser = self.find()?;
+        let slots = self.settings.integer("import_browser_count", MOST_BROWSERS as i64, 1..=MOST_BROWSERS as i64);
+        let order = |index: usize, slot, count| {
+            let (username, password) = &pairs[index];
+            let script = login_script(username, password);
+            SignIn { url: LOGIN, script, password: password.clone(), index: slot, count }
+        };
+        let (names, failure) = self.sign_in_all(&browser, pairs.len(), slots as usize, order);
+        if names.is_empty() {
+            return Err(failure.unwrap_or_else(|| {
+                let text = format!("Failed to import {} account(s).", pairs.len());
+                Failure::new("USER_PASS_IMPORT_FAILED", "User:Pass Import Failed", text)
+            }));
+        }
+        let list: Vec<&str> = names.iter().map(String::as_str).collect();
+        Ok(format!("Imported {}/{} account(s). {}", names.len(), pairs.len(), list.join(", ")))
     }
 
-    pub fn create(&self, amount: usize, _options: &CreatorOptions) -> Outcome<String> {
-        Err(Failure::new("TODO", "TODO", amount.to_string()))
+    /// Opens the page for new accounts with suggestions. People sign up themselves.
+    pub fn create(&self, amount: usize, options: &CreatorOptions) -> Outcome<String> {
+        let browser = self.find()?;
+        let order = |index: usize, slot: usize, count| {
+            say!("[Account Creator] Slot {} starting account {}/{amount}.", slot + 1, index + 1);
+            let (username, password) = (options.suggest_name(), options.suggest_password());
+            let script = suggestion_script(&username, &password);
+            SignIn { url: SIGN_UP, script, password, index: slot, count }
+        };
+        let (names, failure) = self.sign_in_all(&browser, amount, MOST_BROWSERS, order);
+        if names.is_empty() {
+            return Err(failure.unwrap_or_else(|| {
+                let text = "No accounts were created. Complete any CAPTCHA shown in the browser and try again if \
+                    the signup timed out.";
+                Failure::new("ACCOUNT_CREATION_FAILED", "Account Creator", text)
+            }));
+        }
+        let list: Vec<&str> = names.iter().take(10).map(String::as_str).collect();
+        let more = names.len().saturating_sub(10);
+        let more = if more > 0 { format!(", and {more} more") } else { String::new() };
+        Ok(format!("Created {}/{amount} account(s). {}{more}", names.len(), list.join(", ")))
+    }
+
+    /// Works through `amount` orders with up to `slots` browsers. Returns the names and the first problem.
+    fn sign_in_all(
+        &self,
+        browser: &Browser,
+        amount: usize,
+        slots: usize,
+        order: impl Fn(usize, usize, usize) -> SignIn + Sync,
+    ) -> (BTreeSet<String>, Option<Failure>) {
+        let slots = slots.min(amount);
+        let next = AtomicUsize::new(0);
+        let results = Mutex::new((BTreeSet::new(), None));
+        thread::scope(|scope| {
+            for slot in 0..slots {
+                let (next, results, order) = (&next, &results, &order);
+                scope.spawn(move || {
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        if index >= amount || self.stop.is_stopped() {
+                            break;
+                        }
+                        let result = self.sign_in(browser, order(index, slot, slots));
+                        let mut results = results.lock().unwrap_or_else(PoisonError::into_inner);
+                        match result {
+                            Ok(name) => _ = results.0.insert(name),
+                            Err(failure) => _ = results.1.get_or_insert(failure),
+                        }
+                    }
+                });
+            }
+        });
+        results.into_inner().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn closed() -> Failure {
+    let text = "The browser was closed before the login was complete.";
+    Failure::new("BROWSER_LOGIN_FAILED", "Browser Login Failed", text)
+}
+
+fn show_home(session: &mut Session, cookie: &str) -> Outcome {
+    let failed = |problem: Problem| {
+        let text = "The browser could not open Roblox Home with the saved cookie.";
+        let detail = match problem {
+            Problem::Closed => "The browser was closed.".to_owned(),
+            Problem::Failed(text) => text,
+        };
+        Failure::new("BROWSER_HOME_FAILED", "Roblox Home Could Not Be Opened", text).detail(detail)
+    };
+    // The cookie is only given to a browser that really reaches Roblox.
+    session.open("https://www.roblox.com/robots.txt").map_err(failed)?;
+    if !session.url().map_err(failed)?.starts_with("https://www.roblox.com/") {
+        let text = "The browser did not reach the secure Roblox website. Try again.";
+        return Err(Failure::new("BROWSER_ROBLOX_ORIGIN_UNAVAILABLE", "Roblox Could Not Be Opened", text));
+    }
+    session.set_cookie(COOKIE, cookie).map_err(failed)?;
+    session.open("https://www.roblox.com/home").map_err(failed)?;
+    let url = session.url().map_err(failed)?;
+    let path = url.strip_prefix("https://www.roblox.com/").and_then(|path| path.split(['?', '#']).next());
+    if path.map(|path| path.trim_end_matches('/')) != Some("home") {
+        let text = "Roblox redirected the browser away from Home. Check the saved cookie and try again.";
+        return Err(Failure::new("BROWSER_HOME_NOT_REACHED", "Roblox Home Could Not Be Opened", text));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_tell_whether_somebody_is_signed_in() {
+        for url in [
+            "https://www.roblox.com/home",
+            "https://www.roblox.com/users/1/profile?x",
+            "https://create.roblox.com/a/create",
+        ] {
+            assert!(is_signed_in(url), "{url}");
+        }
+        for url in [
+            "https://www.roblox.com/login?returnUrl=/home",
+            "https://www.roblox.com/CreateAccount",
+            "https://www.roblox.com/",
+            "https://example.com/home",
+            "https://roblox.com.example.com/home",
+            "http://www.roblox.com/home",
+            "about:blank",
+        ] {
+            assert!(!is_signed_in(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn texts_cannot_leave_their_place_in_a_script() {
+        let script = login_script("a'\"b", "x\\\"); alert(1); (\"");
+        assert!(script.contains(r#"fill(user, "a'\"b");"#));
+        assert!(script.contains(r#"fill(pass, "x\\\"); alert(1); (\"");"#));
     }
 }
