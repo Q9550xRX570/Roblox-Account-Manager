@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use crate::ui::glyphs::Smoothing;
+
 use super::files::{self, FileRequest};
 use super::keys::{Press, Shortcut};
 use super::process::Running;
@@ -258,4 +260,8 @@ impl Video {
     pub fn next(&mut self) -> Result<Option<(image::RgbaImage, Duration)>, String> {
         match *self {}
     }
+}
+
+pub fn text_smoothing() -> Smoothing {
+    Smoothing::Rgb
 }

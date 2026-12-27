@@ -27,7 +27,7 @@ pub mod window;
 
 use std::sync::Arc;
 
-use glyphs::{GlyphPainter, Smoothing};
+use glyphs::GlyphPainter;
 use raster::Renderer;
 
 /// Fonts, input behavior and the painter, the same for windows and screenshots.
@@ -49,7 +49,7 @@ pub fn new_context() -> (egui::Context, Renderer) {
     });
     // Creates the fonts, so text can be measured before the first window opens.
     let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
-    let mut renderer = Renderer::new(GlyphPainter::new(painted, Smoothing::Rgb, 1.4));
+    let mut renderer = Renderer::new(GlyphPainter::new(painted, crate::platform::text_smoothing(), 1.4));
     renderer.update_textures(std::mem::take(&mut output.textures_delta));
     (ctx, renderer)
 }

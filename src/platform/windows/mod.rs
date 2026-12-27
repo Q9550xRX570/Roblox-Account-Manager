@@ -6,11 +6,14 @@ use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use crate::ui::glyphs::Smoothing;
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TASKMODAL, MessageBoxW, SPI_GETCLIENTAREAANIMATION,
-    SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    FE_FONTSMOOTHINGCLEARTYPE, FE_FONTSMOOTHINGORIENTATIONBGR, GetForegroundWindow, MB_ICONERROR, MB_OK,
+    MB_SETFOREGROUND, MB_TASKMODAL, MessageBoxW, SPI_GETCLIENTAREAANIMATION, SPI_GETFONTSMOOTHING,
+    SPI_GETFONTSMOOTHINGORIENTATION, SPI_GETFONTSMOOTHINGTYPE, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_ACTION,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
@@ -108,4 +111,23 @@ pub fn shows_animations() -> bool {
         )
     };
     result.is_err() || on.as_bool()
+}
+
+/// How the user wants text to look.
+pub fn text_smoothing() -> Smoothing {
+    let ask = |what: SYSTEM_PARAMETERS_INFO_ACTION| {
+        let mut answer = 0_u32;
+        let place = Some((&raw mut answer).cast());
+        // SAFETY: every answer fits into `answer`.
+        let known = unsafe { SystemParametersInfoW(what, 0, place, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+        known.ok().map(|()| answer)
+    };
+    let is_on = ask(SPI_GETFONTSMOOTHING).is_none_or(|on| on != 0);
+    if !is_on || ask(SPI_GETFONTSMOOTHINGTYPE).is_some_and(|kind| kind != FE_FONTSMOOTHINGCLEARTYPE) {
+        Smoothing::Gray
+    } else if ask(SPI_GETFONTSMOOTHINGORIENTATION) == Some(FE_FONTSMOOTHINGORIENTATIONBGR) {
+        Smoothing::Bgr
+    } else {
+        Smoothing::Rgb
+    }
 }
