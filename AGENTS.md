@@ -22,8 +22,9 @@ in the README). The port is the finished first step, now the user builds their o
 ## Rules
 
 - The user writes in Turkish; answer in Turkish. The program, code, comments and commits are in English.
-- Two interfaces, chosen in Settings > General: Classic (the look of the original, do not change it without being
-  asked) and Modern. New features have to fit into both.
+- Two interfaces, chosen at the first start and in Settings > General: Classic (the look of the original, do not change
+  it without being asked) and Modern. New features have to fit into both. Classic stays the one that is marked at the
+  first start, the user decided that.
 - Nothing of the original author is shown in the program: no name, links, icon or donations. Do not bring them back.
 - The license stays GPL-3.0 and the one credit line in the README stays, the license needs it.
 - Before the user decides about a feature, explain what it does in plain words. Show changes of the interface with

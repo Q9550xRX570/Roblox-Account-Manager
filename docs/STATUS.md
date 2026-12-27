@@ -31,7 +31,6 @@ Keep this short: remove what is finished and settled, the history is in git.
 ## Questions for the user
 
 - Final name and icon. "Kovan" was suggested, there was no answer yet.
-- Which interface is marked when the first start asks. Classic is now.
 - A Discord link: `DISCORD` in `src/ui/pages/accounts/mod.rs`, only Classic has a place for it.
 - Which own features come first.
 
