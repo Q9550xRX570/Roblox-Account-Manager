@@ -169,6 +169,11 @@ impl Core {
         self.request(self.window, WindowRequest::Copy(text));
     }
 
+    /// Like [`Self::copy`] for passwords and cookies.
+    pub fn copy_secret(&mut self, text: String) {
+        self.request(self.window, WindowRequest::CopySecret(text));
+    }
+
     /// Opens a web page in the browser of the system.
     pub fn open_link(&mut self, link: &str) {
         if let Err(error) = crate::platform::open_link(link) {

@@ -15,6 +15,10 @@ use tungstenite::{Message, WebSocket};
 use super::find::Browser;
 use crate::core::uuid;
 
+/// Folders of browsers start like this, a random name follows.
+const PROFILE: &str = "roblox_login_";
+/// Browsers keep one of these files open as long as they run.
+const LOCKS: [&str; 2] = ["lockfile", "parent.lock"];
 const START: Duration = Duration::from_secs(30);
 const ANSWER: Duration = Duration::from_secs(30);
 
@@ -54,6 +58,29 @@ impl Drop for Profile {
     }
 }
 
+/// Deletes folders that were left behind because the program or the computer was turned off. The
+/// accounts are still signed in there. Folders younger than `age` can belong to a browser that starts.
+pub fn delete_leftovers(temporary: &Path, age: Duration) -> usize {
+    let entries = fs::read_dir(temporary).into_iter().flatten().flatten();
+    let is_leftover = |entry: &fs::DirEntry| {
+        let name = entry.file_name();
+        let is_own = name.to_str().and_then(|name| name.strip_prefix(PROFILE)).is_some_and(uuid::is_valid);
+        // Links are not folders here.
+        let is_folder = is_own && entry.file_type().is_ok_and(|kind| kind.is_dir());
+        let changed = entry.metadata().and_then(|data| data.modified()).ok();
+        is_folder && changed.and_then(|time| time.elapsed().ok()).is_some_and(|passed| passed >= age)
+    };
+    let mut deleted = 0;
+    for folder in entries.filter(is_leftover).map(|entry| entry.path()) {
+        // Windows does not delete a file that is open.
+        let is_used = LOCKS
+            .iter()
+            .any(|name| fs::remove_file(folder.join(name)).is_err_and(|error| error.kind() != io::ErrorKind::NotFound));
+        deleted += usize::from(!is_used && fs::remove_dir_all(&folder).is_ok());
+    }
+    deleted
+}
+
 pub struct Session {
     socket: WebSocket<TcpStream>,
     child: Child,
@@ -68,7 +95,7 @@ pub struct Session {
 
 impl Session {
     pub fn start(browser: &Browser, more: &[&str]) -> Result<Self, String> {
-        let folder = std::env::temp_dir().join(format!("roblox_login_{}", uuid::new()));
+        let folder = std::env::temp_dir().join(format!("{PROFILE}{}", uuid::new()));
         fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
         let profile = Profile(folder);
         let folder = &profile.0;
@@ -362,6 +389,27 @@ fn connect(address: &str) -> Result<WebSocket<TcpStream>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_of_ended_browsers_are_deleted() {
+        let folder = tempfile::tempdir().unwrap();
+        let create = |name: &str| {
+            let path = folder.path().join(name);
+            fs::create_dir_all(path.join("Default")).unwrap();
+            fs::write(path.join("Default/Cookies"), "secret").unwrap();
+            path
+        };
+        let [ended, used] = [0, 1].map(|_| create(&format!("{PROFILE}{}", uuid::new())));
+        let others = [create("roblox_login_mine"), create("something else")];
+        fs::write(ended.join("parent.lock"), "").unwrap();
+        // Deleting a folder like a file fails, as deleting an open file does on Windows.
+        fs::create_dir(used.join("lockfile")).unwrap();
+        assert_eq!(delete_leftovers(folder.path(), Duration::from_secs(60)), 0);
+        assert_eq!(delete_leftovers(folder.path(), Duration::ZERO), 1);
+        assert!(!ended.exists());
+        assert!(used.join("Default/Cookies").exists());
+        assert!(others.iter().all(|path| path.exists()));
+    }
 
     /// Uses the browser of the development machine. Without one there is nothing to test.
     #[test]

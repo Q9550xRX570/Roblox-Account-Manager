@@ -155,7 +155,7 @@ impl Roblox {
         if self.recording && !form.core.recorder.is_on(RECORDING) {
             // Nothing was picked, the last keys work again.
             (self.recording, self.pressed) = (false, None);
-            form.core.act(|app| app.update_grid_keys(false));
+            form.core.act(|app| app.update_grid_keys(0));
         }
         let keys = grid::keys(&form.core.settings);
         let caption = match (self.recording, &self.pressed) {
@@ -215,7 +215,7 @@ mod tests {
         let world = World::new(folder.path());
         Settings::new(folder.path()).save(grid::ENABLED, true).unwrap();
         let mut stage = stage(folder.path(), Section::Roblox);
-        stage.app.update_grid_keys(false);
+        stage.app.update_grid_keys(0);
         let keys = |text: &str| vec![Shortcut::from_text(text).unwrap()];
         assert_eq!(world.shortcuts(), keys("Ctrl+Shift+A"));
 
@@ -247,6 +247,17 @@ mod tests {
             assert_eq!(world.shortcuts(), keys("Ctrl+F2"), "{way}");
             assert!(!stage.app.key(WindowKey::Main, &ctrl("f4", false)));
         }
+
+        // Another program has the keys for a moment at the start.
+        stage.app.release_grid_keys();
+        let other = grid::register("Ctrl+F2").unwrap();
+        stage.app.update_grid_keys(1000);
+        stage.settle();
+        assert!(stage.app.core.grid_keys.is_none());
+        assert!(stage.app.core.settings.flag(grid::ENABLED, false));
+        assert_eq!(stage.dialog(), WindowKey::Main);
+        drop(other);
+        assert!(stage.wait(|app| app.core.grid_keys.is_some()));
 
         // The keys are used by another program.
         let other = grid::register("Ctrl+F6").unwrap();

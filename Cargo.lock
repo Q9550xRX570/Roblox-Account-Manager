@@ -1949,6 +1949,7 @@ name = "roblox-account-manager"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "arboard",
  "base64",
  "chrono",
  "egui",

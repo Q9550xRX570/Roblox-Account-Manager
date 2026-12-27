@@ -1,6 +1,7 @@
 //! The program from the password window to the end.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -11,11 +12,12 @@ use super::raster::Backdrop;
 use super::recorder::KeyInput;
 use super::splash::{self, Splash};
 use super::style::style;
-use super::unlock::{Unlock, Unlocked};
+use super::unlock::{self, Unlock, Unlocked};
 use super::window::{WindowKey, WindowNews, WindowRequest, WindowSpec};
 use crate::accounts::AccountStore;
 use crate::accounts::store::StartupError;
-use crate::features::{diagnostics, updater};
+use crate::features::{browser, diagnostics, updater};
+use crate::platform::Instance;
 use crate::say;
 
 pub enum End {
@@ -34,6 +36,8 @@ pub struct Program {
     locked: Option<Unlock>,
     app: Option<App>,
     end: Option<End>,
+    /// The user started another copy, which wants this one to be seen.
+    called: Arc<AtomicBool>,
 }
 
 impl Program {
@@ -44,8 +48,16 @@ impl Program {
         store: Option<AccountStore>,
         smoke_test: bool,
     ) -> Self {
-        let mut program =
-            Self { data_dir: data_dir.to_owned(), waker, tasks, smoke_test, locked: None, app: None, end: None };
+        let mut program = Self {
+            data_dir: data_dir.to_owned(),
+            waker,
+            tasks,
+            smoke_test,
+            locked: None,
+            app: None,
+            end: None,
+            called: Arc::default(),
+        };
         match store {
             Some(store) => program.open(store),
             None => {
@@ -54,6 +66,18 @@ impl Program {
             }
         }
         program
+    }
+
+    /// Comes to the front whenever the user starts another copy.
+    pub fn listen(&mut self, instance: Instance) {
+        let (called, waker) = (self.called.clone(), self.waker.clone());
+        let listening = instance.listen(move || {
+            called.store(true, Ordering::Release);
+            waker.wake();
+        });
+        if let Err(error) = listening {
+            say!("[WARNING] Another copy of the program will not be noticed: {error}");
+        }
     }
 
     fn open(&mut self, store: AccountStore) {
@@ -73,6 +97,7 @@ impl Program {
         }
         app.start_services();
         updater::clean_up(app.core.program.clone());
+        browser::clean_up();
         app.core.after(Duration::from_millis(500), App::check_for_updates_at_start);
         app.core.after(Duration::from_millis(2500), App::check_cookies_at_start);
         if let Some(path) = recovered {
@@ -149,7 +174,11 @@ impl Shell for Program {
         if let Some(locked) = &mut self.locked {
             locked.tick();
         }
-        self.app.as_mut()?.tick(now)
+        let app = self.app.as_mut()?;
+        if self.called.swap(false, Ordering::AcqRel) {
+            app.come_back();
+        }
+        app.tick(now)
     }
 
     fn key(&mut self, window: WindowKey, input: &KeyInput) -> bool {
@@ -157,7 +186,11 @@ impl Shell for Program {
     }
 
     fn requests(&mut self) -> Vec<(WindowKey, WindowRequest)> {
-        self.app.as_mut().map(App::requests).unwrap_or_default()
+        match &mut self.app {
+            Some(app) => app.requests(),
+            None if self.called.swap(false, Ordering::AcqRel) => vec![(unlock::PASSWORD, WindowRequest::Focus)],
+            None => Vec::new(),
+        }
     }
 
     fn finished(&self) -> bool {

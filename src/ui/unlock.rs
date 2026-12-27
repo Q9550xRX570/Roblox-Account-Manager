@@ -18,7 +18,7 @@ use crate::platform;
 use crate::platform::files::{self, FileRequest};
 
 const FONT: Font = Font::regular(11.0);
-const PASSWORD: WindowKey = WindowKey::Dialog(1);
+pub const PASSWORD: WindowKey = WindowKey::Dialog(1);
 const QUESTION: WindowKey = WindowKey::Dialog(2);
 const HELP: [&str; 2] = [
     "Unfortunately, there is no password recovery.",

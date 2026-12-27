@@ -1,5 +1,7 @@
 //! Keeps the program running next to the clock while its windows are hidden.
 
+use std::time::Duration;
+
 use crate::core::Failure;
 use crate::platform::tray::{Tray, TrayError, TrayEvent};
 use crate::say;
@@ -7,33 +9,60 @@ use crate::ui::app::App;
 use crate::ui::main_window::TITLE;
 
 pub const SETTING: &str = "hide_to_system_tray";
+const RETRY: &str = "tray";
+
+/// How often something is tried again that Windows refuses at the start, and the pause between.
+pub const START_TRIES: u32 = 12;
+pub const START_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 5000 });
 
 impl App {
     /// Shows or removes the icon and remembers the choice.
     pub fn set_tray(&mut self, on: bool) {
+        self.core.stop_timer(RETRY);
         if !on {
             self.tray = None;
             self.main.visible = true;
             return self.core.save_setting(SETTING, false);
         }
-        if self.tray.is_none() {
-            let tasks = self.core.tasks.clone();
-            let tell = move |event| {
-                tasks.post(move |app| match event {
-                    TrayEvent::Show => app.show_windows(),
-                    TrayEvent::Exit => app.exit(),
-                });
-            };
-            let icon = Some(self.core.data_dir.join("icon.ico")).filter(|file| file.is_file());
-            match Tray::new(TITLE, icon, tell) {
-                Ok(tray) => self.tray = Some(tray),
-                Err(error) => {
-                    self.core.save_setting(SETTING, false);
-                    return self.core.show_failure(&explain(error));
-                }
-            }
+        let result = self.show_tray();
+        self.core.save_setting(SETTING, result.is_ok());
+        if let Err(error) = result {
+            self.core.show_failure(&explain(error));
         }
-        self.core.save_setting(SETTING, true);
+    }
+
+    /// Shows the icon at the start of the program. The clock may not be there yet when the program
+    /// starts together with Windows, so the setting stays and it is tried again.
+    pub fn start_tray(&mut self, tries: u32) {
+        match self.show_tray() {
+            Ok(()) => {}
+            Err(_) if tries > 0 => {
+                self.core.restart_timer(RETRY, START_PAUSE, move |app| app.start_tray(tries - 1));
+            }
+            Err(error) => self.core.show_failure(&explain(error)),
+        }
+    }
+
+    fn show_tray(&mut self) -> Result<(), TrayError> {
+        if self.tray.is_some() {
+            return Ok(());
+        }
+        let tasks = self.core.tasks.clone();
+        let tell = move |event| {
+            tasks.post(move |app| match event {
+                TrayEvent::Show => app.show_windows(),
+                TrayEvent::Exit => app.exit(),
+            });
+        };
+        let icon = Some(self.core.data_dir.join("icon.ico")).filter(|file| file.is_file());
+        self.tray = Some(Tray::new(TITLE, icon, tell)?);
+        Ok(())
+    }
+
+    /// The user started the program again while it is running.
+    pub fn come_back(&mut self) {
+        self.main.visible = true;
+        self.bring_to_front();
     }
 
     /// The close button: hides the windows when there is another way back to them.

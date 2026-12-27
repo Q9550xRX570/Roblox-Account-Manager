@@ -10,7 +10,7 @@ use ram::accounts::AccountStore;
 use ram::accounts::store::StartupError;
 use ram::core::paths::{self, DATA_DIR_ENV, Locations};
 use ram::core::{APP_VERSION, Settings};
-use ram::features::diagnostics;
+use ram::features::{diagnostics, instance};
 use ram::platform;
 use ram::say;
 use ram::ui::app::{App, Tasks};
@@ -23,7 +23,8 @@ const ICON: &[u8] = include_bytes!("../assets/icon.ico");
 fn main() -> ExitCode {
     let (mut arguments, folder) = paths::take_data_dir_argument(std::env::args_os().skip(1));
     let smoke_test = arguments.iter().any(|argument| argument == "--smoke-test");
-    arguments.retain(|argument| argument != "--smoke-test");
+    let is_restarted = arguments.iter().any(|argument| argument == instance::RESTARTED);
+    arguments.retain(|argument| argument != "--smoke-test" && argument != instance::RESTARTED);
 
     let mut locations = Locations::from_system();
     if let Some(folder) = folder {
@@ -39,7 +40,7 @@ fn main() -> ExitCode {
     }
     platform::set_program_id("q9550xrx570.robloxaccountmanager");
 
-    let code = match run(&data_dir, &settings, smoke_test) {
+    let code = match run(&data_dir, &settings, smoke_test, is_restarted) {
         Ok(End::Quit) => 0,
         Ok(End::Restart(forgets)) => restart(&arguments, &data_dir, forgets),
         Ok(End::Failed(error)) => {
@@ -59,8 +60,15 @@ fn main() -> ExitCode {
     ExitCode::from(code as u8)
 }
 
-fn run(data_dir: &Path, settings: &Settings, smoke_test: bool) -> Result<End, String> {
+fn run(data_dir: &Path, settings: &Settings, smoke_test: bool, is_restarted: bool) -> Result<End, String> {
     std::fs::create_dir_all(data_dir).map_err(|error| format!("{}: {error}", data_dir.display()))?;
+    let instance = match instance::claim(data_dir, is_restarted) {
+        instance::Claim::Free(instance) => instance,
+        instance::Claim::Taken => {
+            say!("[INFO] The program is open already, its window comes to the front.");
+            return Ok(End::Quit);
+        }
+    };
     if settings.get("discord_webhook").is_some()
         && let Err(error) = settings.remove("discord_webhook")
     {
@@ -91,7 +99,10 @@ fn run(data_dir: &Path, settings: &Settings, smoke_test: bool) -> Result<End, St
     };
     let icon = std::fs::read(data_dir.join("icon.ico")).ok();
     let icon = icon.and_then(|bytes| image::load_from_memory(&bytes).ok()).or_else(|| image::load_from_memory(ICON).ok());
-    let program = Program::new(data_dir, host::waker(&event_loop), tasks, store, smoke_test);
+    let mut program = Program::new(data_dir, host::waker(&event_loop), tasks, store, smoke_test);
+    if let Some(instance) = instance {
+        program.listen(instance);
+    }
     let (program, result) = host::run(event_loop, icon.map(|icon| icon.into_rgba8()), motion, program);
     let end = program.finish();
     result.map(|()| end)
@@ -133,7 +144,7 @@ fn explain(error: &StartupError) {
 fn restart(arguments: &[OsString], data_dir: &Path, forgets_folder: bool) -> i32 {
     let started = std::env::current_exe().and_then(|program| {
         let mut command = Command::new(program);
-        command.args(arguments);
+        command.args(arguments).arg(instance::RESTARTED);
         if forgets_folder { command.env_remove(DATA_DIR_ENV) } else { command.env(DATA_DIR_ENV, data_dir) };
         command.spawn()
     });

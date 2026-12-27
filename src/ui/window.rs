@@ -88,4 +88,6 @@ pub enum WindowRequest {
     Minimize,
     /// Put a text on the clipboard.
     Copy(String),
+    /// The same for passwords and cookies, Windows does not remember them.
+    CopySecret(String),
 }

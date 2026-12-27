@@ -33,6 +33,8 @@ The features of the original are ported, except the removed ones below. Open:
   `cargo check --all-targets --target x86_64-pc-windows-gnu`. `.github/workflows/build.yml` builds the exe.
 - Do not run plain `cargo fmt`, it changes files that are formatted by hand. Only edited files:
   `rustfmt --edition 2024 --config-path rustfmt.toml --config skip_children=true <files>`
+- Wine can try the Windows build. Start it with `env -i HOME=/root PATH=$PATH ...`, a variable of the cloud session
+  makes its server crash otherwise.
 - Look at pages without a window: `cargo run --example screens -- <out> <data folder> [scale] [part]...`
 - Commit and push after every small step. Look at `git status` first, tests with Wine can leave files here.
 
@@ -49,5 +51,10 @@ The features of the original are ported, except the removed ones below. Open:
 - The user removed the Account Creator, the Roblox downloader and the WebSocket server. A different way for other
   programs to control this one may come later. The Headless Manager stays.
 - "Wipe All Data" deletes only known files of the program.
+- A problem that can pass, above all right after Windows has started, never turns a setting off. Multi Roblox waits for
+  Roblox to close, the tray icon and the grid keys are tried again for a minute.
+- One copy of the program for each data folder (`src/features/instance.rs`), a second one shows the first and ends.
+- A file that is there but cannot be read is never overwritten (`src/core/atomic.rs`).
+- Passwords and cookies are copied with `core.copy_secret`, which keeps them out of the clipboard history.
 - No Selenium or ChromeDriver. The format of saved and encrypted files stays the one of the original. The data folder is
   `%LOCALAPPDATA%\RobloxAccountManager`, the folder of the original is not touched.

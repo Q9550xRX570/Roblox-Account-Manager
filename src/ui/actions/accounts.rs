@@ -179,7 +179,11 @@ impl App {
             .collect();
         let field = what.name();
         if let [name] = names {
-            self.core.copy(lines.concat());
+            let text = lines.concat();
+            match what {
+                Copied::Username => self.core.copy(text),
+                _ => self.core.copy_secret(text),
+            }
             say!("[INFO] Copied {field} for {name} to clipboard");
             return;
         }

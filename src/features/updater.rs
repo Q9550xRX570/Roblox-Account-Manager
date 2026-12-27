@@ -143,11 +143,9 @@ fn verify(path: &Path, asset: &Asset) -> Result<(), String> {
         }
         hash.update(&buffer[..count]);
     }
-    let Some(expected) = asset.digest.to_lowercase().strip_prefix("sha256:").map(|hash| hash.trim().to_owned())
-    else {
-        say!("[WARNING] The release does not publish a SHA-256 checksum, so only the size was verified.");
-        return Ok(());
-    };
+    let digest = asset.digest.to_lowercase();
+    // GitHub calculates it for every file.
+    let expected = digest.strip_prefix("sha256:").ok_or("The release has no checksum for the update.")?.trim();
     let actual: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
     if actual != expected {
         return Err("The downloaded update does not match the checksum published for the release.".into());
@@ -168,8 +166,8 @@ pub fn update(program: &Path, progress: impl Fn(u8)) -> Result<(), String> {
     let release = find_release().map_err(|failure| failure.message)?;
     let asset = release.as_ref().and_then(find_asset);
     let asset = asset.ok_or("No Roblox Account Manager executable was found in the latest release.")?;
-    if !asset.url.starts_with("https://github.com/") {
-        return Err("The update download address is not a github.com HTTPS link.".into());
+    if !asset.url.starts_with(&format!("https://github.com/{REPOSITORY}/releases/download/")) {
+        return Err("The update download address does not belong to the releases of this program.".into());
     }
     say!("[INFO] Downloading {} from {}", asset.name, asset.url);
     progress(2);
@@ -302,9 +300,10 @@ mod tests {
                 testing::reply(200, "").map(|reply| Reply { body: body.into(), ..reply })
             });
         };
-        let good = "https://github.com/new.exe";
+        let good = "https://github.com/Q9550xRX570/Roblox-Account-Manager/releases/download/v9.0/new.exe";
         for (url, digest, body, problem) in [
-            ("https://example.com/new.exe", hash("MZ new"), "MZ new", "not a github.com"),
+            ("https://example.com/new.exe", hash("MZ new"), "MZ new", "does not belong to the releases"),
+            ("https://github.com/somebody/else/new.exe", hash("MZ new"), "MZ new", "does not belong to the releases"),
             (good, hash("MZ new"), "MZ longer", "the release lists 6"),
             (good, hash("MZ new"), "ZM new", "not a Windows executable"),
             (good, hash("MZ new"), "MZ bad", "does not match the checksum"),
@@ -315,6 +314,8 @@ mod tests {
             assert_eq!(fs::read(&program).unwrap(), b"MZ old");
             assert!(!beside(&program, ".new").exists());
         }
+        serve(good, String::new(), "MZ new");
+        assert!(update(&program, |_| {}).unwrap_err().contains("no checksum"));
         serve(good, format!("sha256:{}", hash("MZ new")), "MZ new");
         let steps = RefCell::new(Vec::new());
         assert_eq!(update(&program, |step| steps.borrow_mut().push(step)), Ok(()));

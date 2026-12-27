@@ -7,7 +7,10 @@ use crate::features::grid;
 use crate::features::roblox_settings::{RobloxSettings, State};
 use crate::roblox::launch;
 use crate::say;
+use crate::ui::actions::tray::START_PAUSE;
 use crate::ui::app::App;
+
+const RETRY: &str = "grid keys";
 
 impl App {
     /// Starts or stops the renaming of windows as the settings say.
@@ -29,23 +32,25 @@ impl App {
     }
 
     pub fn set_window_grid(&mut self, on: bool) {
-        self.update_grid_keys(true);
+        self.update_grid_keys(0);
         if !on {
             say!("[Window Grid] Keybind disabled.");
         }
     }
 
     pub fn release_grid_keys(&mut self) {
+        self.core.stop_timer(RETRY);
         self.core.grid_keys = None;
     }
 
     pub fn set_grid_keys(&mut self, keys: &str) {
         self.core.save_setting(grid::KEYS, keys);
-        self.update_grid_keys(true);
+        self.update_grid_keys(0);
     }
 
-    /// Makes the keys of the window grid work as the settings say.
-    pub fn update_grid_keys(&mut self, report: bool) {
+    /// Makes the keys of the window grid work as the settings say. Another program can have them for
+    /// a moment when Windows has just started, so they are tried again some times.
+    pub fn update_grid_keys(&mut self, tries: u32) {
         self.release_grid_keys();
         if !self.core.settings.flag(grid::ENABLED, false) {
             return;
@@ -70,11 +75,12 @@ impl App {
             }
         }
         if self.core.grid_keys.is_none() {
+            if tries > 0 {
+                return self.core.restart_timer(RETRY, START_PAUSE, move |app| app.update_grid_keys(tries - 1));
+            }
             self.core.save_setting(grid::ENABLED, false);
         }
-        if report {
-            self.core.show_failure(&failure);
-        }
+        self.core.show_failure(&failure);
     }
 
     /// The keys of the window grid were pressed, in whatever program.

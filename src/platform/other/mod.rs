@@ -167,6 +167,25 @@ pub fn restart_as_admin(_owner: isize, _arguments: &[String]) -> io::Result<()> 
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// Other systems do not look for other copies.
+pub struct Instance {
+    pub is_first: bool,
+}
+
+impl Instance {
+    pub fn claim(_name: &str) -> io::Result<Self> {
+        Ok(Self { is_first: true })
+    }
+
+    pub fn call(&self) -> io::Result<()> {
+        Ok(())
+    }
+
+    pub fn listen(self, _called: impl Fn() + Send + 'static) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 pub struct NamedMutex {
     pub owned: bool,
 }
@@ -220,6 +239,16 @@ impl ColorPick {
     pub fn is_done(&self) -> bool {
         false
     }
+}
+
+/// The text is gone when this program ends.
+pub fn copy_secret(text: String) -> Result<(), String> {
+    static CLIPBOARD: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
+    let mut clipboard = CLIPBOARD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if clipboard.is_none() {
+        *clipboard = Some(arboard::Clipboard::new().map_err(|error| error.to_string())?);
+    }
+    clipboard.as_mut().map_or(Ok(()), |clipboard| clipboard.set_text(text)).map_err(|error| error.to_string())
 }
 
 pub fn set_program_id(_id: &str) {}

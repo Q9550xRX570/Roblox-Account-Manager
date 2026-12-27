@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 
 use crate::core::{Stop, paths};
+use crate::features::instance;
 use crate::features::multi_roblox::{Method, Refusal};
 use crate::platform::process::close_roblox;
 use crate::platform::{active_window, security};
@@ -122,7 +123,7 @@ impl App {
             let folder = app.core.data_dir.clone().into_os_string();
             let arguments: Vec<String> = arguments
                 .into_iter()
-                .chain([OsString::from("--data-dir"), folder])
+                .chain([OsString::from(instance::RESTARTED), OsString::from("--data-dir"), folder])
                 .map(|argument| argument.to_string_lossy().into_owned())
                 .collect();
             let owner = active_window();

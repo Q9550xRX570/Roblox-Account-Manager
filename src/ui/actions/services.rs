@@ -28,14 +28,14 @@ impl App {
         self.update_multi_roblox();
         self.update_ram_boost();
         self.update_renamer();
-        self.update_grid_keys(false);
+        self.update_grid_keys(tray::START_TRIES);
         if self.core.settings.flag(INSTALLER_FIX, false) {
             self.set_installer_fix(true);
         }
         self.apply_saved_roblox_settings();
         self.check_chromium();
         if self.core.settings.flag(tray::SETTING, false) {
-            self.set_tray(true);
+            self.start_tray(tray::START_TRIES);
         }
     }
 

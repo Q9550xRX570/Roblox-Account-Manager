@@ -19,6 +19,7 @@ path = "src/main.rs"
 
 [dependencies]
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+arboard = { version = "3.7", default-features = false }
 base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 egui = { version = "0.38.1", default-features = false }

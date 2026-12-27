@@ -19,6 +19,7 @@ use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
 mod color_pick;
 mod files;
+mod instance;
 mod keys;
 pub mod machine;
 mod processes;
@@ -29,6 +30,7 @@ mod video;
 
 pub use color_pick::ColorPick;
 pub use files::{choose_file, create_shortcut};
+pub use instance::Instance;
 pub use keys::{GlobalShortcut, is_shortcut, key_of};
 pub use processes::{command_line, description, file_users, kill_process, processes, trim_memory};
 pub use screen::{
@@ -84,6 +86,15 @@ pub fn open_link(link: &str) -> io::Result<()> {
     // Values up to 32 are errors.
     let code = result.0 as isize;
     if code > 32 { Ok(()) } else { Err(io::Error::from_raw_os_error(code as i32)) }
+}
+
+/// Puts a text on the clipboard that is not kept in its history and not sent to other computers.
+pub fn copy_secret(text: String) -> Result<(), String> {
+    use arboard::SetExtWindows;
+    let result = arboard::Clipboard::new().and_then(|mut clipboard| {
+        clipboard.set().exclude_from_monitoring().exclude_from_cloud().exclude_from_history().text(text)
+    });
+    result.map_err(|error| error.to_string())
 }
 
 /// The window the user works with.

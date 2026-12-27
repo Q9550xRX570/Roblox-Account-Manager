@@ -116,6 +116,17 @@ fn login_script(username: &str, password: &str) -> String {
     )
 }
 
+/// Deletes what browsers of an earlier start left behind, for example after a crash.
+pub fn clean_up() {
+    let work = || {
+        let deleted = session::delete_leftovers(&std::env::temp_dir(), Duration::from_secs(60));
+        if deleted > 0 {
+            say!("[INFO] Deleted {deleted} folder(s) of browsers that were not closed properly.");
+        }
+    };
+    let _ = thread::Builder::new().name("browser-clean-up".into()).spawn(work);
+}
+
 impl Browsers {
     pub fn new(data_dir: &Path, store: Arc<AccountStore>, settings: Settings) -> Self {
         Self { store, settings, data_dir: data_dir.to_owned(), stop: Stop::new(), open: AtomicUsize::new(0) }

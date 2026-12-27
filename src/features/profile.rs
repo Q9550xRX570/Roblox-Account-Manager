@@ -6,9 +6,12 @@ use std::path::Path;
 
 use crate::features::diagnostics;
 
-const FILES: [&str; 11] = [
+const FILES: [&str; 13] = [
     "saved_accounts.json",
     "saved_accounts.json.bak",
+    // Left behind when the computer was turned off while the accounts were saved.
+    "saved_accounts.json.tmp",
+    "saved_accounts.json.bak.tmp",
     "ui_settings.json",
     "groups.json",
     "favorites.json",

@@ -22,6 +22,7 @@ use super::recorder::KeyInput;
 use super::widgets::motion::{Motion, set_motion};
 use super::window::{Placement, WindowKey, WindowNews, WindowRequest, WindowSpec};
 use crate::platform::screen;
+use crate::say;
 
 /// The program behind the windows.
 pub trait Shell {
@@ -234,6 +235,11 @@ impl<S: Shell> Host<S> {
                 }
                 WindowRequest::Minimize => open.window.set_minimized(true),
                 WindowRequest::Copy(text) => open.input.set_clipboard_text(text),
+                WindowRequest::CopySecret(text) => {
+                    if let Err(error) = crate::platform::copy_secret(text) {
+                        say!("[ERROR] Could not copy to the clipboard: {error}");
+                    }
+                }
             }
         }
     }
