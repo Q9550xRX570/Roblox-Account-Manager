@@ -52,7 +52,7 @@ fn function(library: HMODULE, name: PCSTR) -> Result<unsafe extern "system" fn()
 }
 
 fn text(error: windows::core::Error) -> String {
-    error.message()
+    error.to_string()
 }
 
 impl Videos {
@@ -195,4 +195,29 @@ fn copy(bytes: &[u8], layout: &Layout) -> Option<RgbaImage> {
         }
     }
     RgbaImage::from_raw(layout.width as u32, layout.height as u32, pixels)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_video_is_read() {
+        // Needs decoders, which are not on every Windows and not in Wine.
+        let videos = match Videos::new() {
+            Ok(videos) if std::env::var_os("WINEPREFIX").is_none() => videos,
+            _ => return eprintln!("skipped"),
+        };
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/test/red.mp4");
+        let mut video = videos.open(&file).unwrap();
+        let mut pictures = 0;
+        while let Some((picture, length)) = video.next().unwrap() {
+            assert_eq!(picture.dimensions(), (64, 36));
+            let [red, green, blue, _] = picture.get_pixel(32, 18).0;
+            assert!(red > 200 && green < 50 && blue < 50, "{red} {green} {blue}");
+            assert_eq!(length.as_millis(), 100);
+            pictures += 1;
+        }
+        assert_eq!(pictures, 5);
+    }
 }

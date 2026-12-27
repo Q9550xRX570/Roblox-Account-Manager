@@ -27,7 +27,10 @@ jobs:
             ~/.cargo/registry
             target
           key: windows-${{ hashFiles('Cargo.lock') }}
+      - name: Build the tests
+        run: cargo test --lib --locked --no-run
       - name: Test
+        timeout-minutes: 5
         run: cargo test --lib --locked
       - name: Build
         run: cargo build --release --locked

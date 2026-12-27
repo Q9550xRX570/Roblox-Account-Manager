@@ -367,7 +367,7 @@ mod tests {
     #[test]
     fn a_real_browser_can_be_controlled() {
         let program = PathBuf::from("/opt/pw-browsers/chromium");
-        if !program.exists() {
+        if cfg!(windows) || !program.exists() {
             return;
         }
         let browser = Browser { label: "Chromium", program, is_firefox: false };
