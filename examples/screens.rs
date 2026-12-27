@@ -252,6 +252,8 @@ fn presets(stage: &mut Pictures, name: &str, button: (f32, f32), entry: (f32, f3
     stage.click((500.0, 20.0));
     launcher.stop_batches();
     let _ = batch.join();
+    // The settings are drawn later.
+    stage.app.core.settings.save("launch_delay_seconds", 0.5).unwrap();
 }
 
 fn dialogs(stage: &mut Pictures) {

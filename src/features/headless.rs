@@ -11,7 +11,7 @@ use super::clients::{self, Owners};
 use crate::accounts::store::AccountStore;
 use crate::core::{Settings, Stop, StopGuard};
 use crate::platform::process::Identity;
-use crate::platform::screen::{self, Window};
+use crate::platform::screen::{self, Handle, Window};
 use crate::roblox::api;
 use crate::say;
 
@@ -62,6 +62,9 @@ pub struct Client {
     kept: bool,
     /// Shown for a moment by Anti-AFK.
     paused: bool,
+    /// The windows that were hidden. They stay known when their title, the note or the name changes, so
+    /// they always come back.
+    own: Vec<Handle>,
 }
 
 impl Client {
@@ -69,14 +72,22 @@ impl Client {
         let mut windows = screen::windows_of(&[self.identity.pid]);
         windows.retain(|window| {
             let title = window.title.as_str();
-            title == "Roblox" || title == self.username || !title.is_empty() && title == self.note
+            let is_named = title == "Roblox" || title == self.username || !title.is_empty() && title == self.note;
+            is_named || self.own.contains(&window.handle)
         });
         windows
     }
 
-    fn hide(&self) {
+    fn remember(&mut self, window: Handle) {
+        if !self.own.contains(&window) {
+            self.own.push(window);
+        }
+    }
+
+    fn hide(&mut self) {
         for window in self.windows() {
             screen::hide_window(window.handle);
+            self.remember(window.handle);
         }
     }
 
@@ -238,6 +249,7 @@ impl HeadlessManager {
         for client in self.clients().iter().filter(|client| client.hidden && !client.paused) {
             for window in client.windows().iter().filter(|window| window.visible) {
                 screen::hide_window(window.handle);
+                self.change(&[client.identity.pid], |client| client.remember(window.handle));
             }
         }
     }
@@ -267,16 +279,23 @@ impl HeadlessManager {
                     None => continue,
                 },
             };
-            let (identity, user_id) = (client.identity, user_id.clone());
-            found.push(Client { identity, user_id, username, note, hidden: false, kept: false, paused: false });
+            let (identity, user_id, own) = (client.identity, user_id.clone(), Vec::new());
+            found.push(Client { identity, user_id, username, note, hidden: false, kept: false, paused: false, own });
         }
 
         let mut state = lock(&self.state);
         let Some(state) = state.as_mut() else { return };
         let before = std::mem::take(&mut state.clients);
-        for mut client in found {
+        // An account can be deleted while its client goes on. Its window may be hidden, so it stays in the list.
+        let mut nameless = before.clone();
+        nameless.retain(|known| {
+            running.iter().any(|client| client.identity == known.identity)
+                && !found.iter().any(|client| client.identity == known.identity)
+        });
+        for mut client in found.into_iter().chain(nameless) {
             if let Some(known) = before.iter().find(|known| known.identity == client.identity) {
                 (client.hidden, client.kept, client.paused) = (known.hidden, known.kept, known.paused);
+                client.own.clone_from(&known.own);
             }
             let automatic = state.auto_hide.contains(&client.username.to_lowercase());
             if automatic && !client.hidden && !client.kept {
@@ -342,6 +361,48 @@ mod tests {
         manager.stop();
         assert!(world.is_visible(own));
         assert!(!manager.is_on());
+    }
+
+    #[test]
+    fn hidden_windows_always_come_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let world = World::new(folder.path());
+        let store = store(folder.path());
+        store.set_note("A", "main").unwrap();
+        let owners = Arc::new(Owners::new(store.clone()));
+        let manager = Arc::new(HeadlessManager::new(store.clone(), owners, Settings::new(folder.path()), || {}));
+        let state = State { clients: Vec::new(), auto_hide: HashSet::new(), stop: StopGuard::default() };
+        *lock(&manager.state) = Some(state);
+        world.start(1, 1000.0, "");
+        world.log(1001, "a", "userid:11,");
+        let window = world.window(1, "main");
+        manager.scan();
+        manager.set_hidden(&[1], true);
+        assert!(!world.is_visible(window));
+
+        // The window keeps the old note as its title.
+        store.set_note("A", "other").unwrap();
+        manager.scan();
+        screen::show_window(window);
+        manager.check();
+        assert!(!world.is_visible(window));
+        manager.set_hidden(&[1], false);
+        assert!(world.is_visible(window));
+
+        // Without the account nobody knows the name when Roblox does not answer.
+        manager.set_hidden(&[1], true);
+        store.delete("A").unwrap();
+        manager.scan();
+        assert_eq!(manager.clients().len(), 1);
+        manager.stop();
+        assert!(world.is_visible(window));
+
+        // A client that has ended is forgotten.
+        *lock(&manager.state) =
+            Some(State { clients: Vec::new(), auto_hide: HashSet::new(), stop: StopGuard::default() });
+        world.end(1);
+        manager.scan();
+        assert!(manager.clients().is_empty());
     }
 
     #[test]
