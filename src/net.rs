@@ -240,7 +240,7 @@ impl Request {
     }
 }
 
-/// Lets tests answer requests of their own thread.
+/// Lets tests answer requests of their own thread. Without an answer only this computer can be reached.
 #[cfg(test)]
 pub mod testing {
     use std::cell::RefCell;
@@ -258,7 +258,9 @@ pub mod testing {
     }
 
     pub fn answer(request: &Request) -> Option<Result<Reply, NetError>> {
-        ANSWER.with(|slot| slot.borrow_mut().as_mut().map(|answer| answer(request)))
+        let answered = ANSWER.with(|slot| slot.borrow_mut().as_mut().map(|answer| answer(request)));
+        let is_local = request.url.starts_with("http://127.0.0.1");
+        answered.or_else(|| (!is_local).then(|| Err(NetError::Unreachable("Tests stay offline".into()))))
     }
 
     pub fn reply(status: u16, body: &str) -> Result<Reply, NetError> {
@@ -277,6 +279,12 @@ mod tests {
     use std::net::TcpListener;
 
     use super::*;
+
+    #[test]
+    fn tests_stay_offline() {
+        let error = Request::get("https://example.com/").send().unwrap_err();
+        assert!(matches!(error, NetError::Unreachable(text) if text == "Tests stay offline"));
+    }
 
     /// Answers one request with the given text and returns what was asked.
     fn serve(answer: &'static str) -> (String, std::thread::JoinHandle<String>) {
