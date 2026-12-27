@@ -14,12 +14,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR, w};
 
 mod files;
+mod keys;
 pub mod machine;
 mod processes;
 mod screen;
 mod security;
 
 pub use files::{choose_file, create_shortcut};
+pub use keys::{GlobalShortcut, is_shortcut, key_of};
 pub use processes::{command_line, description, file_users, kill_process, processes, trim_memory};
 pub use screen::{
     conceal_window, cursor, focus_window, foreground_window, frame_of, hide_window, maximize_window, place_window,

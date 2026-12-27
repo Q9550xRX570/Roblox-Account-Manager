@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chrono::DateTime;
 
-use crate::platform::keys::Press;
+use crate::platform::keys::{Press, Shortcut};
 use crate::platform::process::{Identity, Running};
 use crate::platform::screen::{Handle, ScreenArea, Window, WindowPlacement};
 
@@ -47,6 +47,7 @@ struct State {
     admin: bool,
     mutexes: Vec<String>,
     locks: Vec<PathBuf>,
+    shortcuts: Vec<Shortcut>,
     /// What programs have open: the ID, the value and the description.
     handles: Vec<(u32, String, String)>,
 }
@@ -64,6 +65,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     admin: false,
     mutexes: Vec::new(),
     locks: Vec::new(),
+    shortcuts: Vec::new(),
     handles: Vec::new(),
 });
 /// Only one test at a time can have programs.
@@ -190,6 +192,11 @@ impl World {
     /// The names this program has.
     pub fn mutexes(&self) -> Vec<String> {
         state().mutexes.clone()
+    }
+
+    /// The key combinations that work in every program.
+    pub fn shortcuts(&self) -> Vec<Shortcut> {
+        state().shortcuts.clone()
     }
 
     /// Gives a program an object. The description is what Handle64 shows.
@@ -374,6 +381,35 @@ pub fn resize_window(window: Handle, width: i32, height: i32) -> Option<[i32; 2]
 
 pub fn stack_window(window: Handle, _behind: Option<Handle>, x: i32, y: i32) -> bool {
     with(window, |open| open.position = [x, y]).is_some()
+}
+
+/// The keyboard is a Turkish one.
+pub fn key_of(letter: char) -> Option<u16> {
+    match letter {
+        'ı' => Some(0x49),
+        'i' => Some(0xDE),
+        'ş' => Some(0xBA),
+        letter => letter.is_ascii_alphanumeric().then(|| letter.to_ascii_uppercase() as u16),
+    }
+}
+
+pub struct GlobalShortcut(Shortcut);
+
+impl GlobalShortcut {
+    pub fn register(shortcut: Shortcut) -> io::Result<Self> {
+        let mut state = state();
+        if state.shortcuts.contains(&shortcut) {
+            return Err(io::Error::from_raw_os_error(1409));
+        }
+        state.shortcuts.push(shortcut);
+        Ok(Self(shortcut))
+    }
+}
+
+impl Drop for GlobalShortcut {
+    fn drop(&mut self) {
+        state().shortcuts.retain(|shortcut| *shortcut != self.0);
+    }
 }
 
 pub fn is_admin() -> bool {

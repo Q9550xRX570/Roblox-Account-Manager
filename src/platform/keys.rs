@@ -1,5 +1,11 @@
 //! Names of keys, as they are saved in the settings, and what Windows calls them.
 
+#[cfg(test)]
+pub use super::fake::{GlobalShortcut, key_of};
+pub use super::system::is_shortcut;
+#[cfg(not(test))]
+pub use super::system::{GlobalShortcut, key_of};
+
 /// Something the program can press for the user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
@@ -85,6 +91,40 @@ pub struct Shortcut {
 }
 
 impl Shortcut {
+    /// The name of a key in a shortcut. `None` when the program does not know it.
+    pub fn name_of(key: &str) -> Option<String> {
+        let mut letters = key.chars();
+        if let (Some(letter), None) = (letters.next(), letters.next()) {
+            // The key is named after what is printed on it, a Turkish i is not an I.
+            return Some(match key_of(letter).and_then(|code| u8::try_from(code).ok()) {
+                Some(code) if code.is_ascii_alphanumeric() => char::from(code).into(),
+                _ if letter == 'i' => "\u{130}".into(),
+                _ => letter.to_uppercase().collect(),
+            });
+        }
+        let name = match key {
+            "space" => "Space",
+            "enter" => "Return",
+            "numpadenter" => "Enter",
+            "tab" => "Tab",
+            "backspace" => "Backspace",
+            "delete" => "Del",
+            "insert" => "Ins",
+            "home" => "Home",
+            "end" => "End",
+            "pgup" => "PgUp",
+            "pgdown" => "PgDown",
+            "up" => "Up",
+            "down" => "Down",
+            "left" => "Left",
+            "right" => "Right",
+            "capslock" => "CapsLock",
+            "pause" => "Pause",
+            _ => return function_key(key, 24).map(|_| key.to_uppercase()),
+        };
+        Some(name.into())
+    }
+
     /// Reads a text like `Ctrl+Shift+A`.
     pub fn from_text(text: &str) -> Option<Self> {
         if text.contains(',') {
@@ -105,10 +145,14 @@ impl Shortcut {
     }
 
     fn code(name: &str) -> Option<u16> {
-        if let [letter] = name.as_bytes()
-            && letter.is_ascii_alphanumeric()
-        {
-            return Some(u16::from(*letter));
+        let mut letters = name.chars();
+        if let (Some(letter), None) = (letters.next(), letters.next()) {
+            if letter.is_ascii_alphanumeric() {
+                return Some(letter as u16);
+            }
+            // Other letters are on different keys in every language.
+            let letter = letter.to_lowercase().next().filter(|letter| letter.is_alphabetic())?;
+            return key_of(letter);
         }
         function_key(name, 24).or_else(|| {
             Some(match name {
@@ -164,8 +208,20 @@ mod tests {
         assert_eq!(read("F5").unwrap().code, 0x74);
         assert_eq!(read("Alt+F24").unwrap().code, 0x87);
         assert_eq!(read("Meta+Page Up").unwrap(), Shortcut { win: true, ctrl: false, shift: false, code: 0x21, ..expected });
-        for wrong in ["", "Ctrl+Shift", "Ctrl+A, Ctrl+B", "A+B", "F25", "Ctrl+Ş", "Ctrl+Plus"] {
+        for wrong in ["", "Ctrl+Shift", "Ctrl+A, Ctrl+B", "A+B", "F25", "Ctrl+Plus", "Ctrl+."] {
             assert_eq!(read(wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn keys_of_a_turkish_keyboard_work() {
+        let name = |key| Shortcut::name_of(key).unwrap();
+        assert_eq!(["a", "5", "ı", "i", "ş", "f5", "pgup"].map(name), ["A", "5", "I", "İ", "Ş", "F5", "PgUp"]);
+        assert_eq!(Shortcut::name_of("scrolllock"), None);
+        let code = |text| Shortcut::from_text(text).map(|shortcut| shortcut.code);
+        assert_eq!(code("Ctrl+I"), Some(0x49));
+        assert_eq!(code("Ctrl+İ"), Some(0xDE));
+        assert_eq!(code("Ctrl+Ş"), Some(0xBA));
+        assert_eq!(code("Ctrl+Я"), None);
     }
 }

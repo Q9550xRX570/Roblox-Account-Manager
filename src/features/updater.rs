@@ -1,7 +1,7 @@
 //! Looks for newer versions on GitHub and installs them.
 
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -189,29 +189,11 @@ pub fn update(program: &Path, progress: impl Fn(u8)) -> Result<(), String> {
 }
 
 fn download(asset: &Asset, path: &Path, progress: &impl Fn(u8)) -> Result<(), String> {
-    let mut reply = Request::get(&asset.url).timeout(60).download().map_err(|error| error.to_string())?;
+    let reply = Request::get(&asset.url).timeout(60).download().map_err(|error| error.to_string())?;
     if !(200..300).contains(&reply.status) {
         return Err(format!("The server answered {}.", reply.status));
     }
-    let write = |error: io::Error| error.to_string();
-    let mut file = File::create(path).map_err(write)?;
-    let mut buffer = vec![0; 1 << 16];
-    let mut done = 0u64;
-    loop {
-        let count = reply.reader.read(&mut buffer).map_err(write)?;
-        if count == 0 {
-            break;
-        }
-        file.write_all(&buffer[..count]).map_err(write)?;
-        done += count as u64;
-        if let Some(size) = reply.size.filter(|size| *size > 0) {
-            progress((2.0 + (done as f64 / size as f64).min(1.0) * 95.0) as u8);
-        }
-    }
-    if reply.size.is_some_and(|size| size != done) {
-        return Err("The update download was interrupted before it finished.".into());
-    }
-    file.sync_all().map_err(write)
+    reply.save(path, |done| progress((2.0 + done * 95.0) as u8)).map_err(|error| error.to_string())
 }
 
 /// Windows does not let a running program be changed, but it can get another name.

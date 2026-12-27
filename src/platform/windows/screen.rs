@@ -11,7 +11,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, MAPVK_VK_TO_VSC, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
     MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL,
     MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, MapVirtualKeyW, SendInput, SetActiveWindow, SetFocus,
-    VIRTUAL_KEY, VkKeyScanW,
+    VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, GW_OWNER, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindow,
@@ -23,6 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HSTRING};
 
+use super::keys::key_of;
 use crate::platform::keys::{MouseButton, Press};
 use crate::platform::screen::{Handle, ScreenArea, Window, WindowPlacement};
 
@@ -227,11 +228,7 @@ pub fn send_input(press: Press, down: bool) -> bool {
         Press::Wheel { up } => !down || mouse(MOUSEEVENTF_WHEEL, if up { 120 } else { -120 }),
         Press::Key { code, extended } => key(code, extended, down),
         Press::Letter(letter) => {
-            let mut units = [0u16; 2];
-            let [unit] = letter.encode_utf16(&mut units) else { return false };
-            // SAFETY: has no requirements.
-            let found = unsafe { VkKeyScanW(*unit) };
-            found != -1 && key(found as u16 & 0xFF, false, down)
+            key_of(letter).is_some_and(|code| key(code, false, down))
         }
     }
 }

@@ -2,7 +2,9 @@
 //! by the operating system and the Windows proxy settings apply.
 
 use std::fmt;
-use std::io::Read;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -92,6 +94,32 @@ pub struct Download {
     pub status: u16,
     pub size: Option<u64>,
     pub reader: Box<dyn Read + Send>,
+}
+
+impl Download {
+    /// Writes everything into a file. `progress` gets the finished part, from 0 to 1, when
+    /// the size is known.
+    pub fn save(mut self, path: &Path, progress: impl Fn(f64)) -> io::Result<()> {
+        let mut file = File::create(path)?;
+        let mut buffer = vec![0; 1 << 16];
+        let mut done = 0;
+        loop {
+            let count = self.reader.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            file.write_all(&buffer[..count])?;
+            done += count as u64;
+            if let Some(size) = self.size.filter(|size| *size > 0) {
+                progress((done as f64 / size as f64).min(1.0));
+            }
+        }
+        if self.size.is_some_and(|size| size != done) {
+            let message = "The download was interrupted before it finished.";
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, message));
+        }
+        file.sync_all()
+    }
 }
 
 fn agent() -> &'static ureq::Agent {
@@ -246,7 +274,6 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
     use std::net::TcpListener;
 
     use super::*;

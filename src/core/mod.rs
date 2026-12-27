@@ -1,5 +1,6 @@
 //! Building blocks used everywhere: folders, files, settings and results.
 
+pub mod archive;
 pub mod atomic;
 pub mod file;
 pub mod json;

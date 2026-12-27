@@ -1,13 +1,14 @@
 //! Stand-ins for systems other than Windows.
 #![cfg_attr(test, allow(dead_code))]
 
+use std::ffi::c_void;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use super::files::{FileRequest, Shortcut};
-use super::keys::Press;
+use super::files::{self, FileRequest};
+use super::keys::{Press, Shortcut};
 use super::process::Running;
 use super::screen::{Handle, ScreenArea, Window, WindowPlacement};
 
@@ -135,8 +136,24 @@ pub fn stack_window(_window: Handle, _behind: Option<Handle>, _x: i32, _y: i32) 
     false
 }
 
-pub fn create_shortcut(path: &Path, shortcut: &Shortcut) -> io::Result<()> {
+pub fn create_shortcut(path: &Path, shortcut: &files::Shortcut) -> io::Result<()> {
     std::fs::write(path, shortcut.target.to_string_lossy().as_bytes())
+}
+
+pub fn key_of(letter: char) -> Option<u16> {
+    letter.is_ascii_alphanumeric().then(|| letter.to_ascii_uppercase() as u16)
+}
+
+pub struct GlobalShortcut;
+
+impl GlobalShortcut {
+    pub fn register(_shortcut: Shortcut) -> io::Result<Self> {
+        Ok(Self)
+    }
+}
+
+pub fn is_shortcut(_message: *const c_void) -> bool {
+    false
 }
 
 pub fn is_admin() -> bool {
