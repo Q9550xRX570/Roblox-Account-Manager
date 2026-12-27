@@ -5,6 +5,7 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use serde_json::{Map, Value, json};
@@ -105,6 +106,7 @@ pub struct AccountStore {
     backup: PathBuf,
     pub config: EncryptionConfig,
     state: Mutex<State>,
+    version: AtomicU64,
 }
 
 struct Payload {
@@ -146,6 +148,7 @@ impl AccountStore {
                 refresh_backup: false,
                 launches: VecDeque::new(),
             }),
+            version: AtomicU64::new(0),
         };
         store.load()?;
         Ok(store)
@@ -232,6 +235,15 @@ impl AccountStore {
         Ok(())
     }
 
+    /// Grows with every change, so views know when to update.
+    pub fn version(&self) -> u64 {
+        self.version.load(Ordering::Acquire)
+    }
+
+    fn changed(&self) {
+        self.version.fetch_add(1, Ordering::AcqRel);
+    }
+
     /// Changes the accounts and saves them. A failed save undoes the change.
     pub fn change<T>(&self, change: impl FnOnce(&mut Map<String, Value>) -> T) -> io::Result<T> {
         let mut state = self.state();
@@ -244,13 +256,16 @@ impl AccountStore {
             state.accounts = before;
             return Err(error);
         }
+        self.changed();
         Ok(result)
     }
 
     /// Changes the accounts without writing the file. Used by checks that touch many
     /// accounts and call [`Self::save_now`] at the end.
     pub fn change_unsaved<T>(&self, change: impl FnOnce(&mut Map<String, Value>) -> T) -> T {
-        change(&mut self.state().accounts)
+        let result = change(&mut self.state().accounts);
+        self.changed();
+        result
     }
 
     pub fn save_now(&self) -> io::Result<()> {
@@ -319,6 +334,27 @@ impl AccountStore {
         Ok(deleted)
     }
 
+    /// Sorts the accounts. Names that are missing in `order` stay at the end.
+    pub fn reorder(&self, order: &[String]) -> io::Result<()> {
+        // Two maps with a different order are equal, so `change` would not notice it.
+        let mut state = self.state();
+        let before = state.accounts.clone();
+        let mut sorted = Map::new();
+        for name in order {
+            if let Some(record) = state.accounts.shift_remove(name) {
+                sorted.insert(name.clone(), record);
+            }
+        }
+        sorted.append(&mut state.accounts);
+        state.accounts = sorted;
+        if let Err(error) = self.save(&mut state) {
+            state.accounts = before;
+            return Err(error);
+        }
+        self.changed();
+        Ok(())
+    }
+
     pub fn set_note(&self, username: &str, note: &str) -> io::Result<bool> {
         let found = self.change(|accounts| {
             let record = accounts.get_mut(username).and_then(Value::as_object_mut);
@@ -344,6 +380,7 @@ impl AccountStore {
         if same_cookie && !known {
             record.insert("cookie_valid".into(), true.into());
             record.shift_remove("valid");
+            self.changed();
             if let Err(error) = self.save(&mut state) {
                 say!("[WARNING] The account status could not be saved: {error}");
             }

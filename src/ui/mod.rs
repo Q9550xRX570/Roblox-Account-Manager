@@ -1,13 +1,20 @@
 //! The interface.
 
+mod actions;
+pub mod app;
+pub mod dialogs;
 pub mod fonts;
 pub mod glyphs;
 pub mod headless;
 pub mod host;
+pub mod icons;
+pub mod main_window;
 pub mod pages;
+pub mod pictures;
 pub mod raster;
 pub mod style;
 pub mod text;
+pub mod widgets;
 pub mod window;
 
 use std::sync::Arc;
@@ -27,7 +34,14 @@ pub fn new_context() -> (egui::Context, Renderer) {
         options.sync_window_theme = false;
         options.quit_shortcuts.clear();
         options.tessellation_options.feathering = true;
+        // A click is a click, no matter how long it takes.
+        options.input_options.max_click_duration = f64::INFINITY;
+        options.input_options.max_click_dist = f32::INFINITY;
+        options.input_options.max_double_click_delay = 0.5;
     });
-    let renderer = Renderer::new(GlyphPainter::new(painted, Smoothing::Rgb, 1.4));
+    // Creates the fonts, so text can be measured before the first window opens.
+    let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+    let mut renderer = Renderer::new(GlyphPainter::new(painted, Smoothing::Rgb, 1.4));
+    renderer.update_textures(std::mem::take(&mut output.textures_delta));
     (ctx, renderer)
 }

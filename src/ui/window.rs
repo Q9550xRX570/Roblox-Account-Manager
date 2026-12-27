@@ -77,3 +77,13 @@ pub enum WindowNews {
     Focused(bool),
     Minimized(bool),
 }
+
+/// Something a window should do once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WindowRequest {
+    /// Bring it to the front.
+    Focus,
+    Minimize,
+    /// Put a text on the clipboard.
+    Copy(String),
+}

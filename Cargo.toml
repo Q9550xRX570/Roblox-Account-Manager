@@ -26,6 +26,7 @@ egui-winit = { version = "0.38.1", default-features = false, features = ["clipbo
 epaint = { version = "0.38.1", default-features = false, features = ["color_fonts"] }
 getrandom = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp", "ico"] }
+kurbo = "0.13"
 log = { version = "0.4", features = ["std"] }
 pbkdf2 = "0.13"
 regex-lite = "0.1"

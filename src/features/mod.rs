@@ -1,6 +1,15 @@
-//! Everything the program can do, without the interface.
+//! What the program can do besides starting Roblox.
 
+pub mod avatars;
+pub mod browser;
 pub mod categories;
+pub mod cookies;
+pub mod creator;
 pub mod diagnostics;
+pub mod game_search;
 pub mod games;
 pub mod groups;
+pub mod headless;
+pub mod launching;
+pub mod private_servers;
+pub mod roblox_plus;

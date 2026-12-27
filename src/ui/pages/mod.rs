@@ -1,5 +1,13 @@
 //! The pages of the main window.
 
+pub mod accounts;
+
+use egui::{Rect, Ui};
+
+use super::app::Core;
+use super::icons::Icon;
+use super::widgets::clipped;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     Accounts,
@@ -9,4 +17,64 @@ pub enum Page {
     Headless,
     Settings,
     Console,
+    /// Shown instead of all others until the encryption was chosen.
+    Setup,
+}
+
+impl Page {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Accounts => "Accounts",
+            Self::AutoRejoin => "Auto-Rejoin",
+            Self::AntiAfk => "Anti AFK",
+            Self::MultiRoblox => "Multi Roblox",
+            Self::Headless => "Headless Manager",
+            Self::Settings => "Settings",
+            Self::Console => "Console",
+            Self::Setup => "Setup",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Self {
+        let pages = [
+            Self::AutoRejoin,
+            Self::AntiAfk,
+            Self::MultiRoblox,
+            Self::Headless,
+            Self::Settings,
+            Self::Console,
+            Self::Setup,
+        ];
+        pages.into_iter().find(|page| page.name() == name).unwrap_or(Self::Accounts)
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Self::Accounts => Icon::Accounts,
+            Self::AutoRejoin => Icon::Refresh,
+            Self::AntiAfk => Icon::Clock,
+            Self::MultiRoblox => Icon::Windows,
+            Self::Headless => Icon::EyeOff,
+            Self::Settings => Icon::Sliders,
+            Self::Console => Icon::Terminal,
+            Self::Setup => Icon::Shield,
+        }
+    }
+}
+
+pub struct Pages {
+    pub accounts: accounts::AccountsPage,
+}
+
+impl Pages {
+    pub fn new(core: &Core) -> Self {
+        Self { accounts: accounts::AccountsPage::new(core) }
+    }
+
+    pub fn show(&mut self, page: Page, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        clipped(ui, page, rect, |ui| match page {
+            Page::Accounts => self.accounts.show(core, ui, rect),
+            _ => {}
+        });
+    }
 }

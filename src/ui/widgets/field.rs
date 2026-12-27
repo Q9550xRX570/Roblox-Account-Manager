@@ -1,0 +1,524 @@
+//! Text and number fields.
+
+use std::ops::RangeInclusive;
+
+use egui::text::{CCursor, CCursorRange, LayoutJob};
+use egui::{Align2, AsIdSalt, Color32, IdSalt, Key, Rect, Response, Sense, TextEdit, TextFormat, Ui, pos2, vec2};
+
+use super::scroll::{Scroll, clipped, pointer_over};
+use super::{area, framed, tip};
+use crate::ui::fonts::Font;
+use crate::ui::style::style;
+use crate::ui::text;
+
+/// Default text size of the original, 10 points.
+pub const FIELD_FONT: Font = Font::regular(40.0 / 3.0);
+
+/// One line of text.
+pub struct Field<'a> {
+    text: &'a mut String,
+    salt: IdSalt,
+    placeholder: &'a str,
+    font: Font,
+    secret: bool,
+    enabled: bool,
+    read_only: bool,
+    clear: bool,
+    right: f32,
+    tip: &'a str,
+    limit: usize,
+    focus: bool,
+    select_all: bool,
+    bare: bool,
+    indent: f32,
+}
+
+impl<'a> Field<'a> {
+    pub fn new(salt: impl AsIdSalt, text: &'a mut String) -> Self {
+        Self {
+            text,
+            salt: IdSalt::new(("field", salt)),
+            placeholder: "",
+            font: FIELD_FONT,
+            secret: false,
+            enabled: true,
+            read_only: false,
+            clear: false,
+            right: 0.0,
+            tip: "",
+            limit: 32_767,
+            focus: false,
+            select_all: false,
+            bare: false,
+            indent: 9.0,
+        }
+    }
+
+    pub fn placeholder(mut self, placeholder: &'a str) -> Self {
+        self.placeholder = placeholder;
+        self
+    }
+
+    pub fn font(mut self, font: Font) -> Self {
+        self.font = font;
+        self
+    }
+
+    /// Shows dots instead of the text.
+    pub fn secret(mut self, secret: bool) -> Self {
+        self.secret = secret;
+        self
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
+    }
+
+    /// Shows a button that empties the field.
+    pub fn clear_button(mut self) -> Self {
+        self.clear = true;
+        self
+    }
+
+    /// Keeps room for something at the right end.
+    pub fn reserve(mut self, width: f32) -> Self {
+        self.right = width;
+        self
+    }
+
+    pub fn tip(mut self, tip: &'a str) -> Self {
+        self.tip = tip;
+        self
+    }
+
+    /// The longest text that can be typed.
+    pub fn limit(mut self, limit: usize) -> Self {
+        self.limit = limit;
+        self
+    }
+
+    /// Takes the keyboard when it is shown.
+    pub fn focus(mut self, focus: bool) -> Self {
+        self.focus = focus;
+        self
+    }
+
+    pub fn select_all(mut self, select_all: bool) -> Self {
+        self.select_all = select_all;
+        self
+    }
+
+    /// Room in front of the text.
+    pub fn indent(mut self, indent: f32) -> Self {
+        self.indent = indent;
+        self
+    }
+
+    /// Without background and border.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui, rect: Rect) -> Response {
+        let s = style();
+        let id = ui.scope_id().with(self.salt);
+        let focused = ui.memory(|memory| memory.has_focus(id));
+        if !self.bare {
+            framed(ui.painter(), rect, s.input, if focused { s.accent } else { s.line });
+        }
+        let clear = self.clear && self.enabled && !self.text.is_empty();
+        let right = self.right + if clear { 22.0 } else { 0.0 };
+        let inner = Rect::from_min_max(
+            pos2(rect.min.x + self.indent, rect.min.y + 1.0),
+            pos2(rect.max.x - 9.0 - right, rect.max.y - 1.0),
+        );
+        let color = if self.enabled { s.text } else { s.muted };
+        if self.text.is_empty() && !self.placeholder.is_empty() {
+            let painter = ui.painter().with_clip_rect(inner.intersect(ui.clip_rect()));
+            text::label(&painter, inner, Align2::LEFT_CENTER, self.placeholder, self.font, s.muted);
+        }
+        let mut shown;
+        let content: &mut String = if self.read_only {
+            shown = self.text.clone();
+            &mut shown
+        } else {
+            &mut *self.text
+        };
+        let edit = TextEdit::singleline(content)
+            .id(id)
+            .font(self.font.id())
+            .text_color(color)
+            .password(self.secret)
+            .interactive(self.enabled)
+            .char_limit(self.limit)
+            .frame(egui::Frame::NONE)
+            .margin(egui::Margin::ZERO)
+            .align(Align2::LEFT_CENTER)
+            .desired_width(inner.width())
+            .min_size(inner.size());
+        // The whole field takes clicks, not only the text.
+        let around = ui.interact(rect, id.with("around"), Sense::click());
+        let response = clipped(ui, self.salt, inner, |ui| ui.put(inner, edit));
+        if self.focus || around.clicked() {
+            response.request_focus();
+        }
+        if self.select_all {
+            let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+            let end = CCursor::new(self.text.chars().count());
+            state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), end)));
+            state.store(ui.ctx(), id);
+        }
+        if clear {
+            let spot = area(rect.max.x - 25.0, rect.center().y - 8.0, 16.0, 16.0);
+            let cross = ui.interact(spot, id.with("clear"), Sense::click());
+            let color = if cross.hovered() { s.text } else { s.muted };
+            let (center, arm) = (spot.center(), 3.5);
+            let stroke = egui::Stroke::new(1.2, color);
+            ui.painter().line_segment([center - vec2(arm, arm), center + vec2(arm, arm)], stroke);
+            ui.painter().line_segment([center + vec2(arm, -arm), center + vec2(-arm, arm)], stroke);
+            if cross.clicked() {
+                self.text.clear();
+                response.request_focus();
+            }
+        }
+        tip(ui, &around.union(response.clone()), self.tip);
+        edit_menu(ui, &response, self.enabled, self.read_only, self.secret);
+        response
+    }
+}
+
+/// Opens the usual menu of text fields with a right click.
+fn edit_menu(ui: &Ui, response: &Response, enabled: bool, read_only: bool, secret: bool) {
+    use super::popup::{MenuResult, OpenMenu};
+    use super::{Menu, inject};
+    #[derive(Clone, Copy, PartialEq)]
+    enum Edit {
+        Undo,
+        Redo,
+        Cut,
+        Copy,
+        Paste,
+        Delete,
+        SelectAll,
+    }
+    let slot = response.id.with("menu");
+    let at = ui.data(|data| data.get_temp::<egui::Pos2>(slot));
+    if response.secondary_clicked() && enabled {
+        let at = response.interact_pointer_pos().unwrap_or(response.rect.left_bottom());
+        ui.data_mut(|data| data.insert_temp(slot, at));
+        response.request_focus();
+        ui.ctx().request_repaint();
+        return;
+    }
+    let Some(at) = at else { return };
+    let state = TextEdit::load_state(ui.ctx(), response.id).unwrap_or_default();
+    let selected = state.cursor.char_range().is_some_and(|range| !range.is_empty());
+    let mut menu = Menu::default();
+    menu.add("Undo", Edit::Undo).enabled(!read_only);
+    menu.add("Redo", Edit::Redo).enabled(!read_only);
+    menu.line();
+    menu.add("Cut", Edit::Cut).enabled(selected && !read_only && !secret);
+    menu.add("Copy", Edit::Copy).enabled(selected && !secret);
+    menu.add("Paste", Edit::Paste).enabled(!read_only);
+    menu.add("Delete", Edit::Delete).enabled(selected && !read_only);
+    menu.line();
+    menu.add("Select All", Edit::SelectAll);
+    let open_slot = slot.with("open");
+    let open = ui
+        .data(|data| data.get_temp::<Shared<OpenMenu<Edit>>>(open_slot))
+        .and_then(Shared::take)
+        .unwrap_or_else(|| OpenMenu::new(menu, at));
+    response.request_focus();
+    match open.show(ui) {
+        MenuResult::Open(open) => {
+            ui.data_mut(|data| data.insert_temp(open_slot, Shared::new(open)));
+        }
+        MenuResult::Closed => {
+            ui.data_mut(|data| data.remove_temp::<egui::Pos2>(slot));
+        }
+        MenuResult::Picked(edit) => {
+            ui.data_mut(|data| data.remove_temp::<egui::Pos2>(slot));
+            let key = |key: Key, modifiers: egui::Modifiers| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            };
+            match edit {
+                Edit::Undo => inject(ui.ctx(), key(Key::Z, egui::Modifiers::COMMAND)),
+                Edit::Redo => inject(ui.ctx(), key(Key::Y, egui::Modifiers::COMMAND)),
+                Edit::Cut => ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestCut),
+                Edit::Copy => ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestCopy),
+                Edit::Paste => ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste),
+                Edit::Delete => inject(ui.ctx(), key(Key::Delete, egui::Modifiers::NONE)),
+                Edit::SelectAll => inject(ui.ctx(), key(Key::A, egui::Modifiers::COMMAND)),
+            }
+        }
+    }
+}
+
+/// Lets something that cannot be cloned rest in the memory of the interface.
+struct Shared<T>(std::sync::Arc<std::sync::Mutex<Option<T>>>);
+
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T> Shared<T> {
+    fn new(value: T) -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(Some(value))))
+    }
+
+    fn take(self) -> Option<T> {
+        self.0.lock().ok()?.take()
+    }
+}
+
+/// Several lines of text.
+pub struct TextArea<'a> {
+    text: &'a mut String,
+    salt: IdSalt,
+    placeholder: &'a str,
+    font: Font,
+    read_only: bool,
+    focus: bool,
+}
+
+impl<'a> TextArea<'a> {
+    pub fn new(salt: impl AsIdSalt, text: &'a mut String) -> Self {
+        Self {
+            text,
+            salt: IdSalt::new(("text", salt)),
+            placeholder: "",
+            font: Font::mono(11.0),
+            read_only: false,
+            focus: false,
+        }
+    }
+
+    pub fn placeholder(mut self, placeholder: &'a str) -> Self {
+        self.placeholder = placeholder;
+        self
+    }
+
+    pub fn font(mut self, font: Font) -> Self {
+        self.font = font;
+        self
+    }
+
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self
+    }
+
+    pub fn focus(mut self, focus: bool) -> Self {
+        self.focus = focus;
+        self
+    }
+
+    pub fn show(self, ui: &mut Ui, rect: Rect) -> Response {
+        let s = style();
+        let id = ui.scope_id().with(self.salt);
+        let focused = ui.memory(|memory| memory.has_focus(id));
+        framed(ui.painter(), rect, s.input, if focused { s.accent } else { s.line });
+        let inner = rect.shrink(1.0);
+        let slot = id.with("length");
+        let length = ui.data(|data| data.get_temp::<f32>(slot)).unwrap_or(0.0);
+        let scroll = Scroll::vertical(ui, self.salt, inner, length + 8.0);
+        let view = scroll.view;
+        let width = view.width() - 8.0;
+        let origin = scroll.origin() + vec2(4.0, 4.0);
+        if self.text.is_empty() && !self.placeholder.is_empty() {
+            for (index, line) in self.placeholder.lines().enumerate() {
+                let row = area(origin.x, origin.y + index as f32 * self.font.line_height(), width, 0.0);
+                text::label(ui.painter(), row, Align2::LEFT_TOP, line, self.font, s.muted);
+            }
+        }
+        let mut shown;
+        let content: &mut String = if self.read_only {
+            shown = self.text.clone();
+            &mut shown
+        } else {
+            &mut *self.text
+        };
+        let edit = TextEdit::multiline(content)
+            .id(id)
+            .font(self.font.id())
+            .text_color(s.text)
+            .frame(egui::Frame::NONE)
+            .margin(egui::Margin::ZERO)
+            .desired_width(width)
+            .desired_rows(1);
+        let around = ui.interact(view, id.with("around"), Sense::click());
+        let response = clipped(ui, self.salt, view, |ui| {
+            let least = area(origin.x, origin.y, width, (view.height() - 8.0).max(length));
+            ui.put(area(least.min.x, least.min.y, width, 1.0), edit)
+        });
+        ui.data_mut(|data| data.insert_temp(slot, response.rect.height()));
+        if self.focus || around.clicked() {
+            response.request_focus();
+        }
+        scroll.finish(ui);
+        edit_menu(ui, &response, true, self.read_only, false);
+        response
+    }
+}
+
+/// A number the user can type, or change with the arrow keys and the mouse wheel.
+pub struct NumberField<'a> {
+    salt: IdSalt,
+    range: RangeInclusive<f64>,
+    step: f64,
+    decimals: usize,
+    suffix: &'a str,
+    font: Font,
+    enabled: bool,
+    tip: &'a str,
+}
+
+impl<'a> NumberField<'a> {
+    pub fn new(salt: impl AsIdSalt, range: RangeInclusive<f64>) -> Self {
+        Self {
+            salt: IdSalt::new(("number", salt)),
+            range,
+            step: 1.0,
+            decimals: 0,
+            suffix: "",
+            font: FIELD_FONT,
+            enabled: true,
+            tip: "",
+        }
+    }
+
+    pub fn step(mut self, step: f64) -> Self {
+        self.step = step;
+        self
+    }
+
+    pub fn decimals(mut self, decimals: usize) -> Self {
+        self.decimals = decimals;
+        self
+    }
+
+    pub fn suffix(mut self, suffix: &'a str) -> Self {
+        self.suffix = suffix;
+        self
+    }
+
+    pub fn font(mut self, font: Font) -> Self {
+        self.font = font;
+        self
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    pub fn tip(mut self, tip: &'a str) -> Self {
+        self.tip = tip;
+        self
+    }
+
+    fn format(&self, value: f64) -> String {
+        format!("{value:.*}{}", self.decimals, self.suffix)
+    }
+
+    fn parse(&self, text: &str) -> Option<f64> {
+        let text = text.trim().trim_end_matches(self.suffix.trim()).trim().replace(',', ".");
+        let value: f64 = text.parse().ok()?;
+        let scale = 10f64.powi(self.decimals as i32);
+        value.is_finite().then(|| {
+            ((value * scale).round() / scale).clamp(*self.range.start(), *self.range.end())
+        })
+    }
+
+    /// Returns whether the user changed the value.
+    pub fn show(self, ui: &mut Ui, rect: Rect, value: &mut f64) -> bool {
+        let s = style();
+        let id = ui.scope_id().with(self.salt);
+        let before = *value;
+        let slot = id.with("typed");
+        let focused = ui.memory(|memory| memory.has_focus(id));
+        if focused && self.enabled {
+            let mut change = 0.0;
+            ui.input_mut(|input| {
+                for (key, by) in [(Key::ArrowUp, 1.0), (Key::ArrowDown, -1.0), (Key::PageUp, 10.0), (Key::PageDown, -10.0)] {
+                    if input.consume_key(egui::Modifiers::NONE, key) {
+                        change += by;
+                    }
+                }
+            });
+            if pointer_over(ui, rect) {
+                change += ui.input(|input| {
+                    let wheel = input.events.iter().filter_map(|event| match event {
+                        egui::Event::MouseWheel { delta, .. } => Some(f64::from(delta.y.signum())),
+                        _ => None,
+                    });
+                    wheel.sum::<f64>()
+                });
+            }
+            if change != 0.0 {
+                let typed = ui.data(|data| data.get_temp::<String>(slot));
+                let current = typed.and_then(|typed| self.parse(&typed)).unwrap_or(*value);
+                *value = (current + change * self.step).clamp(*self.range.start(), *self.range.end());
+                ui.data_mut(|data| data.insert_temp(slot, self.format(*value)));
+            }
+        }
+        // While typing the text may be incomplete, afterwards it shows the value again.
+        let mut typed = ui
+            .data(|data| data.get_temp::<String>(slot))
+            .filter(|_| focused)
+            .unwrap_or_else(|| self.format(*value));
+
+        ui.painter().rect_filled(rect, 4.0, s.input);
+        ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.0, s.line), egui::StrokeKind::Inside);
+        let line = if focused { s.accent } else { s.muted.gamma_multiply(0.75) };
+        let width = if focused { 2.0 } else { 1.0 };
+        ui.painter().rect_filled(area(rect.min.x + 1.0, rect.max.y - width, rect.width() - 2.0, width), 0.0, line);
+
+        let field = Field::new(self.salt, &mut typed).font(self.font).enabled(self.enabled).bare().tip(self.tip);
+        let id_of_field = ui.scope_id().with(field.salt);
+        let response = field.show(ui, rect);
+        if response.gained_focus() {
+            // Everything but the unit is selected, so typing replaces the number.
+            let mut state = TextEdit::load_state(ui.ctx(), id_of_field).unwrap_or_default();
+            let digits = typed.chars().count() - self.suffix.chars().count();
+            state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(digits))));
+            state.store(ui.ctx(), id_of_field);
+        }
+        if response.changed() {
+            if let Some(new) = self.parse(&typed) {
+                *value = new;
+            }
+            ui.data_mut(|data| data.insert_temp(slot, typed));
+        }
+        if response.has_focus() {
+            ui.memory_mut(|memory| memory.data.insert_temp(id.with("focus"), true));
+            ui.memory_mut(|memory| {
+                memory.set_focus_lock_filter(
+                    id_of_field,
+                    egui::EventFilter { vertical_arrows: true, horizontal_arrows: true, ..Default::default() },
+                );
+            });
+        } else {
+            ui.data_mut(|data| data.remove_temp::<String>(slot));
+        }
+        *value != before
+    }
+}
+
+/// A piece of text with one color, for rich labels.
+pub fn colored(job: &mut LayoutJob, text: &str, font: Font, color: Color32) {
+    job.append(text, 0.0, TextFormat { font_id: font.id(), color, ..Default::default() });
+}

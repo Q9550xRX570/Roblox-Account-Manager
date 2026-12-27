@@ -6,9 +6,11 @@ pub mod json;
 pub mod paths;
 pub mod result;
 pub mod settings;
+pub mod stop;
 
 pub use result::{Failure, Outcome};
 pub use settings::Settings;
+pub use stop::{Stop, StopGuard};
 
 /// Shown in the interface and compared with published releases.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -48,6 +48,7 @@ impl From<ureq::Error> for NetError {
 pub enum Method {
     Get,
     Post,
+    Patch,
 }
 
 #[derive(Clone, Debug)]
@@ -136,6 +137,10 @@ impl Request {
         Self::new(Method::Post, url)
     }
 
+    pub fn patch(url: impl Into<String>) -> Self {
+        Self::new(Method::Patch, url)
+    }
+
     pub fn header(mut self, name: &'static str, value: impl Into<String>) -> Self {
         self.headers.push((name, value.into()));
         self
@@ -160,6 +165,7 @@ impl Request {
         let method = match self.method {
             Method::Get => http::Method::GET,
             Method::Post => http::Method::POST,
+            Method::Patch => http::Method::PATCH,
         };
         let mut request = http::Request::builder().method(method).uri(&self.url);
         for (name, value) in &self.headers {

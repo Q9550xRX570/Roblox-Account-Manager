@@ -1,8 +1,11 @@
 //! Stand-ins for systems other than Windows.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+use super::files::FileRequest;
+use super::process::Identity;
 
 pub mod machine;
 
@@ -28,4 +31,20 @@ pub fn start_program(program: &Path, arguments: &[&str]) -> io::Result<()> {
 /// Opens a link, a file or a folder with the program that is registered for it.
 pub fn open_link(link: &str) -> io::Result<()> {
     start_program(Path::new("xdg-open"), &[link])
+}
+
+pub fn active_window() -> isize {
+    0
+}
+
+pub fn choose_file(_request: &FileRequest, _owner: isize) -> Option<PathBuf> {
+    None
+}
+
+pub fn processes(_names: &[&str]) -> Vec<Identity> {
+    Vec::new()
+}
+
+pub fn kill_process(_pid: u32) -> Result<(), String> {
+    Err("Not available on this system.".into())
 }

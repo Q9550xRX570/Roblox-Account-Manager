@@ -3,6 +3,7 @@
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use serde_json::Value;
@@ -15,6 +16,7 @@ pub struct Stored<T> {
     prefix: &'static str,
     value: Mutex<T>,
     write: fn(&T) -> Value,
+    version: AtomicU64,
 }
 
 impl<T: Clone + PartialEq + Default> Stored<T> {
@@ -33,7 +35,7 @@ impl<T: Clone + PartialEq + Default> Stored<T> {
             }),
             Err(_) => T::default(),
         };
-        Self { path, prefix, value: Mutex::new(value), write }
+        Self { path, prefix, value: Mutex::new(value), write, version: AtomicU64::new(0) }
     }
 
     fn lock(&self) -> MutexGuard<'_, T> {
@@ -48,6 +50,11 @@ impl<T: Clone + PartialEq + Default> Stored<T> {
         read(&self.lock())
     }
 
+    /// Grows with every change, so views know when to update.
+    pub fn version(&self) -> u64 {
+        self.version.load(Ordering::Acquire)
+    }
+
     /// Changes the value and saves it. When it cannot be saved, nothing changes.
     pub fn change<R>(&self, change: impl FnOnce(&mut T) -> R) -> io::Result<R> {
         let mut value = self.lock();
@@ -56,6 +63,7 @@ impl<T: Clone + PartialEq + Default> Stored<T> {
         if next != *value {
             atomic::write_json(&self.path, &(self.write)(&next), self.prefix, true)?;
             *value = next;
+            self.version.fetch_add(1, Ordering::AcqRel);
         }
         Ok(result)
     }

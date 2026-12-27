@@ -69,6 +69,10 @@ impl RecentGames {
     }
 
     /// Entries over the limit are forgotten.
+    pub fn version(&self) -> u64 {
+        self.0.version()
+    }
+
     pub fn list(&self, limit: usize) -> Vec<Game> {
         if let Err(error) = self.0.change(|games| games.truncate(limit)) {
             say!("[WARNING] Recent games history could not be trimmed: {error}");

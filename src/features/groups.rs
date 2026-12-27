@@ -33,6 +33,10 @@ impl Groups {
         ))
     }
 
+    pub fn version(&self) -> u64 {
+        self.0.version()
+    }
+
     pub fn names(&self) -> Vec<String> {
         self.0.with(|data| data.names.clone())
     }

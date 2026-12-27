@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::{Pos2, Vec2, ViewportId, ViewportInfo};
+use egui_winit::ActionRequested;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, WindowEvent};
@@ -16,12 +17,12 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy,
 use winit::window::{CursorIcon, Icon, Window, WindowId, WindowLevel};
 
 use super::raster::{Backdrop, Canvas, Renderer};
-use super::window::{Placement, WindowKey, WindowNews, WindowSpec};
+use super::window::{Placement, WindowKey, WindowNews, WindowRequest, WindowSpec};
 
 /// The program behind the windows.
 pub trait Shell {
     /// Every window that should be open now, owners before the windows they own.
-    fn windows(&mut self) -> Vec<WindowSpec>;
+    fn windows(&mut self, ctx: &egui::Context) -> Vec<WindowSpec>;
 
     /// Draws one window.
     fn show(&mut self, key: WindowKey, ui: &mut egui::Ui);
@@ -33,6 +34,9 @@ pub trait Shell {
 
     /// Runs finished background work and due timers. Returns when to call again.
     fn tick(&mut self, now: Instant) -> Option<Instant>;
+
+    /// What single windows should do now.
+    fn requests(&mut self) -> Vec<(WindowKey, WindowRequest)>;
 
     /// The program wants to end.
     fn finished(&self) -> bool;
@@ -69,7 +73,6 @@ struct OpenWindow {
     painted_at: Instant,
     shown: bool,
     enabled: bool,
-    ime_allowed: bool,
 }
 
 /// Repainting more often than this helps nobody.
@@ -150,7 +153,7 @@ impl<S: Shell> Host<S> {
             event_loop.exit();
             return;
         }
-        let wanted = self.shell.windows();
+        let wanted = self.shell.windows(&self.ctx);
         let gone: Vec<WindowKey> = self
             .open
             .keys()
@@ -206,6 +209,17 @@ impl<S: Shell> Host<S> {
                         return;
                     }
                 }
+            }
+        }
+        for (key, request) in self.shell.requests() {
+            let Some(open) = self.open.get_mut(&key) else { continue };
+            match request {
+                WindowRequest::Focus => {
+                    open.window.set_minimized(false);
+                    open.window.focus_window();
+                }
+                WindowRequest::Minimize => open.window.set_minimized(true),
+                WindowRequest::Copy(text) => open.input.set_clipboard_text(text),
             }
         }
     }
@@ -305,7 +319,6 @@ impl<S: Shell> Host<S> {
             painted_at: Instant::now() - FRAME,
             shown: false,
             enabled: true,
-            ime_allowed: true,
         })
     }
 
@@ -322,6 +335,7 @@ impl<S: Shell> Host<S> {
         egui_winit::update_viewport_info(&mut open.info, &self.ctx, &open.window, !open.shown);
         let mut input = open.input.take_egui_input(&open.window);
         input.viewports = std::iter::once((id, open.info.clone())).collect();
+        input.events.extend(super::widgets::take_injected(&self.ctx));
         open.info.events.clear();
 
         let shell = &mut self.shell;
@@ -368,6 +382,7 @@ impl<S: Shell> Host<S> {
                 open.repaint_at = Some(Instant::now() + viewport.repaint_delay);
             }
             let mut requests = Vec::new();
+            let mut events = Vec::new();
             for command in viewport.commands {
                 if matches!(command, egui::ViewportCommand::Close) {
                     close = true;
@@ -380,6 +395,20 @@ impl<S: Shell> Host<S> {
                     &open.window,
                     &mut requests,
                 );
+            }
+            for request in requests {
+                match request {
+                    ActionRequested::Cut => events.push(egui::Event::Cut),
+                    ActionRequested::Copy => events.push(egui::Event::Copy),
+                    ActionRequested::Paste => {
+                        events.extend(open.input.clipboard_text().map(egui::Event::Paste));
+                    }
+                    _ => {}
+                }
+            }
+            if !events.is_empty() {
+                open.input.egui_input_mut().events.extend(events);
+                open.repaint_at = Some(Instant::now());
             }
         }
         if close {
@@ -487,6 +516,7 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
             WindowEvent::CloseRequested => open.enabled.then_some(WindowNews::CloseRequested),
             WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
                 let logical = Vec2::new(size.width as f32, size.height as f32) / scale;
+                open.spec.size = logical;
                 open.window.request_redraw();
                 Some(WindowNews::Resized(logical))
             }

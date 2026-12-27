@@ -1873,6 +1873,7 @@ dependencies = [
  "epaint",
  "getrandom 0.4.4",
  "image",
+ "kurbo",
  "log",
  "pbkdf2",
  "regex-lite",
