@@ -20,7 +20,7 @@ are in `features/diagnostics.rs` and used everywhere, and `platform` returns `ui
 ## Start and end
 
 1. `main.rs` finds the data folder (`--data-dir`, then `RAM_DATA_DIR`, then the saved choice, then the default) and
-   starts the log.
+   starts the log. It begins with the build, Windows and the main settings (`program::describe`), without any names.
 2. `features/instance.rs` claims the folder. If another copy has it, that one comes to the front and this one ends.
 3. `AccountStore::open` reads the accounts. Without the password it needs, `ui/unlock.rs` asks for it. It reads the
    interface and the colors of the theme itself, `App` does not exist yet.

@@ -11,13 +11,15 @@ use super::host::{Shell, Waker};
 use super::raster::Backdrop;
 use super::recorder::KeyInput;
 use super::splash::{self, Splash};
-use super::style::style;
+use super::style::{Interface, style};
 use super::unlock::{self, Unlock, Unlocked};
 use super::window::{WindowKey, WindowNews, WindowRequest, WindowSpec};
 use crate::accounts::AccountStore;
 use crate::accounts::store::StartupError;
+use crate::core::{Settings, build};
+use crate::features::multi_roblox::{self, Method};
 use crate::features::{browser, diagnostics, updater};
-use crate::platform::Instance;
+use crate::platform::{self, Instance};
 use crate::say;
 
 pub enum End {
@@ -25,6 +27,23 @@ pub enum End {
     /// Start again. Tells whether to use the folder from the settings.
     Restart(bool),
     Failed(StartupError),
+}
+
+/// What the log begins with, so it tells which program it comes from and what is turned on.
+/// Contains no names, because the user can share the log.
+pub fn describe(settings: &Settings) -> [String; 2] {
+    let is_chosen = settings.get(Interface::SETTING).is_some();
+    let interface = if is_chosen { Interface::load(settings).name() } else { "not chosen" };
+    let launcher = Some(settings.text("roblox_launcher")).filter(|launcher| !launcher.is_empty());
+    let method = settings.flag(multi_roblox::ENABLED, false).then(|| Method::load(settings).name());
+    [
+        format!("Build: {}, {}, {}", build(), platform::system_name(), platform::machine::architecture()),
+        format!(
+            "Interface: {interface}, launcher: {}, Multi Roblox: {}",
+            launcher.as_deref().unwrap_or("default"),
+            method.unwrap_or("off"),
+        ),
+    ]
 }
 
 pub struct Program {
@@ -195,5 +214,24 @@ impl Shell for Program {
 
     fn finished(&self) -> bool {
         self.end.is_some() || self.app.as_ref().is_some_and(App::finished)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_log_begins_with_the_build_and_the_settings() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = Settings::new(folder.path());
+        let [program, chosen] = describe(&settings);
+        assert!(program.starts_with(&format!("Build: {}, {}", build(), platform::system_name())), "{program}");
+        assert_eq!(chosen, "Interface: not chosen, launcher: default, Multi Roblox: off");
+        settings.save(Interface::SETTING, "Modern").unwrap();
+        settings.save("roblox_launcher", "bloxstrap").unwrap();
+        settings.save(multi_roblox::ENABLED, true).unwrap();
+        settings.save("multi_roblox_method", "handle64").unwrap();
+        assert_eq!(describe(&settings)[1], "Interface: Modern, launcher: bloxstrap, Multi Roblox: Handle64");
     }
 }

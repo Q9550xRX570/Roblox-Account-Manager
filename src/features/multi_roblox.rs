@@ -22,6 +22,8 @@ use crate::platform::process::{Identity, roblox_clients, roblox_is_running};
 use crate::platform::security::{FileLock, NamedMutex, TrustedProgram, is_admin, signer_of};
 use crate::say;
 
+/// Whether the user wants it.
+pub const ENABLED: &str = "multi_roblox_enabled";
 const METHOD: &str = "multi_roblox_method";
 const NAMES: [&str; 3] = ["ROBLOX_SingletonEvent", "ROBLOX_singletonEvent", "ROBLOX_singletonMutex"];
 /// Clients keep the account that played last in these files. When they share them, one

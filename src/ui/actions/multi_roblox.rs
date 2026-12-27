@@ -4,14 +4,13 @@ use std::ffi::OsString;
 
 use crate::core::{Stop, paths};
 use crate::features::instance;
-use crate::features::multi_roblox::{Method, Refusal};
+use crate::features::multi_roblox::{ENABLED, Method, Refusal};
 use crate::platform::process::close_roblox;
 use crate::platform::{active_window, security};
 use crate::ui::app::App;
 use crate::ui::dialogs::Message;
 
 const TITLE: &str = "Multi Roblox";
-const ENABLED: &str = "multi_roblox_enabled";
 
 impl App {
     pub fn set_multi_roblox(&mut self, on: bool) {

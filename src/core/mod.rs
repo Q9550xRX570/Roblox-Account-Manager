@@ -17,6 +17,11 @@ pub use stop::{Stop, StopGuard};
 /// Shown in the interface and compared with published releases.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The start of the commit GitHub has built this program from. The version stays the same for many of them.
+pub fn build() -> &'static str {
+    option_env!("GITHUB_SHA").and_then(|commit| commit.get(..7)).unwrap_or("own build")
+}
+
 /// Prints a line that also ends up in the Console page and the session log.
 #[macro_export]
 macro_rules! say {

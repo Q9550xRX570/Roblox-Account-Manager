@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use regex_lite::Regex;
 
-use crate::core::{APP_VERSION, paths};
+use crate::core::{APP_VERSION, build, paths};
 use crate::theme::Rgb;
 
 pub const DEFAULT_LOG_RETENTION: i64 = 20;
@@ -212,9 +212,10 @@ pub fn prune_old_logs(root: &Path, keep: i64, protect: Option<&Path>) -> usize {
 fn report_header(context: &str, fatal: bool) -> String {
     let stage = state().stage.clone();
     format!(
-        "Roblox Account Manager crash report\nTimestamp: {}\nApplication version: {APP_VERSION}\nMode: {}\n\
-         System: {}\nExecutable: {}\nThread: {}\nStartup stage: {stage}\nFatal: {fatal}\nContext: {}\n",
+        "Roblox Account Manager crash report\nTimestamp: {}\nApplication version: {APP_VERSION}, build {}\n\
+         Mode: {}\nSystem: {}\nExecutable: {}\nThread: {}\nStartup stage: {stage}\nFatal: {fatal}\nContext: {}\n",
         timestamp(),
+        build(),
         if cfg!(debug_assertions) { "debug" } else { "release" },
         crate::platform::system_name(),
         redact(&std::env::current_exe().unwrap_or_default().to_string_lossy()),

@@ -15,7 +15,7 @@ use ram::platform;
 use ram::say;
 use ram::ui::app::{App, Tasks};
 use ram::ui::host;
-use ram::ui::program::{End, Program};
+use ram::ui::program::{self, End, Program};
 use ram::ui::widgets::motion::Motion;
 
 const ICON: &[u8] = include_bytes!("../assets/icon.ico");
@@ -37,6 +37,9 @@ fn main() -> ExitCode {
     say!("[INFO] Roblox Account Manager {APP_VERSION}");
     if let Some(warning) = warning {
         say!("[WARNING] {warning}");
+    }
+    for line in program::describe(&settings) {
+        say!("[INFO] {line}");
     }
     platform::set_program_id("q9550xrx570.robloxaccountmanager");
 
