@@ -276,10 +276,10 @@ fn play_gif(path: &Path, shared: &Shared, refresh: &dyn Fn()) -> Result<(), imag
     let mut clock = Clock::new(shared, refresh);
     loop {
         let frames = GifDecoder::new(BufReader::new(File::open(path)?))?.into_frames();
-        let mut any = false;
+        let mut count = 0;
         for frame in frames {
             let frame = frame?;
-            any = true;
+            count += 1;
             let mut length = Duration::from(frame.delay());
             if length < Duration::from_millis(20) {
                 length = Duration::from_millis(100);
@@ -288,8 +288,14 @@ fn play_gif(path: &Path, shared: &Shared, refresh: &dyn Fn()) -> Result<(), imag
                 return Ok(());
             }
         }
-        if !any {
-            return Err(std::io::Error::other("no pictures").into());
+        match count {
+            0 => return Err(std::io::Error::other("no pictures").into()),
+            1 => {
+                // Nothing moves, so the file does not have to be read again.
+                shared.wait(clock.shown.as_ref().map(|(_, picture)| picture), None, refresh);
+                return Ok(());
+            }
+            _ => {}
         }
     }
 }
@@ -433,6 +439,26 @@ mod tests {
         assert_eq!(pixel(&mut player, [300, 100], 5), 0xFF8080);
         player.show(&Background { enabled: false, ..look(&path) });
         assert!(player.picture(WindowKey::Main, [10, 10], BELOW).is_none());
+    }
+
+    #[test]
+    fn a_gif_with_one_picture_is_read_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("still.gif");
+        let frame = Frame::from_parts(
+            RgbaImage::from_pixel(20, 20, Rgba([255, 0, 0, 255])),
+            0,
+            0,
+            Delay::from_numer_denom_ms(20, 1),
+        );
+        GifEncoder::new(File::create(&path).unwrap()).encode_frame(frame).unwrap();
+        let (mut player, _) = player();
+        player.show(&look(&path));
+        assert_eq!(pixel(&mut player, [20, 20], 5), 0xFF0000);
+        thread::sleep(Duration::from_millis(200));
+        assert_eq!(player.worker.as_ref().unwrap().shared.state().number, 1);
+        player.show(&Background { blur: 50, ..look(&path) });
+        until(|| (player.worker.as_ref()?.shared.state().number == 2).then_some(()));
     }
 
     #[test]
