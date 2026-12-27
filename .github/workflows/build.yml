@@ -44,6 +44,30 @@ jobs:
             Get-ChildItem $folder -Recurse -Filter *.log | Get-Content
             throw "The program ended with $($program.ExitCode)."
           }
+      - name: Open the program twice and look at the first when it is idle
+        shell: pwsh
+        run: |
+          $path = "target/release/roblox-account-manager.exe"
+          $folder = Join-Path $env:RUNNER_TEMP "ram-idle"
+          $first = Start-Process $path -ArgumentList "--data-dir", $folder -PassThru
+          Start-Sleep 10
+          if ($first.HasExited) { throw "The program ended with $($first.ExitCode)." }
+          $second = Start-Process $path -ArgumentList "--data-dir", $folder -PassThru
+          $ended = $second.WaitForExit(10000)
+          Start-Sleep 3
+          $first.Refresh()
+          $before = $first.TotalProcessorTime.TotalSeconds
+          Start-Sleep 20
+          $first.Refresh()
+          $running = -not $first.HasExited
+          $used = $first.TotalProcessorTime.TotalSeconds - $before
+          $memory = $first.PrivateMemorySize64 / 1MB
+          foreach ($program in $first, $second) { if (-not $program.HasExited) { $program.Kill() } }
+          Get-ChildItem $folder -Recurse -Filter *.log | Get-Content
+          "Idle: {0:N2} s of processor time in 20 s, {1:N0} MB" -f $used, $memory
+          if (-not $running) { throw "The first copy ended." }
+          if (-not $ended) { throw "The second copy kept running." }
+          if ($used -gt 2) { throw "The program is busy when nothing happens." }
       - name: Name the program
         shell: pwsh
         run: Copy-Item target/release/roblox-account-manager.exe RobloxAccountManager.exe
