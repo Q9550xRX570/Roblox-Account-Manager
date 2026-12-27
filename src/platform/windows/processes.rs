@@ -1,11 +1,17 @@
 //! What Windows knows about running programs.
 
 use std::ffi::c_void;
+use std::path::Path;
 
+use windows::Wdk::Storage::FileSystem::{FileProcessIdsUsingFileInformation, NtQueryInformationFile};
 use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation};
 use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, STATUS_INFO_LENGTH_MISMATCH, UNICODE_STRING};
-use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, OPEN_EXISTING, VerQueryValueW,
+};
+use windows::Win32::System::IO::IO_STATUS_BLOCK;
 use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION,
@@ -189,6 +195,30 @@ pub fn description(pid: u32) -> Option<String> {
         let letters = std::slice::from_raw_parts(value.cast::<u16>(), length as usize);
         Some(String::from_utf16_lossy(letters).trim_end_matches('\0').to_owned())
     }
+}
+
+/// The programs that have a file open, this one included when it reads the file.
+pub fn file_users(path: &Path) -> Vec<u32> {
+    let rights = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    // SAFETY: the path lives until the call returns.
+    let file = unsafe {
+        let (path, reading) = (HSTRING::from(path), FILE_READ_ATTRIBUTES.0);
+        CreateFileW(&path, reading, rights, None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None)
+    };
+    let Ok(file) = file.map(Handle) else { return Vec::new() };
+    let mut buffer = [0usize; 256];
+    let mut status = IO_STATUS_BLOCK::default();
+    // SAFETY: the buffer is as large as the call is told.
+    let result = unsafe {
+        let (target, size) = (buffer.as_mut_ptr().cast(), size_of_val(&buffer) as u32);
+        NtQueryInformationFile(file.0, &mut status, target, size, FileProcessIdsUsingFileInformation)
+    };
+    if result.is_err() {
+        return Vec::new();
+    }
+    // The number of the IDs is in front of them.
+    let count = buffer[0] as u32 as usize;
+    buffer[1..].iter().take(count).map(|pid| *pid as u32).collect()
 }
 
 /// Hands memory the program does not need right now back to Windows.

@@ -597,6 +597,21 @@ fn open_secure(secure: Option<Value>) -> (Map<String, Value>, Option<Map<String,
 }
 
 #[cfg(test)]
+pub mod testing {
+    use super::*;
+
+    /// Accounts `A`, `B` and `C` with the user IDs 11, 22 and 33.
+    pub fn store(folder: &Path) -> std::sync::Arc<AccountStore> {
+        let store = AccountStore::open(folder, None).unwrap();
+        for (name, id) in [("A", 11), ("B", 22), ("C", 33)] {
+            let record = serde_json::json!({"cookie": name, "user_id": id});
+            store.insert(name, record.as_object().unwrap().clone(), false).unwrap();
+        }
+        store.into()
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

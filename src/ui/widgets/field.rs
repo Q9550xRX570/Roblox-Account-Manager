@@ -448,6 +448,8 @@ pub struct NumberField<'a> {
     enabled: bool,
     tip: &'a str,
     arrows: bool,
+    /// Radius of the corners when there is a border on all sides.
+    border: Option<f32>,
 }
 
 impl<'a> NumberField<'a> {
@@ -462,12 +464,19 @@ impl<'a> NumberField<'a> {
             enabled: true,
             tip: "",
             arrows: false,
+            border: None,
         }
     }
 
     /// With a full border and buttons that change the number.
     pub fn arrows(mut self) -> Self {
-        self.arrows = true;
+        (self.arrows, self.border) = (true, Some(0.0));
+        self
+    }
+
+    /// With a border on all sides.
+    pub fn boxed(mut self, radius: f32) -> Self {
+        self.border = Some(radius);
         self
     }
 
@@ -554,9 +563,10 @@ impl<'a> NumberField<'a> {
 
         let mut field = Field::new(self.salt, &mut typed).font(self.font).enabled(self.enabled).bare().tip(self.tip);
         let id_of_field = ui.scope_id().with(field.salt);
-        if self.arrows {
-            framed(ui.painter(), rect, s.input, if focused { s.accent } else { s.line });
-            field = field.indent(14.0).reserve(24.0);
+        if let Some(radius) = self.border {
+            let line = egui::Stroke::new(1.0, if focused && self.arrows { s.accent } else { s.line });
+            ui.painter().rect(rect, radius, s.input, line, egui::StrokeKind::Inside);
+            field = if self.arrows { field.indent(14.0).reserve(24.0) } else { field.indent(12.0) };
         } else {
             ui.painter().rect_filled(rect, 4.0, s.input);
             ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.0, s.line), egui::StrokeKind::Inside);

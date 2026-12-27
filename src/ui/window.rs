@@ -22,6 +22,8 @@ pub enum Placement {
     ScreenCenter,
     /// Middle of another window.
     Over(WindowKey),
+    /// Next to the mouse, wherever it goes.
+    Mouse,
     At(Pos2),
 }
 

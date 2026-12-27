@@ -111,6 +111,7 @@ pub struct Button<'a> {
     elide: Elide,
     tip: &'a str,
     focus_ring: bool,
+    radius: Option<f32>,
 }
 
 pub fn button(text: &str) -> Button<'_> {
@@ -126,6 +127,7 @@ pub fn button(text: &str) -> Button<'_> {
         elide: Elide::None,
         tip: "",
         focus_ring: true,
+        radius: None,
     }
 }
 
@@ -176,6 +178,12 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// Rounds the corners.
+    pub fn radius(mut self, radius: f32) -> Self {
+        self.radius = Some(radius);
+        self
+    }
+
     pub fn no_focus_ring(mut self) -> Self {
         self.focus_ring = false;
         self
@@ -203,7 +211,7 @@ impl<'a> Button<'a> {
         } else {
             paint.line
         };
-        painter.rect(rect, self.look.radius(), paint.fill, Stroke::new(1.0, line), StrokeKind::Inside);
+        painter.rect(rect, self.radius.unwrap_or(self.look.radius()), paint.fill, Stroke::new(1.0, line), StrokeKind::Inside);
         self.contents(painter, rect.shrink2(egui::vec2(self.padding + 1.0, 1.0)), &paint);
         if self.enabled && !matches!(self.look, Look::Flat | Look::Plain) {
             glow(ui, id, rect, response.hovered(), pressed);

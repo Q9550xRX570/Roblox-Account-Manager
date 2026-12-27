@@ -1,18 +1,34 @@
 //! The work that goes on in the background: what runs from the start and how it ends.
 
+use crate::features::headless;
+use crate::say;
 use crate::ui::app::App;
+use crate::ui::dialogs::AutoHide;
 
 impl App {
     /// Starts everything the settings ask for. Once, when the accounts are open.
     pub fn start_services(&mut self) {
-        if self.core.settings.flag("presence_indicator", false) {
+        let settings = &self.core.settings;
+        let (activity, headless) =
+            (settings.flag("presence_indicator", false), settings.flag("headless_manager_enabled", false));
+        if activity {
             self.set_activity_monitor(true);
+        }
+        if headless {
+            self.core.headless.start();
+        }
+        let anti_afk = &self.pages.anti_afk.config;
+        if anti_afk.enabled {
+            self.core.anti_afk.start(anti_afk.clone());
         }
     }
 
     /// Stops everything and undoes changes that belong to the running program.
     pub fn stop_services(&mut self) {
         self.core.auto_rejoin.stop_all();
+        // Both put windows back, Anti-AFK needs the Headless Manager for it.
+        self.core.anti_afk.finish();
+        self.core.headless.stop();
         self.set_activity_monitor(false);
     }
 
@@ -23,6 +39,40 @@ impl App {
         } else {
             self.core.activity.stop();
             self.pages.accounts.activity.clear();
+        }
+    }
+
+    /// Saves the settings of the Anti-AFK page and uses them.
+    pub fn change_anti_afk(&mut self) {
+        let config = self.pages.anti_afk.config.clone();
+        config.save(&self.core.settings);
+        if config.enabled { self.core.anti_afk.start(config) } else { self.core.anti_afk.stop() }
+    }
+
+    pub fn set_headless_manager(&mut self, on: bool) {
+        self.core.save_setting("headless_manager_enabled", on);
+        if on { self.core.headless.start() } else { self.core.headless.stop() }
+    }
+
+    pub fn ask_for_auto_hide(&mut self) {
+        let dialog = AutoHide::new(&self.core);
+        self.core.open(dialog);
+    }
+
+    /// Chooses whether the windows of accounts are hidden as soon as they open.
+    pub fn set_auto_hide(&mut self, names: &[String], hide: bool) {
+        let (key, value) = headless::change_auto_hide(&self.core.settings, names, hide);
+        self.core.save_setting(key, value);
+        say!("[INFO] Auto Hide {} for {}.", if hide { "on" } else { "off" }, names.join(", "));
+        if self.core.headless.is_on() {
+            let hidden = self.core.headless.set_auto_hide(if hide { names } else { &[] });
+            if hidden > 0 {
+                say!("[INFO] Hid {hidden} running Roblox window(s) now.");
+            }
+        } else if hide {
+            let text = "Auto Hide is saved, but windows are only hidden while the Headless Manager is on.\n\n\
+                Turn on the Headless Manager now?";
+            self.core.ask("Headless Manager Is Off", text, true, |app| app.set_headless_manager(true));
         }
     }
 }

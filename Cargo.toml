@@ -46,6 +46,7 @@ winit = { version = "0.30.13", default-features = false, features = ["x11"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101", features = [
+    "Wdk_Storage_FileSystem",
     "Wdk_System_SystemInformation",
     "Wdk_System_SystemServices",
     "Wdk_System_Threading",

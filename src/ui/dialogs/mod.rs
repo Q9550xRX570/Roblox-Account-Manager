@@ -1,6 +1,8 @@
 //! Windows that ask for something.
 
+mod account_picker;
 mod accounts;
+mod auto_hide;
 mod auto_rejoin;
 mod games;
 mod message;
@@ -11,15 +13,16 @@ use std::any::Any;
 use egui::{Align2, Key, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 pub use accounts::{AccountCreator, ImportCookies, ImportPasswords, Javascript, Note};
+pub use auto_hide::AutoHide;
 pub use auto_rejoin::RejoinSetup;
 pub use games::GamesSelector;
 pub use message::{Choice, Input, Message};
 pub use private_servers::PrivateServers;
 
 use super::app::Core;
-use super::fonts::Font;
 use super::style::style;
 use super::text;
+pub(crate) use super::text::{paint_lines, text_width, wrap};
 use super::widgets::{Button, FIELD_FONT, area, button, resize_handle};
 use super::window::{WindowKey, WindowSpec};
 
@@ -263,46 +266,4 @@ pub(crate) fn tab_bar(ui: &Ui, left: f32, top: f32, names: &[&str], selected: us
         }
     }
     clicked
-}
-
-/// Width of a text without a window, for the size of a dialog.
-pub(crate) fn text_width(ctx: &egui::Context, text: &str, font: Font) -> f32 {
-    let galley = ctx.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font.id(), egui::Color32::WHITE));
-    galley.size().x.ceil()
-}
-
-/// Splits a text into lines that are at most `width` wide.
-pub(crate) fn wrap(ctx: &egui::Context, text: &str, font: Font, width: f32) -> Vec<String> {
-    let mut lines = Vec::new();
-    for paragraph in text.split('\n') {
-        let mut line = String::new();
-        for word in paragraph.split_inclusive(' ') {
-            let longer = format!("{line}{word}");
-            if text_width(ctx, longer.trim_end(), font) <= width {
-                line = longer;
-                continue;
-            }
-            if !line.is_empty() {
-                lines.push(std::mem::take(&mut line).trim_end().to_owned());
-            }
-            // A single word can be wider than the whole line, for example a path.
-            for letter in word.chars() {
-                line.push(letter);
-                if text_width(ctx, line.trim_end(), font) > width && line.chars().count() > 1 {
-                    line.pop();
-                    lines.push(std::mem::replace(&mut line, letter.to_string()));
-                }
-            }
-        }
-        lines.push(line.trim_end().to_owned());
-    }
-    lines
-}
-
-/// Paints lines of text from the top left corner of an area.
-pub(crate) fn paint_lines(ui: &Ui, x: f32, y: f32, lines: &[String], font: Font, color: egui::Color32) {
-    for (index, line) in lines.iter().enumerate() {
-        let row = area(x, y + index as f32 * font.line_height(), 0.0, font.line_height());
-        text::label(ui.painter(), row, egui::Align2::LEFT_TOP, line, font, color);
-    }
 }

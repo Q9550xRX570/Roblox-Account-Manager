@@ -8,7 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::DateTime;
 
+use crate::platform::keys::Press;
 use crate::platform::process::{Identity, Running};
+use crate::platform::screen::{Handle, ScreenArea, Window, WindowPlacement};
 
 #[derive(Clone)]
 struct Program {
@@ -19,8 +21,23 @@ struct Program {
     stuck: bool,
 }
 
+#[derive(Clone)]
+struct OpenWindow {
+    window: Window,
+    position: [i32; 2],
+    maximized: bool,
+    /// The program does not get smaller than this.
+    smallest: [i32; 2],
+    /// Does not come to the front.
+    shy: bool,
+}
+
 #[derive(Default)]
 struct State {
+    windows: Vec<OpenWindow>,
+    front: Option<Handle>,
+    inputs: Vec<(Option<Handle>, Press, bool)>,
+    file_users: Vec<(PathBuf, u32)>,
     programs: Vec<Program>,
     logs: Option<PathBuf>,
     ended: Vec<u32>,
@@ -29,8 +46,17 @@ struct State {
     next: Option<u32>,
 }
 
-static STATE: Mutex<State> =
-    Mutex::new(State { programs: Vec::new(), logs: None, ended: Vec::new(), links: Vec::new(), next: None });
+static STATE: Mutex<State> = Mutex::new(State {
+    windows: Vec::new(),
+    front: None,
+    inputs: Vec::new(),
+    file_users: Vec::new(),
+    programs: Vec::new(),
+    logs: None,
+    ended: Vec::new(),
+    links: Vec::new(),
+    next: None,
+});
 /// Only one test at a time can have programs.
 static TURN: Mutex<()> = Mutex::new(());
 
@@ -58,7 +84,58 @@ impl World {
     }
 
     pub fn end(&self, pid: u32) {
-        state().programs.retain(|program| program.running.identity.pid != pid);
+        let mut state = state();
+        state.programs.retain(|program| program.running.identity.pid != pid);
+        state.windows.retain(|open| open.window.pid != pid);
+    }
+
+    /// Opens a window of 800 x 600 pixels.
+    pub fn window(&self, pid: u32, title: &str) -> Handle {
+        let mut state = state();
+        let handle = Handle(state.windows.len() as isize + 0x100);
+        let window =
+            Window { handle, pid, title: title.into(), visible: true, owned: false, width: 800, height: 600 };
+        let position = [10, 20];
+        state.windows.push(OpenWindow { window, position, maximized: false, smallest: [0, 0], shy: false });
+        state.front = Some(handle);
+        handle
+    }
+
+    pub fn smallest(&self, window: Handle, size: [i32; 2]) {
+        with(window, |open| open.smallest = size);
+    }
+
+    pub fn shy(&self, window: Handle, shy: bool) {
+        with(window, |open| open.shy = shy);
+    }
+
+    pub fn is_visible(&self, window: Handle) -> bool {
+        with(window, |open| open.window.visible).unwrap()
+    }
+
+    pub fn is_maximized(&self, window: Handle) -> bool {
+        with(window, |open| open.maximized).unwrap()
+    }
+
+    /// Left, top, width and height.
+    pub fn area(&self, window: Handle) -> [i32; 4] {
+        let area = |open: &mut OpenWindow| {
+            [open.position[0], open.position[1], open.window.width, open.window.height]
+        };
+        with(window, area).unwrap()
+    }
+
+    /// What was pressed and released, and the window that was in front.
+    pub fn inputs(&self) -> Vec<(Option<Handle>, Press, bool)> {
+        state().inputs.clone()
+    }
+
+    /// Lets a program keep its log open.
+    pub fn keep_open(&self, pid: u32, log: &str) {
+        let mut state = state();
+        let files = fs::read_dir(&self.logs).unwrap().flatten().map(|entry| entry.path());
+        let path = files.into_iter().find(|path| path.to_string_lossy().contains(&format!("_{log}_last"))).unwrap();
+        state.file_users.push((path, pid));
     }
 
     fn change(&self, pid: u32, change: impl FnOnce(&mut Program)) {
@@ -169,4 +246,103 @@ pub fn trim_memory(pid: u32) -> bool {
     let mut state = state();
     let program = state.programs.iter_mut().find(|program| program.running.identity.pid == pid);
     program.map(|program| program.running.memory /= 2).is_some()
+}
+
+pub fn file_users(path: &Path) -> Vec<u32> {
+    state().file_users.iter().filter(|(used, _)| used == path).map(|(_, pid)| *pid).collect()
+}
+
+fn with<T>(window: Handle, change: impl FnOnce(&mut OpenWindow) -> T) -> Option<T> {
+    let mut state = state();
+    state.windows.iter_mut().find(|open| open.window.handle == window).map(change)
+}
+
+pub fn windows_of(pids: &[u32]) -> Vec<Window> {
+    let state = state();
+    state.windows.iter().filter(|open| pids.contains(&open.window.pid)).map(|open| open.window.clone()).collect()
+}
+
+pub fn title_of(window: Handle) -> String {
+    with(window, |open| open.window.title.clone()).unwrap_or_default()
+}
+
+pub fn window_exists(window: Handle) -> bool {
+    with(window, |_| ()).is_some()
+}
+
+pub fn hide_window(window: Handle) {
+    conceal_window(window);
+}
+
+pub fn show_window(window: Handle) {
+    with(window, |open| open.window.visible = true);
+}
+
+pub fn conceal_window(window: Handle) {
+    with(window, |open| open.window.visible = false);
+}
+
+pub fn maximize_window(window: Handle) {
+    with(window, |open| (open.window.visible, open.maximized) = (true, true));
+}
+
+pub fn restore_size(window: Handle) {
+    with(window, |open| open.maximized = false);
+}
+
+pub fn round_corners(_window: Handle) {}
+
+pub fn placement_of(window: Handle) -> Option<WindowPlacement> {
+    with(window, |open| WindowPlacement { show: u32::from(open.maximized), ..Default::default() })
+}
+
+pub fn place_window(window: Handle, placement: &WindowPlacement) {
+    with(window, |open| (open.window.visible, open.maximized) = (true, placement.show == 1));
+}
+
+pub fn foreground_window() -> Option<Handle> {
+    state().front
+}
+
+pub fn focus_window(window: Handle) -> bool {
+    let works = with(window, |open| !open.shy).unwrap_or(false);
+    if works {
+        state().front = Some(window);
+    }
+    works
+}
+
+pub fn set_title(window: Handle, title: &str) -> bool {
+    with(window, |open| open.window.title = title.to_owned()).is_some()
+}
+
+pub fn send_input(press: Press, down: bool) -> bool {
+    let mut state = state();
+    let front = state.front;
+    state.inputs.push((front, press, down));
+    true
+}
+
+pub fn cursor() -> [i32; 2] {
+    [400, 300]
+}
+
+pub fn work_area() -> Option<ScreenArea> {
+    Some(ScreenArea { left: 0, top: 0, right: 1920, bottom: 1040 })
+}
+
+pub fn frame_of(_window: Handle) -> Option<[i32; 2]> {
+    Some([16, 39])
+}
+
+pub fn resize_window(window: Handle, width: i32, height: i32) -> Option<[i32; 2]> {
+    with(window, |open| {
+        open.window.width = width.max(open.smallest[0]);
+        open.window.height = height.max(open.smallest[1]);
+        [open.window.width, open.window.height]
+    })
+}
+
+pub fn stack_window(window: Handle, _behind: Option<Handle>, x: i32, y: i32) -> bool {
+    with(window, |open| open.position = [x, y]).is_some()
 }

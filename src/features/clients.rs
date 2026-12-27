@@ -147,8 +147,36 @@ pub fn logs(from: i64, to: i64) -> Vec<Log> {
     found
 }
 
-struct Owner {
-    user_id: String,
+/// How sure it is that a user plays in a client, the best last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Evidence {
+    /// Its log is the next one that was started, but there are others that could be it.
+    Guess,
+    /// There is only one log that was started at this time.
+    Time,
+    /// The client has the log open.
+    OpenLog,
+    /// The log names the same launch as the client.
+    Tracker,
+    /// This program started the client.
+    Launch,
+}
+
+impl Evidence {
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::Guess | Self::Time => "single timestamp match",
+            Self::OpenLog => "exact open log file",
+            Self::Tracker => "browser tracker ID",
+            Self::Launch => "recorded launch tracker ID",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Owner {
+    pub user_id: String,
+    pub evidence: Evidence,
     log: Option<PathBuf>,
 }
 
@@ -165,29 +193,53 @@ impl Owners {
 
     /// The user IDs of running clients. Clients that have not written a log yet are missing.
     pub fn of(&self, clients: &[Running]) -> HashMap<u32, String> {
+        let found = self.known(clients).into_iter();
+        found.map(|(identity, owner)| (identity.pid, owner.user_id)).collect()
+    }
+
+    /// Like [`Self::of`], with how sure each answer is.
+    pub fn known(&self, clients: &[Running]) -> HashMap<Identity, Owner> {
         let mut known = lock(&self.known);
         known.retain(|identity, _| clients.iter().any(|client| client.identity == *identity));
+        let open = |owner: Option<&Owner>| owner.is_none_or(|owner| owner.evidence < Evidence::OpenLog);
+        let unsure: Vec<Identity> =
+            clients.iter().map(|client| client.identity).filter(|identity| open(known.get(identity))).collect();
+        if unsure.is_empty() {
+            return known.clone();
+        }
+
+        // Clients this program started are known by the number they were started with.
         let launches = self.store.launches();
-        for client in clients {
-            let identity = client.identity;
-            if known.contains_key(&identity) {
-                continue;
-            }
-            // Clients this program started are known by the number they were started with.
+        let mut searching = Vec::new();
+        for identity in unsure {
             let tracker = tracker(identity.pid);
             let launch = launches.iter().find(|(number, _)| tracker.as_ref() == Some(number));
-            let owner = if let Some((_, launch)) = launch {
-                Some(Owner { user_id: launch.user_id.clone(), log: None })
+            if let Some((_, launch)) = launch {
+                let user_id = launch.user_id.clone();
+                known.insert(identity, Owner { user_id, evidence: Evidence::Launch, log: None });
             } else {
-                let used: Vec<&PathBuf> = known.values().filter_map(|owner| owner.log.as_ref()).collect();
-                log_of(identity, tracker.as_deref(), &used)
-                    .map(|log| Owner { user_id: log.user_id, log: Some(log.path) })
-            };
-            if let Some(owner) = owner {
-                known.insert(identity, owner);
+                searching.push((identity, tracker));
             }
         }
-        known.iter().map(|(identity, owner)| (identity.pid, owner.user_id.clone())).collect()
+
+        // The others tell it in their logs. The surest way goes first for all of them, so
+        // nobody guesses a log that belongs to another client.
+        for way in [Evidence::Tracker, Evidence::OpenLog, Evidence::Time] {
+            let left = searching.iter().filter(|(identity, _)| open(known.get(identity))).count();
+            // With several clients the time alone proves nothing.
+            let way = if way == Evidence::Time && left > 1 { Evidence::Guess } else { way };
+            for (identity, tracker) in &searching {
+                if open(known.get(identity)) {
+                    let owner = by_log(*identity, tracker.as_deref(), &known, way);
+                    if let Some(owner) = owner {
+                        // Who only guessed this log has to look again.
+                        known.retain(|_, other| other.log != owner.log || other.log.is_none());
+                        known.insert(*identity, owner);
+                    }
+                }
+            }
+        }
+        known.clone()
     }
 
     /// The running clients of a user, oldest first.
@@ -199,34 +251,42 @@ impl Owners {
     }
 }
 
-fn log_of(client: Identity, tracker: Option<&str>, used: &[&PathBuf]) -> Option<Log> {
+/// Looks for the log of a client in one way.
+fn by_log(client: Identity, tracker: Option<&str>, known: &HashMap<Identity, Owner>, way: Evidence) -> Option<Owner> {
     // The time in the name has no fractions.
     let start = client.started().floor() as i64;
     let mut logs = logs(start, start + LOG_DELAY);
-    logs.retain(|log| !used.contains(&&log.path));
-    if let Some(tracker) = tracker {
-        if let Some(index) = logs.iter().position(|log| log.tracker.as_deref() == Some(tracker)) {
-            return Some(logs.swap_remove(index));
+    let guessing = way < Evidence::OpenLog;
+    logs.retain(|log| {
+        let mut others = known.iter().filter(|(other, _)| **other != client);
+        others.all(|(_, owner)| {
+            let same_log = owner.log.as_ref() == Some(&log.path);
+            // Clients that were started here are known without their log.
+            let its_log = owner.log.is_none() && guessing && owner.user_id == log.user_id;
+            !its_log && (!same_log || !guessing && owner.evidence < Evidence::OpenLog)
+        })
+    });
+    let mut evidence = way;
+    let log = match way {
+        Evidence::Tracker => logs.into_iter().find(|log| tracker.is_some() && log.tracker.as_deref() == tracker),
+        Evidence::OpenLog => logs.into_iter().find(|log| process::file_users(&log.path).contains(&client.pid)),
+        _ => {
+            // A log with another number belongs to another client.
+            logs.retain(|log| tracker.is_none() || log.tracker.is_none());
+            if logs.len() > 1 {
+                evidence = Evidence::Guess;
+            }
+            logs.into_iter().next()
         }
-        logs.retain(|log| log.tracker.is_none());
-    }
-    logs.into_iter().next()
+    }?;
+    Some(Owner { user_id: log.user_id, evidence, log: Some(log.path) })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::platform::fake;
-    use serde_json::json;
-
-    fn store(folder: &Path) -> Arc<AccountStore> {
-        let store = AccountStore::open(folder, None).unwrap();
-        for (name, id) in [("A", 11), ("B", 22), ("C", 33)] {
-            let record = json!({"cookie": name, "user_id": id});
-            store.insert(name, record.as_object().unwrap().clone(), false).unwrap();
-        }
-        Arc::new(store)
-    }
+    use crate::accounts::store::testing::store;
 
     #[test]
     fn owners_are_found_by_launch_and_by_log() {
@@ -248,6 +308,29 @@ mod tests {
         assert_eq!(owners.clients_of("11"), [clients[0].identity]);
         world.end(1);
         assert_eq!(owners.of(&running()).len(), 2);
+    }
+
+    #[test]
+    fn open_logs_are_better_than_the_time() {
+        let folder = tempfile::tempdir().unwrap();
+        let world = fake::World::new(folder.path());
+        let owners = Owners::new(store(folder.path()));
+        let first = world.start(1, 1000.0, "").to_owned();
+        let second = world.start(2, 1001.0, "");
+        world.log(1002, "b", "userid:22,");
+        world.log(1003, "a", "userid:11,");
+        let evidence = |owners: &Owners, client| owners.known(&running())[&client].evidence;
+        assert_eq!(evidence(&owners, first), Evidence::Guess);
+        assert_eq!(evidence(&owners, second), Evidence::Guess);
+        // A guess is corrected as soon as something better is known.
+        world.keep_open(1, "a");
+        world.keep_open(2, "b");
+        assert_eq!(owners.of(&running()), HashMap::from([(1, "11".into()), (2, "22".into())]));
+        assert_eq!(evidence(&owners, first), Evidence::OpenLog);
+        // The time is enough when only one client and one log are left.
+        let third = world.start(3, 1010.0, "");
+        world.log(1012, "c", "userid:33,");
+        assert_eq!(evidence(&owners, third), Evidence::Time);
     }
 
     #[test]

@@ -12,14 +12,17 @@ use serde_json::Value;
 use super::dialogs::{Dialog, Dialogs, Message};
 use super::host::Shell;
 use super::main_window::MainWindow;
+use super::mouse_note;
 use super::pages::{Page, Pages};
 use super::raster::Backdrop;
+use super::recorder::{KeyInput, Recorder};
 use super::style::style;
 use super::widgets::{Menu, MenuResult, OpenMenu};
 use super::window::{WindowKey, WindowNews, WindowRequest, WindowSpec};
 use crate::accounts::store::AccountStore;
 use crate::core::{Failure, Settings};
 use crate::features::activity::ActivityMonitor;
+use crate::features::anti_afk::AntiAfk;
 use crate::features::auto_rejoin::AutoRejoin;
 use crate::features::avatars::Avatars;
 use crate::features::browser::Browsers;
@@ -28,6 +31,7 @@ use crate::features::cookies::CookieChecker;
 use crate::features::diagnostics;
 use crate::features::games::{Favorites, RecentGames};
 use crate::features::groups::Groups;
+use crate::features::headless::HeadlessManager;
 use crate::features::launching::LaunchService;
 use crate::features::roblox_plus::PlusChecker;
 use crate::say;
@@ -98,6 +102,9 @@ pub struct Core {
     pub owners: Arc<Owners>,
     pub activity: Arc<ActivityMonitor>,
     pub auto_rejoin: Arc<AutoRejoin>,
+    pub headless: Arc<HeadlessManager>,
+    pub anti_afk: AntiAfk,
+    pub recorder: Recorder,
     pub tasks: Tasks,
     pub dialogs: Dialogs,
     actions: Vec<Action>,
@@ -232,8 +239,18 @@ impl App {
         diagnostics::set_console_wakeup(move || console.refresh());
         let launcher = Arc::new(LaunchService::new(store.clone(), settings.clone()));
         let owners = Arc::new(Owners::new(store.clone()));
-        let status = tasks.clone();
+        let (status, windows, note) = (tasks.clone(), tasks.clone(), tasks.clone());
+        let headless = HeadlessManager::new(store.clone(), owners.clone(), settings.clone(), move || {
+            windows.refresh();
+        });
+        let headless = Arc::new(headless);
+        let anti_afk = AntiAfk::new(headless.clone(), move |text| {
+            note.post(move |app| app.pages.anti_afk.countdown = text);
+        });
         let core = Core {
+            headless,
+            anti_afk,
+            recorder: Recorder::default(),
             activity: Arc::new(ActivityMonitor::new(store.clone(), owners.clone())),
             auto_rejoin: Arc::new(AutoRejoin::open(
                 data_dir,
@@ -323,6 +340,7 @@ impl Shell for App {
     fn windows(&mut self, ctx: &egui::Context) -> Vec<WindowSpec> {
         let mut windows = self.main.windows(&self.core);
         windows.extend(self.core.dialogs.windows(ctx));
+        windows.extend(self.pages.anti_afk.note().map(|(text, size)| mouse_note::window(ctx, text, size)));
         windows
     }
 
@@ -332,7 +350,12 @@ impl Shell for App {
             WindowKey::Main => self.show_main(ui),
             WindowKey::Page(page) => self.show_detached(page, ui),
             WindowKey::Dialog(id) => Dialogs::show(&mut self.core, id, ui),
-            WindowKey::Splash | WindowKey::MouseNote => {}
+            WindowKey::MouseNote => {
+                if let Some((text, size)) = self.pages.anti_afk.note() {
+                    mouse_note::show(ui, text, size);
+                }
+            }
+            WindowKey::Splash => {}
         }
         self.show_menu(key, ui);
         self.run_actions();
@@ -342,7 +365,14 @@ impl Shell for App {
         Backdrop::Color(style().solid_bg)
     }
 
+    fn key(&mut self, window: WindowKey, input: &KeyInput) -> bool {
+        self.record(window, input)
+    }
+
     fn news(&mut self, key: WindowKey, news: WindowNews) {
+        if news == WindowNews::Focused(false) {
+            self.core.recorder.window_left(key);
+        }
         match (key, news) {
             (WindowKey::Dialog(id), WindowNews::CloseRequested) => Dialogs::dismiss(&mut self.core, id),
             (WindowKey::Dialog(id), WindowNews::Resized(size)) => self.core.dialogs.resized(id, size),

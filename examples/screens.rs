@@ -23,7 +23,8 @@ use ram::ui::headless::Headless;
 use ram::ui::host::Shell;
 use ram::ui::pages::Page;
 use ram::ui::raster::Backdrop;
-use ram::ui::window::WindowKey;
+use ram::ui::recorder::KeyInput;
+use ram::ui::window::{WindowKey, WindowNews};
 
 struct Stage {
     app: App,
@@ -92,13 +93,19 @@ impl Stage {
         dialogs.max().map_or(WindowKey::Main, WindowKey::Dialog)
     }
 
+    fn page_picture(&mut self, name: &str, page: Page) {
+        self.app.open_page(page);
+        self.settle();
+        self.save(WindowKey::Main, name);
+    }
+
     fn dialog_picture(&mut self, name: &str, open: impl FnOnce(&mut App) + 'static) {
         self.app.core.act(open);
         self.app.run_actions();
         self.settle();
         let dialog = self.dialog();
         self.save(dialog, name);
-        self.app.news(dialog, ram::ui::window::WindowNews::CloseRequested);
+        self.app.news(dialog, WindowNews::CloseRequested);
         self.settle();
     }
 
@@ -132,16 +139,36 @@ fn pages(stage: &mut Stage) {
     ram::say!("[SUCCESS] Launched Account1");
     ram::say!("[ERROR] Something did not work");
     ram::say!("A line without a level");
-    for (name, page) in [("p_autorejoin_rows", Page::AutoRejoin), ("page5", Page::Console)] {
-        stage.app.open_page(page);
-        stage.settle();
-        stage.save(WindowKey::Main, name);
-        if page == Page::AutoRejoin {
-            stage.press(WindowKey::Main, pos2(275.0, 84.0), PointerButton::Secondary);
-            stage.save(WindowKey::Main, "m_ar");
-            stage.click(500.0, 20.0);
-        }
-    }
+    stage.page_picture("p_autorejoin_rows", Page::AutoRejoin);
+    stage.press(WindowKey::Main, pos2(275.0, 84.0), PointerButton::Secondary);
+    stage.save(WindowKey::Main, "m_ar");
+    stage.click(500.0, 20.0);
+    stage.page_picture("page5", Page::Console);
+
+    stage.page_picture("page2", Page::AntiAfk);
+    stage.app.pages.anti_afk.countdown = Some("Anti-AFK Maintenance in 30s".into());
+    stage.settle();
+    stage.save(WindowKey::MouseNote, "mouse_note");
+    stage.app.pages.anti_afk.countdown = None;
+    stage.click(323.0, 183.0);
+    stage.save(WindowKey::Main, "p_afk_recording");
+    let key = KeyInput { name: "f8".into(), pressed: true, ..KeyInput::default() };
+    assert!(stage.app.key(WindowKey::Main, &key));
+    stage.settle();
+    stage.save(WindowKey::Main, "p_afk_recorded");
+
+    stage.page_picture("page8", Page::Headless);
+    stage.app.set_auto_hide(&["Account2".into()], true);
+    stage.settle();
+    stage.save(stage.dialog(), "e_headless_off");
+    stage.app.news(stage.dialog(), WindowNews::CloseRequested);
+    stage.dialog_picture("autohide_add", App::ask_for_auto_hide);
+    stage.app.core.save_setting("headless_auto_hide_accounts", vec!["Account2", "Account3"]);
+    stage.settle();
+    stage.save(WindowKey::Main, "p_headless_rows");
+    stage.press(WindowKey::Main, pos2(275.0, 145.0), PointerButton::Secondary);
+    stage.save(WindowKey::Main, "m_headless");
+    stage.click(500.0, 20.0);
 }
 
 /// Opens the menus of the Accounts page.

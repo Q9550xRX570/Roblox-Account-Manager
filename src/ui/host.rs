@@ -14,10 +14,13 @@ use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle};
+use winit::keyboard::ModifiersState;
 use winit::window::{CursorIcon, Icon, Window, WindowId, WindowLevel};
 
 use super::raster::{Backdrop, Canvas, Renderer};
+use super::recorder::KeyInput;
 use super::window::{Placement, WindowKey, WindowNews, WindowRequest, WindowSpec};
+use crate::platform::screen;
 
 /// The program behind the windows.
 pub trait Shell {
@@ -34,6 +37,9 @@ pub trait Shell {
 
     /// Runs finished background work and due timers. Returns when to call again.
     fn tick(&mut self, now: Instant) -> Option<Instant>;
+
+    /// A key before the interface gets it. Returns whether the interface should not.
+    fn key(&mut self, window: WindowKey, input: &KeyInput) -> bool;
 
     /// What single windows should do now.
     fn requests(&mut self) -> Vec<(WindowKey, WindowRequest)>;
@@ -77,12 +83,16 @@ struct OpenWindow {
 
 /// Repainting more often than this helps nobody.
 const FRAME: Duration = Duration::from_millis(7);
+/// How often a window next to the mouse follows it.
+const FOLLOW: Duration = Duration::from_millis(150);
 
 pub struct Host<S> {
     ctx: egui::Context,
     renderer: Renderer,
     open: HashMap<WindowKey, OpenWindow>,
     keys: HashMap<WindowId, WindowKey>,
+    /// Shift, Ctrl and so on that are held down.
+    modifiers: ModifiersState,
     display: Option<softbuffer::Context<OwnedDisplayHandle>>,
     icon: Option<Icon>,
     shell: S,
@@ -132,6 +142,7 @@ pub fn run<S: Shell>(
         icon,
         shell,
         wake_at: None,
+        modifiers: ModifiersState::empty(),
         failure: None,
     };
     let result = event_loop.run_app(&mut host).map_err(|error| error.to_string());
@@ -255,7 +266,9 @@ impl<S: Shell> Host<S> {
                 .with_class_name("EvanovarRAM")
                 .with_undecorated_shadow(false)
                 .with_taskbar_icon(self.icon.clone());
-            if !spec.framed {
+            if spec.passive {
+                attributes = attributes.with_corner_preference(CornerPreference::RoundSmall).with_border_color(None);
+            } else if !spec.framed {
                 attributes = attributes.with_corner_preference(CornerPreference::DoNotRound);
             }
             if let Some(owner) = owner.and_then(|owner| hwnd(&owner.window)) {
@@ -274,6 +287,7 @@ impl<S: Shell> Host<S> {
                     at.y + (around.height as i32 - size.height as i32) / 2,
                 ))
             }),
+            Placement::Mouse => Some(beside_mouse(size)),
             Placement::ScreenCenter => None,
         };
         let position = position.or_else(|| {
@@ -428,6 +442,18 @@ impl<S: Shell> Host<S> {
     }
 }
 
+/// Where a window of this size is next to the mouse and still on the screen.
+fn beside_mouse(size: PhysicalSize<u32>) -> PhysicalPosition<i32> {
+    const EDGE: i32 = 8;
+    let [x, y] = screen::cursor().map(|side| side + 5);
+    let Some(room) = screen::work_area() else { return PhysicalPosition::new(x, y) };
+    let place = |at: i32, size: u32, first: i32, last: i32| at.min(last - size as i32 - EDGE).max(first + EDGE);
+    PhysicalPosition::new(
+        place(x, size.width, room.left, room.right),
+        place(y, size.height, room.top, room.bottom),
+    )
+}
+
 fn level(spec: &WindowSpec) -> WindowLevel {
     if spec.on_top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }
 }
@@ -536,9 +562,19 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
                     | WindowEvent::CursorMoved { .. }
                     | WindowEvent::Ime(_)
             );
+        let mut taken = false;
+        if let WindowEvent::ModifiersChanged(modifiers) = &event {
+            self.modifiers = modifiers.state();
+        }
+        if let WindowEvent::KeyboardInput { event, is_synthetic: false, .. } = &event
+            && !blocked
+            && let Some(input) = KeyInput::new(event, self.modifiers)
+        {
+            taken = self.shell.key(key, &input);
+        }
         if blocked {
             open.window.set_cursor(CursorIcon::Default);
-        } else {
+        } else if !taken {
             let response = open.input.on_window_event(&open.window, &event);
             if response.repaint {
                 let at = Instant::now().max(open.painted_at + FRAME);
@@ -572,6 +608,11 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
         }
         let mut next = self.wake_at;
         for open in self.open.values_mut() {
+            if open.spec.placement == Placement::Mouse {
+                open.window.set_outer_position(beside_mouse(open.window.outer_size()));
+                let again = now + FOLLOW;
+                next = Some(next.map_or(again, |next| next.min(again)));
+            }
             let Some(at) = open.repaint_at else { continue };
             if !open.spec.visible {
                 open.repaint_at = None;

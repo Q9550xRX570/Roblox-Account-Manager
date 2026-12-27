@@ -2,14 +2,12 @@
 
 use std::path::Path;
 
-use serde_json::json;
 
 use super::save_failed;
 use crate::accounts::list;
 use crate::core::Outcome;
 use crate::features::cookies::{self, Status};
 use crate::features::creator::CreatorOptions;
-use crate::features::headless;
 use crate::platform::files::FileRequest;
 use crate::say;
 use crate::ui::app::{App, Core};
@@ -173,18 +171,6 @@ impl App {
             let text = "A cookie check is already running. Try again when it finishes.";
             self.core.show_info("Cookie Check Running", text);
         }
-    }
-
-    pub fn set_auto_hide(&mut self, names: &[String], hide: bool) {
-        let mut hidden = headless::auto_hide(&self.core.settings);
-        for name in names {
-            if !hide {
-                hidden.retain(|known| known != name);
-            } else if !hidden.contains(name) {
-                hidden.push(name.clone());
-            }
-        }
-        self.core.save_setting("headless_auto_hide_accounts", json!(hidden));
     }
 
     pub fn copy_accounts(&mut self, names: &[String], what: Copied) {

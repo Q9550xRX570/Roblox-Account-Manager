@@ -6,11 +6,11 @@ use std::time::Duration;
 
 #[cfg(test)]
 pub use super::fake::{
-    command_line, description, kill_process, open_link, processes, start_program, trim_memory,
+    command_line, description, file_users, kill_process, open_link, processes, start_program, trim_memory,
 };
 #[cfg(not(test))]
 pub use super::system::{
-    command_line, description, kill_process, open_link, processes, start_program, trim_memory,
+    command_line, description, file_users, kill_process, open_link, processes, start_program, trim_memory,
 };
 use crate::core::{Failure, Outcome};
 

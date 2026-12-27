@@ -16,9 +16,15 @@ use windows::core::{HSTRING, PCWSTR, w};
 mod files;
 pub mod machine;
 mod processes;
+mod screen;
 
 pub use files::choose_file;
-pub use processes::{command_line, description, kill_process, processes, trim_memory};
+pub use processes::{command_line, description, file_users, kill_process, processes, trim_memory};
+pub use screen::{
+    conceal_window, cursor, focus_window, foreground_window, frame_of, hide_window, maximize_window, place_window,
+    placement_of, resize_window, restore_size, round_corners, send_input, set_title, show_window, stack_window,
+    title_of, window_exists, windows_of, work_area,
+};
 
 /// Hides the console window of a program that has one.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;

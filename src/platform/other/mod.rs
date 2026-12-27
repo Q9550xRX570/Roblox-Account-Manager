@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::files::FileRequest;
+use super::keys::Press;
 use super::process::Running;
+use super::screen::{Handle, ScreenArea, Window, WindowPlacement};
 
 pub mod machine;
 
@@ -59,5 +61,75 @@ pub fn description(_pid: u32) -> Option<String> {
 }
 
 pub fn trim_memory(_pid: u32) -> bool {
+    false
+}
+
+pub fn file_users(_path: &Path) -> Vec<u32> {
+    Vec::new()
+}
+
+pub fn windows_of(_pids: &[u32]) -> Vec<Window> {
+    Vec::new()
+}
+
+pub fn title_of(_window: Handle) -> String {
+    String::new()
+}
+
+pub fn window_exists(_window: Handle) -> bool {
+    false
+}
+
+pub fn hide_window(_window: Handle) {}
+
+pub fn show_window(_window: Handle) {}
+
+pub fn conceal_window(_window: Handle) {}
+
+pub fn maximize_window(_window: Handle) {}
+
+pub fn restore_size(_window: Handle) {}
+
+pub fn round_corners(_window: Handle) {}
+
+pub fn placement_of(_window: Handle) -> Option<WindowPlacement> {
+    None
+}
+
+pub fn place_window(_window: Handle, _placement: &WindowPlacement) {}
+
+pub fn foreground_window() -> Option<Handle> {
+    None
+}
+
+pub fn focus_window(_window: Handle) -> bool {
+    false
+}
+
+pub fn set_title(_window: Handle, _title: &str) -> bool {
+    false
+}
+
+pub fn send_input(_press: Press, _down: bool) -> bool {
+    false
+}
+
+pub fn cursor() -> [i32; 2] {
+    [0, 0]
+}
+
+pub fn work_area() -> Option<ScreenArea> {
+    None
+}
+
+pub fn frame_of(_window: Handle) -> Option<[i32; 2]> {
+    None
+}
+
+pub fn resize_window(_window: Handle, _width: i32, _height: i32) -> Option<[i32; 2]> {
+    None
+}
+
+pub fn stack_window(_window: Handle, _behind: Option<Handle>, _x: i32, _y: i32) -> bool {
     false
 }

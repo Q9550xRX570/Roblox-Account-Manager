@@ -96,6 +96,13 @@ impl Selection {
         self.anchor = row;
     }
 
+    /// Selects exactly these rows.
+    pub fn set(&mut self, rows: impl Iterator<Item = usize>) {
+        self.rows = rows.collect();
+        self.current = self.one();
+        self.anchor = self.current.unwrap_or(0);
+    }
+
     fn select_to(&mut self, row: usize) {
         self.rows = (self.anchor.min(row)..=self.anchor.max(row)).collect();
         self.current = Some(row);

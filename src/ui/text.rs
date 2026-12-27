@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{Align, Align2, Color32, Galley, Painter, Pos2, Rect, Shape, Vec2, epaint::TextShape, pos2};
+use egui::{Align, Align2, Color32, Context, Galley, Painter, Pos2, Rect, Shape, Ui, Vec2, epaint::TextShape, pos2, vec2};
 
 use super::fonts::Font;
 
@@ -103,4 +103,46 @@ pub fn shorten(painter: &Painter, text: &str, font: Font, room: f32, elide: Elid
         }
     }
     build(low)
+}
+
+/// Width of a text without a window, for the size of a dialog.
+pub fn text_width(ctx: &Context, text: &str, font: Font) -> f32 {
+    let galley = ctx.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font.id(), Color32::WHITE));
+    galley.size().x.ceil()
+}
+
+/// Splits a text into lines that are at most `width` wide.
+pub fn wrap(ctx: &Context, text: &str, font: Font, width: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split_inclusive(' ') {
+            let longer = format!("{line}{word}");
+            if text_width(ctx, longer.trim_end(), font) <= width {
+                line = longer;
+                continue;
+            }
+            if !line.is_empty() {
+                lines.push(std::mem::take(&mut line).trim_end().to_owned());
+            }
+            // A single word can be wider than the whole line, for example a path.
+            for letter in word.chars() {
+                line.push(letter);
+                if text_width(ctx, line.trim_end(), font) > width && line.chars().count() > 1 {
+                    line.pop();
+                    lines.push(std::mem::replace(&mut line, letter.to_string()));
+                }
+            }
+        }
+        lines.push(line.trim_end().to_owned());
+    }
+    lines
+}
+
+/// Paints lines of text from the top left corner of an area.
+pub fn paint_lines(ui: &Ui, x: f32, y: f32, lines: &[String], font: Font, color: Color32) {
+    for (index, line) in lines.iter().enumerate() {
+        let row = Rect::from_min_size(pos2(x, y + index as f32 * font.line_height()), vec2(0.0, font.line_height()));
+        label(ui.painter(), row, Align2::LEFT_TOP, line, font, color);
+    }
 }

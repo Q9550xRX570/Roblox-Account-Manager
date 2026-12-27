@@ -2,16 +2,15 @@
 
 use egui::{Align2, Color32, Key, Pos2, Rect, Ui, Vec2, pos2, vec2};
 
+use super::account_picker::AccountPicker;
 use super::{Dialog, Message, dialog_button};
-use crate::accounts::store::Account;
 use crate::features::auto_rejoin::Config;
-use crate::ui::account_row::{AccountRow, ROW};
 use crate::ui::app::Core;
 use crate::ui::fonts::Font;
 use crate::ui::style::style;
 use crate::ui::text;
 use crate::ui::widgets::{
-    Field, ListBox, Look, NumberField, Scroll, Selection, area, button, check_box, clipped, combo, list_frame, strip,
+    Field, Look, NumberField, Scroll, area, button, check_box, clipped, combo,
 };
 
 const SMALL: Font = Font::regular(11.0);
@@ -26,10 +25,7 @@ pub struct RejoinSetup {
     config: Config,
     interval: f64,
     retries: f64,
-    groups: Vec<String>,
-    group: Option<String>,
-    accounts: Vec<Account>,
-    selection: Selection,
+    accounts: Option<AccountPicker>,
     /// The field with a wrong answer gets the keyboard.
     focus_user: bool,
 }
@@ -41,31 +37,19 @@ impl RejoinSetup {
             interval: config.check_interval as f64,
             retries: config.max_retries as f64,
             config,
-            groups: Vec::new(),
-            group: None,
-            accounts: Vec::new(),
-            selection: Selection::several(),
+            accounts: None,
             focus_user: false,
         }
     }
 
     pub fn add(core: &Core) -> Self {
-        let mut setup = Self::new(Config::default());
-        setup.groups = core.groups.names();
-        setup.accounts = core.store.accounts();
-        setup
+        let mut accounts = AccountPicker::new(core, &[]);
+        accounts.warns = true;
+        Self { accounts: Some(accounts), ..Self::new(Config::default()) }
     }
 
     pub fn edit(account: &str, config: &Config) -> Self {
         Self { account: Some(account.to_owned()), ..Self::new(config.clone()) }
-    }
-
-    fn show_group(&mut self, core: &Core, group: Option<String>) {
-        let assignments = core.groups.assignments();
-        self.accounts = core.store.accounts();
-        self.accounts.retain(|account| group.is_none() || assignments.get(&account.username) == group.as_ref());
-        self.group = group;
-        self.selection.clear();
     }
 
     /// What is wrong with the answers.
@@ -87,7 +71,7 @@ impl RejoinSetup {
         } else if !number(place) || zero(place) {
             return Some(Message::error("Invalid Place ID", "Place ID must be a number."));
         }
-        if self.account.is_none() && self.selection.one().is_none() {
+        if self.accounts.as_ref().is_some_and(|accounts| accounts.count() == 0) {
             return Some(Message::warning("No Selection", "Select at least one account from the list."));
         }
         None
@@ -115,9 +99,9 @@ impl RejoinSetup {
             core.open(problem);
             return true;
         }
-        let accounts: Vec<String> = match &self.account {
-            Some(account) => vec![account.clone()],
-            None => self.selection.rows().map(|row| self.accounts[row].username.clone()).collect(),
+        let accounts = match &self.accounts {
+            Some(accounts) => accounts.chosen(),
+            None => self.account.iter().cloned().collect(),
         };
         let config = self.answers();
         core.act(move |app| app.save_rejoin(&accounts, &config));
@@ -131,39 +115,9 @@ impl RejoinSetup {
         let hint = "Ctrl / Shift to select multiple accounts";
         text::label(ui.painter(), line(24.0, 15.0), Align2::LEFT_CENTER, hint, SMALL, s.muted);
 
-        let font = Font::regular(10.0);
-        let names = std::iter::once(None).chain(self.groups.iter().map(|name| Some(name.as_str())));
-        let tabs: Vec<(Option<&str>, f32)> =
-            names.map(|name| (name, button(name.unwrap_or("All")).font(font).width(ui.painter()))).collect();
-        let length = tabs.iter().map(|(_, width)| width + 4.0).sum::<f32>() - 4.0;
-        let mut picked = None;
-        strip(ui, "groups", line(47.0, 28.0), vec2(length, 24.0), |ui, corner| {
-            let mut x = corner.x;
-            for (name, width) in &tabs {
-                let look = Look::TextTab(self.group.as_deref() == *name);
-                let tab = button(name.unwrap_or("All")).id(("group", name)).look(look).font(font);
-                if tab.show(ui, area(x, corner.y, *width, 24.0)).clicked() {
-                    picked = Some(name.map(str::to_owned));
-                }
-                x += width + 4.0;
-            }
-        });
-        if let Some(group) = picked {
-            self.show_group(core, group);
+        if let Some(accounts) = &mut self.accounts {
+            accounts.show(core, ui, Rect::from_min_max(line(47.0, 0.0).min, rect.max));
         }
-
-        let inner = list_frame(ui, Rect::from_min_max(pos2(rect.min.x, rect.min.y + 83.0), rect.max));
-        let list = ListBox { height: ROW, count: self.accounts.len(), selection: &mut self.selection };
-        list.show(ui, "accounts", inner, |ui, index, rect, selected| {
-            let account = &self.accounts[index];
-            let flagged = core.store.get(&account.username).is_some_and(|account| account.cookie_valid == Some(false));
-            let row = AccountRow::new(core, ui, rect, &account.user_id, selected, flagged);
-            let name = row.name(&account.username);
-            row.note(&account.note);
-            if flagged {
-                row.explain(ui, name, &account.username, &core.cookie_status(&account.username, true));
-            }
-        });
     }
 
     fn form(&mut self, ui: &mut Ui, corner: Pos2, width: f32) {
@@ -329,7 +283,7 @@ mod tests {
         let answers = setup.answers();
         assert_eq!((answers.target_user.as_str(), answers.place_id.as_str()), ("Some_User1", ""));
 
-        setup.account = None;
+        setup.accounts = Some(AccountPicker::default());
         assert_eq!(title(&setup).as_deref(), Some("No Selection"));
     }
 }

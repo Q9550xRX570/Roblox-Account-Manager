@@ -1,8 +1,10 @@
 //! The pages of the main window.
 
 pub mod accounts;
+pub mod anti_afk;
 pub mod auto_rejoin;
 pub mod console;
+pub mod headless;
 
 use egui::{Rect, Ui};
 
@@ -67,6 +69,8 @@ impl Page {
 pub struct Pages {
     pub accounts: accounts::AccountsPage,
     pub auto_rejoin: auto_rejoin::AutoRejoinPage,
+    pub anti_afk: anti_afk::AntiAfkPage,
+    pub headless: headless::HeadlessPage,
     pub console: console::ConsolePage,
 }
 
@@ -75,6 +79,8 @@ impl Pages {
         Self {
             accounts: accounts::AccountsPage::new(core),
             auto_rejoin: auto_rejoin::AutoRejoinPage::default(),
+            anti_afk: anti_afk::AntiAfkPage::new(core),
+            headless: headless::HeadlessPage::default(),
             console: console::ConsolePage::new(),
         }
     }
@@ -83,6 +89,8 @@ impl Pages {
         clipped(ui, page, rect, |ui| match page {
             Page::Accounts => self.accounts.show(core, ui, rect),
             Page::AutoRejoin => self.auto_rejoin.show(core, ui, rect),
+            Page::AntiAfk => self.anti_afk.show(core, ui, rect),
+            Page::Headless => self.headless.show(core, ui, rect),
             Page::Console => self.console.show(core, ui, rect),
             _ => {}
         });

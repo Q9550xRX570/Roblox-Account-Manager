@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use egui::{Align2, AsIdSalt, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, AsIdSalt, Color32, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::{area, tip};
 use crate::ui::fonts::Font;
@@ -14,43 +14,71 @@ const BOX: f32 = 15.0;
 const GAP: f32 = 6.0;
 
 /// The clickable part of a check box or radio button.
-fn interact(ui: &Ui, rect: Rect, label: &str, enabled: bool) -> Response {
+fn interact(ui: &Ui, rect: Rect, label: &str, font: Font, enabled: bool) -> Response {
     let id = ui.scope_id().with(("choice", label));
-    let width = (BOX + GAP + text::width(ui.painter(), label, FONT) + 2.0).min(rect.width());
+    let width = (BOX + GAP + text::width(ui.painter(), label, font) + 2.0).min(rect.width());
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     ui.interact(area(rect.min.x, rect.min.y, width, rect.height()), id, sense)
 }
 
-fn label(ui: &Ui, rect: Rect, label: &str, enabled: bool) {
-    let s = style();
+fn label(ui: &Ui, rect: Rect, label: &str, font: Font, color: Color32) {
     let rect = Rect::from_min_max(pos2(rect.min.x + BOX + GAP, rect.min.y), rect.max);
-    let color = if enabled { s.text } else { s.muted };
-    text::label(ui.painter(), rect, Align2::LEFT_CENTER, label, FONT, color);
+    text::label(ui.painter(), rect, Align2::LEFT_CENTER, label, font, color);
 }
 
-/// Returns whether the user changed it.
-pub fn check_box(ui: &Ui, rect: Rect, caption: &str, checked: &mut bool, enabled: bool, hint: &str) -> bool {
-    let response = interact(ui, rect, caption, enabled);
-    let changed = response.clicked();
-    if changed {
-        *checked = !*checked;
+pub struct CheckBox<'a> {
+    caption: &'a str,
+    font: Font,
+    color: Option<Color32>,
+    enabled: bool,
+    tip: &'a str,
+}
+
+impl<'a> CheckBox<'a> {
+    pub fn new(caption: &'a str) -> Self {
+        Self { caption, font: FONT, color: None, enabled: true, tip: "" }
     }
-    let s = style();
-    let mark = area(rect.min.x, rect.min.y + ((rect.height() - BOX) / 2.0).floor(), BOX, BOX);
-    let (fill, line) = match (enabled, *checked) {
-        (false, _) => (s.select, s.line),
-        (true, true) => (s.accent_bright, s.accent_bright),
-        (true, false) => (s.input, s.line),
-    };
-    super::framed(ui.painter(), mark, fill, line);
-    label(ui, rect, caption, enabled);
-    tip(ui, &response, hint);
-    changed
+
+    pub fn font(mut self, font: Font) -> Self {
+        self.font = font;
+        self
+    }
+
+    pub fn color(mut self, color: Color32) -> Self {
+        self.color = Some(color);
+        self
+    }
+
+    /// Returns whether the user changed it.
+    pub fn show(self, ui: &Ui, rect: Rect, checked: &mut bool) -> bool {
+        let response = interact(ui, rect, self.caption, self.font, self.enabled);
+        let changed = response.clicked();
+        if changed {
+            *checked = !*checked;
+        }
+        let s = style();
+        let mark = area(rect.min.x, rect.min.y + ((rect.height() - BOX) / 2.0).floor(), BOX, BOX);
+        let (fill, line) = match (self.enabled, *checked) {
+            (false, _) => (s.select, s.line),
+            (true, true) => (s.accent_bright, s.accent_bright),
+            (true, false) => (s.input, s.line),
+        };
+        super::framed(ui.painter(), mark, fill, line);
+        let color = if self.enabled { self.color.unwrap_or(s.text) } else { s.muted };
+        label(ui, rect, self.caption, self.font, color);
+        tip(ui, &response, self.tip);
+        changed
+    }
+}
+
+/// The usual check box. Returns whether the user changed it.
+pub fn check_box(ui: &Ui, rect: Rect, caption: &str, checked: &mut bool, enabled: bool, hint: &str) -> bool {
+    CheckBox { enabled, tip: hint, ..CheckBox::new(caption) }.show(ui, rect, checked)
 }
 
 /// Returns whether the user picked it.
 pub fn radio(ui: &Ui, rect: Rect, caption: &str, checked: bool, enabled: bool, hint: &str) -> bool {
-    let response = interact(ui, rect, caption, enabled);
+    let response = interact(ui, rect, caption, FONT, enabled);
     let s = style();
     let size = if checked { 17.0 } else { BOX };
     let mark = area(rect.min.x, rect.min.y + ((rect.height() - size) / 2.0).floor(), size, size);
@@ -59,7 +87,8 @@ pub fn radio(ui: &Ui, rect: Rect, caption: &str, checked: bool, enabled: bool, h
     } else {
         ui.painter().rect(mark, 7.0, s.input, Stroke::new(1.0, s.line), StrokeKind::Inside);
     }
-    label(ui, rect.translate(vec2(size - BOX, 0.0)), caption, enabled);
+    let color = if enabled { s.text } else { s.muted };
+    label(ui, rect.translate(vec2(size - BOX, 0.0)), caption, FONT, color);
     tip(ui, &response, hint);
     response.clicked()
 }
