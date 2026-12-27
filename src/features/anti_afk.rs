@@ -13,8 +13,10 @@ use crate::say;
 
 /// The last seconds before the keys are pressed are counted down.
 const COUNTDOWN: u64 = 30;
-/// Pause until the next try when something did not work.
+/// Pause until the next try in windows where it did not work.
 const RETRY: u64 = 15;
+/// How often it is tried again before the usual pause.
+const RETRIES: u32 = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -191,48 +193,60 @@ impl AntiAfk {
 impl Run {
     fn work(&self) {
         let pause = (self.config.minutes * 60).max(60);
-        let mut next = pause;
+        let (mut next, mut failed, mut tries) = (pause, Vec::new(), 0);
         loop {
             let ready = self.wait(next);
             if self.config.countdown {
                 (self.note)(None);
             }
-            if ready.is_err() {
-                return;
+            match ready {
+                Err(Stopped) => return,
+                Ok(Woken::Now) => (failed, tries) = (Vec::new(), 0),
+                Ok(_) => {}
             }
-            next = if self.press_everywhere() { pause } else { RETRY };
+            failed = self.press_in_clients(&failed);
+            tries += 1;
+            if failed.is_empty() || tries > RETRIES {
+                (next, failed, tries) = (pause, Vec::new(), 0);
+            } else {
+                next = RETRY;
+            }
         }
     }
 
     /// Waits for the next time, the end of it with a countdown.
-    fn wait(&self, seconds: u64) -> Result<(), Stopped> {
+    fn wait(&self, seconds: u64) -> Result<Woken, Stopped> {
         let countdown = seconds.min(COUNTDOWN);
         if seconds > countdown {
             match self.signal.wait(Duration::from_secs(seconds - countdown)) {
                 Woken::Stopped => return Err(Stopped),
-                Woken::Now => return Ok(()),
+                Woken::Now => return Ok(Woken::Now),
                 Woken::Time => {}
             }
         }
+        // Nobody has to be warned when no window will come to the front.
+        let is_shown = self.config.countdown && !clients::running().is_empty();
         for left in (1..=countdown).rev() {
-            if self.config.countdown {
+            if is_shown {
                 (self.note)(Some(format!("Anti-AFK Maintenance in {left}s")));
             }
             match self.signal.wait(Duration::from_secs(1)) {
                 Woken::Stopped => return Err(Stopped),
-                Woken::Now => return Ok(()),
+                Woken::Now => return Ok(Woken::Now),
                 Woken::Time => {}
             }
         }
-        Ok(())
+        Ok(Woken::Time)
     }
 
-    /// Returns whether it worked for every client.
-    fn press_everywhere(&self) -> bool {
-        let pids: Vec<u32> = clients::running().iter().map(|client| client.identity.pid).collect();
+    /// Presses the key in the clients of `only`, or in all of them without a list.
+    /// Returns the ones where it did not work.
+    fn press_in_clients(&self, only: &[u32]) -> Vec<u32> {
+        let mut pids: Vec<u32> = clients::running().iter().map(|client| client.identity.pid).collect();
+        pids.retain(|pid| only.is_empty() || only.contains(pid));
         if pids.is_empty() {
             say!("[Anti-AFK] No Roblox processes found");
-            return false;
+            return pids;
         }
         let windows = screen::windows_of(&pids);
         let seen: Vec<Seen> = pids
@@ -246,14 +260,13 @@ impl Run {
             .collect();
         if seen.is_empty() {
             say!("[Anti-AFK] No Roblox windows found");
-            return false;
+            return pids;
         }
 
         let original = screen::foreground_window();
-        let mut done = 0;
         for window in &seen {
             match self.press_in(window) {
-                Ok(true) => done += 1,
+                Ok(true) => pids.retain(|pid| *pid != window.pid),
                 Ok(false) => {}
                 Err(Stopped) => break,
             }
@@ -266,10 +279,10 @@ impl Run {
         {
             focus(original);
         }
-        if done < seen.len() && !self.signal.is_stopped() {
-            say!("[Anti-AFK] Completed {done}/{} Roblox windows, retrying failed windows", seen.len());
+        if !pids.is_empty() && !self.signal.is_stopped() {
+            say!("[Anti-AFK] It did not work in {} Roblox windows, trying them again", pids.len());
         }
-        done == seen.len()
+        pids
     }
 
     fn press_in(&self, seen: &Seen) -> Result<bool, Stopped> {
@@ -365,12 +378,12 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let world = World::new(folder.path());
         let run = run(folder.path(), "f5");
-        assert!(!run.press_everywhere(), "nothing runs");
+        assert!(run.press_in_clients(&[]).is_empty(), "nothing runs");
         world.start(1, 1000.0, "");
         world.start(2, 1001.0, "");
-        assert!(!run.press_everywhere(), "there is no window");
+        assert_eq!(run.press_in_clients(&[]), [1, 2], "there is no window");
         let (first, second, editor) = (world.window(1, "Roblox"), world.window(2, "Bob"), world.window(9, "Editor"));
-        assert!(run.press_everywhere());
+        assert!(run.press_in_clients(&[]).is_empty());
 
         let key = Press::Key { code: 0x74, extended: false };
         let pressed = |window| vec![(Some(window), key, true), (Some(window), key, false)].repeat(2);
@@ -379,10 +392,30 @@ mod tests {
         assert_eq!(screen::foreground_window(), Some(editor));
         assert!(!world.is_maximized(first) && !world.is_maximized(second));
 
-        // A window that does not come to the front is tried again soon.
+        // A window that does not come to the front is tried again soon, without the others.
         world.shy(first, true);
-        assert!(!run.press_everywhere());
+        assert_eq!(run.press_in_clients(&[]), [1]);
         assert_eq!(world.inputs().len(), 12);
+        assert_eq!(run.press_in_clients(&[1]), [1]);
+        world.shy(first, false);
+        assert!(run.press_in_clients(&[1]).is_empty());
+        assert_eq!(world.inputs()[12..], pressed(first));
+    }
+
+    #[test]
+    fn the_countdown_is_only_shown_when_a_client_runs() {
+        let folder = tempfile::tempdir().unwrap();
+        let world = World::new(folder.path());
+        let notes = Arc::new(Mutex::new(Vec::new()));
+        let shown = notes.clone();
+        let run = Run { note: Arc::new(move |note| lock(&shown).extend(note)), ..run(folder.path(), "w") };
+        // The countdown shows its first number and then notices the end.
+        run.signal.set(|wanted| wanted.stop = true);
+        assert!(run.wait(1).is_err());
+        assert!(lock(&notes).is_empty());
+        world.start(1, 1000.0, "");
+        assert!(run.wait(1).is_err());
+        assert_eq!(*lock(&notes), ["Anti-AFK Maintenance in 1s"]);
     }
 
     #[test]
