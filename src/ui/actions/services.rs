@@ -32,12 +32,15 @@ impl App {
             self.set_installer_fix(true);
         }
         self.apply_saved_roblox_settings();
+        self.core.websocket.update();
+        self.check_chromium();
     }
 
     /// Stops everything and undoes changes that belong to the running program.
     pub fn stop_services(&mut self) {
         self.release_grid_keys();
         self.core.cookies.stop();
+        self.core.websocket.stop();
         self.core.auto_rejoin.stop_all();
         // Both put windows back, Anti-AFK needs the Headless Manager for it.
         self.core.anti_afk.finish();

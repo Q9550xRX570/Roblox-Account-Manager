@@ -1,9 +1,11 @@
 //! Everything that can be changed, split into sections.
 
+pub mod developer;
 mod donations;
 mod form;
 mod general;
 pub mod roblox;
+pub mod misc;
 mod roblox_editor;
 pub mod themes;
 
@@ -53,6 +55,8 @@ pub struct SettingsPage {
     pub general: general::General,
     pub roblox: roblox::Roblox,
     pub themes: themes::Themes,
+    pub misc: misc::Misc,
+    pub developer: developer::Developer,
 }
 
 impl SettingsPage {
@@ -64,6 +68,8 @@ impl SettingsPage {
             general: general::General::new(core),
             roblox: roblox::Roblox::new(core),
             themes: themes::Themes::new(core),
+            misc: misc::Misc::new(core),
+            developer: developer::Developer::new(core),
         }
     }
 
@@ -115,6 +121,8 @@ impl SettingsPage {
             match self.section {
                 Section::General => self.general.show(&mut form),
                 Section::Roblox => self.roblox.show(&mut form),
+                Section::Misc => self.misc.show(&mut form),
+                Section::Developer => self.developer.show(&mut form),
                 _ => {}
             }
             form.height()

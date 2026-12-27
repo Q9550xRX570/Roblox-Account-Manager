@@ -108,6 +108,8 @@ fn main() {
         ("general", general),
         ("roblox", roblox),
         ("themes", themes),
+        ("misc", misc),
+        ("developer", developer),
     ] {
         if parts.is_empty() || parts.iter().any(|part| part == name) {
             draw(&mut stage);
@@ -294,4 +296,16 @@ fn themes(stage: &mut Pictures) {
         let color = ram::theme::Rgb(0xFA, 0x45, 0x70);
         app.core.open(ram::ui::dialogs::ColorPicker::new("Choose Accent", color, |_, _| {}));
     });
+}
+
+fn misc(stage: &mut Pictures) {
+    stage.app.pages.settings.open(Section::Misc);
+    stage.page_picture("s_3_misc", Page::Settings);
+    stage.dialog_picture("i_switchenc", App::ask_for_encryption);
+    stage.dialog_picture("q_wipe", App::ask_to_wipe);
+}
+
+fn developer(stage: &mut Pictures) {
+    stage.app.pages.settings.open(Section::Developer);
+    stage.page_picture("s_4_developer", Page::Settings);
 }

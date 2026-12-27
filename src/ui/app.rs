@@ -40,6 +40,7 @@ use crate::features::renamer::Renamer;
 use crate::features::roblox_plus::PlusChecker;
 use crate::features::roblox_settings::RobloxSettings;
 use crate::features::shortcuts::Shortcuts;
+use crate::features::websocket::WebSocketServer;
 use crate::platform::keys::GlobalShortcut;
 use crate::say;
 use crate::theme::Role;
@@ -120,6 +121,7 @@ pub struct Core {
     pub roblox_settings: Arc<RobloxSettings>,
     /// The keys that arrange the windows of Roblox, while they work.
     pub grid_keys: Option<GlobalShortcut>,
+    pub websocket: Arc<WebSocketServer>,
     /// The file of this program.
     pub program: PathBuf,
     pub recorder: Recorder,
@@ -269,7 +271,25 @@ impl App {
         let anti_afk = AntiAfk::new(headless.clone(), move |text| {
             note.post(move |app| app.pages.anti_afk.countdown = text);
         });
+        let auto_rejoin = Arc::new(AutoRejoin::open(
+            data_dir,
+            store.clone(),
+            settings.clone(),
+            launcher.clone(),
+            owners.clone(),
+            move || status.refresh(),
+        ));
+        let accounts = tasks.clone();
+        let websocket = WebSocketServer::new(
+            store.clone(),
+            settings.clone(),
+            launcher.clone(),
+            auto_rejoin.clone(),
+            owners.clone(),
+            move || accounts.refresh(),
+        );
         let core = Core {
+            websocket: Arc::new(websocket),
             multi_roblox,
             headless,
             anti_afk,
@@ -281,14 +301,7 @@ impl App {
             program: std::env::current_exe().unwrap_or_default(),
             recorder: Recorder::default(),
             activity: Arc::new(ActivityMonitor::new(store.clone(), owners.clone())),
-            auto_rejoin: Arc::new(AutoRejoin::open(
-                data_dir,
-                store.clone(),
-                settings.clone(),
-                launcher.clone(),
-                owners.clone(),
-                move || status.refresh(),
-            )),
+            auto_rejoin,
             owners,
             launcher,
             cookies: Arc::new(CookieChecker::new(store.clone(), settings.clone())),

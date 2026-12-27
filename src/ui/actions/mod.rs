@@ -2,6 +2,7 @@
 
 mod accounts;
 mod auto_rejoin;
+mod browsers;
 mod data;
 mod general;
 mod launching;
