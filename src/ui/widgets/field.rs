@@ -195,8 +195,8 @@ impl<'a> Field<'a> {
             .align(Align2::LEFT_CENTER)
             .desired_width(view.rect.width())
             .min_size(view.rect.size());
-        // The whole field takes clicks, not only the text.
-        let around = ui.interact(rect, id.with("around"), Sense::click());
+        // The whole field takes clicks, not only the text. Only the text is a stop for the Tab key.
+        let around = ui.interact(rect, id.with("around"), Sense::CLICK);
         let response = clipped(ui, self.salt, inner, |ui| ui.put(view.rect, edit));
         view.follow_cursor(ui, id, content, self.secret, self.font, inner);
         if self.focus || around.clicked() {
@@ -210,7 +210,7 @@ impl<'a> Field<'a> {
         }
         if clear {
             let spot = area(rect.max.x - 25.0, rect.center().y - 8.0, 16.0, 16.0);
-            let cross = ui.interact(spot, id.with("clear"), Sense::click());
+            let cross = ui.interact(spot, id.with("clear"), Sense::CLICK);
             let color = if cross.hovered() { s.text } else { s.muted };
             let (center, arm) = (spot.center(), 3.5);
             let stroke = egui::Stroke::new(1.2, color);
@@ -455,7 +455,7 @@ impl<'a> TextArea<'a> {
             .margin(egui::Margin::ZERO)
             .desired_width(width)
             .desired_rows(1);
-        let around = ui.interact(view, id.with("around"), Sense::click());
+        let around = ui.interact(view, id.with("around"), Sense::CLICK);
         let response = clipped(ui, self.salt, view, |ui| {
             let least = area(origin.x, origin.y, width, (view.height() - 8.0).max(length));
             ui.put(area(least.min.x, least.min.y, width, 1.0), edit)
@@ -672,7 +672,7 @@ fn arrow_buttons(ui: &Ui, id: egui::Id, rect: Rect, enabled: bool) -> f64 {
     for (index, change, x) in [(0, 1.0, rect.max.x - 30.0), (1, -1.0, rect.max.x - 17.0)] {
         let button = area(x, rect.min.y + 4.0, 12.0, rect.height() - 8.0);
         let id = id.with(("arrow", index));
-        let response = ui.interact(button, id, if enabled { Sense::click_and_drag() } else { Sense::hover() });
+        let response = ui.interact(button, id, if enabled { Sense::CLICK | Sense::DRAG } else { Sense::hover() });
         let color = if !enabled {
             s.line
         } else if response.hovered() {
@@ -697,4 +697,45 @@ fn arrow_buttons(ui: &Ui, id: egui::Id, rect: Rect, enabled: bool) -> f64 {
         ui.ctx().request_repaint();
     }
     steps
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Event, Modifiers};
+
+    use super::*;
+    use crate::ui::headless::Headless;
+
+    #[test]
+    fn the_tab_key_goes_from_field_to_field() {
+        let mut window = Headless::new(vec2(300.0, 200.0), 1.0);
+        let mut texts = [String::from("a"), String::new(), String::new()];
+        let mut number = 5.0;
+        let mut frame = |events: Vec<Event>| {
+            let mut has_focus = Vec::new();
+            window.run(events, |ui| {
+                has_focus.clear();
+                for (index, text) in texts.iter_mut().enumerate() {
+                    let field = Field::new(index, text).clear_button().focus(index == 0 && number == 5.0);
+                    has_focus.push(field.show(ui, area(10.0, 10.0 + 40.0 * index as f32, 200.0, 30.0)).has_focus());
+                }
+                NumberField::new("number", 0.0..=9.0).arrows().show(ui, area(10.0, 130.0, 200.0, 30.0), &mut number);
+            });
+            number = 6.0;
+            has_focus.iter().position(|has_focus| *has_focus)
+        };
+        let tab = || Event::Key {
+            key: Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        frame(Vec::new());
+        assert_eq!(frame(Vec::new()), Some(0));
+        for next in [Some(1), Some(2), None, Some(0)] {
+            frame(vec![tab()]);
+            assert_eq!(frame(Vec::new()), next);
+        }
+    }
 }

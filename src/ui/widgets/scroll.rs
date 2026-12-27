@@ -135,7 +135,7 @@ impl Scroll {
 
     fn drag_bar(&mut self, ui: &Ui) {
         let track = self.bar.shrink2(vec2(0.0, 2.0));
-        let response = ui.interact(self.bar, self.id.with("bar"), Sense::click_and_drag());
+        let response = ui.interact(self.bar, self.id.with("bar"), Sense::CLICK | Sense::DRAG);
         let size = (track.height() * self.view.height() / self.length).max(18.0).min(track.height());
         let room = (track.height() - size).max(1.0);
         let limit = self.limit();

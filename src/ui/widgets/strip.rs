@@ -29,7 +29,7 @@ pub fn strip(ui: &mut Ui, salt: &str, rect: Rect, size: Vec2, add: impl FnOnce(&
         let length = rect.width() * rect.width() / size.x;
         let room = rect.width() - length;
         let bar = area(rect.min.x + room * offset / limit, top + size.y + 2.0, length, 3.0);
-        let response = ui.interact(bar.expand2(vec2(0.0, 4.0)), slot.with("bar"), Sense::drag());
+        let response = ui.interact(bar.expand2(vec2(0.0, 4.0)), slot.with("bar"), Sense::DRAG);
         offset = (offset + response.drag_delta().x / room.max(1.0) * limit).clamp(0.0, limit);
         let color = if response.hovered() || response.dragged() { 0xB4 } else { 0x97 };
         ui.painter().rect_filled(bar, 1.5, Color32::from_gray(color));
