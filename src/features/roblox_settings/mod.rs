@@ -109,7 +109,7 @@ impl RobloxSettings {
     }
 
     fn saved(&self) -> Option<Profile> {
-        let bytes = std::fs::read(&self.profile).ok()?;
+        let bytes = atomic::read(&self.profile).ok()??;
         let Ok(Value::Object(profile)) = serde_json::from_slice(&bytes) else { return None };
         profile.get("settings").is_some_and(Value::is_object).then_some(profile)
     }

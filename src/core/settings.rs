@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use serde_json::{Map, Value};
 
 use super::{atomic, json};
+use crate::say;
 
 const FILE: &str = "ui_settings.json";
 /// How often to look whether the file was changed by another program.
@@ -17,6 +18,8 @@ const CHECK_EVERY: Duration = Duration::from_millis(500);
 struct Cache {
     values: Map<String, Value>,
     loaded: bool,
+    /// The file is there but could not be read, so it must not be overwritten.
+    unreadable: bool,
     modified: Option<SystemTime>,
     checked: Option<Instant>,
 }
@@ -35,6 +38,7 @@ impl Settings {
             cache: Arc::new(Mutex::new(Cache {
                 values: Map::new(),
                 loaded: false,
+                unreadable: false,
                 modified: None,
                 checked: None,
             })),
@@ -47,16 +51,19 @@ impl Settings {
 
     fn fresh(&self) -> MutexGuard<'_, Cache> {
         let mut cache = self.cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if cache.loaded && cache.checked.is_some_and(|at| at.elapsed() < CHECK_EVERY) {
+        if (cache.loaded || cache.unreadable) && cache.checked.is_some_and(|at| at.elapsed() < CHECK_EVERY) {
             return cache;
         }
-        cache.checked = Some(Instant::now());
         let modified = self.modified();
         if cache.loaded && cache.modified == modified {
+            cache.checked = Some(Instant::now());
             return cache;
         }
-        cache.values = match fs::read(&*self.path) {
-            Ok(bytes) => match serde_json::from_slice(&bytes) {
+        let bytes = atomic::read(&self.path);
+        cache.checked = Some(Instant::now());
+        cache.unreadable = bytes.is_err();
+        cache.values = match bytes {
+            Ok(Some(bytes)) => match serde_json::from_slice(&bytes) {
                 Ok(Value::Object(values)) => values,
                 _ => {
                     // Keep the bad file, the next save must not overwrite it.
@@ -64,7 +71,12 @@ impl Settings {
                     Map::new()
                 }
             },
-            Err(_) => Map::new(),
+            Ok(None) => Map::new(),
+            Err(error) => {
+                // The last values are used until it works again.
+                say!("[WARNING] The settings could not be read: {error}");
+                return cache;
+            }
         };
         cache.modified = self.modified();
         cache.loaded = true;
@@ -72,6 +84,9 @@ impl Settings {
     }
 
     fn store(&self, cache: &mut Cache, values: Map<String, Value>) -> io::Result<()> {
+        if cache.unreadable {
+            return Err(io::Error::other("the file with the other settings cannot be read right now"));
+        }
         atomic::write_json(&self.path, &Value::Object(values.clone()), ".ui_settings.", true)?;
         cache.values = values;
         cache.modified = self.modified();
@@ -183,6 +198,22 @@ mod tests {
         assert!(folder.path().join("ui_settings.json.corrupt").exists());
         settings.save("a", 1).unwrap();
         assert_eq!(settings.integer("a", 0, 0..=9), 1);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_overwritten() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(FILE);
+        // Reading a folder fails like reading a file that another program has open.
+        fs::create_dir(&path).unwrap();
+        let settings = Settings::new(folder.path());
+        assert_eq!(settings.get("a"), None);
+        assert!(settings.save("a", 1).is_err());
+        fs::remove_dir(&path).unwrap();
+        fs::write(&path, r#"{"a": 2, "b": 3}"#).unwrap();
+        settings.invalidate();
+        settings.save("a", 4).unwrap();
+        assert_eq!(settings.integer("b", 0, 0..=9), 3);
     }
 
     #[test]

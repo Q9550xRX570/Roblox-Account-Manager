@@ -1,6 +1,5 @@
 //! A JSON file that is kept in memory.
 
-use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,6 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde_json::Value;
 
 use super::atomic;
+use crate::say;
 
 /// Lists such as groups or favorites. `T` checks and converts what the file contains.
 pub struct Stored<T> {
@@ -17,6 +17,8 @@ pub struct Stored<T> {
     value: Mutex<T>,
     write: fn(&T) -> Value,
     version: AtomicU64,
+    /// The file is there but could not be read, so it must not be overwritten.
+    unreadable: bool,
 }
 
 impl<T: Clone + PartialEq + Default> Stored<T> {
@@ -28,14 +30,20 @@ impl<T: Clone + PartialEq + Default> Stored<T> {
         read: fn(Value) -> Option<T>,
         write: fn(&T) -> Value,
     ) -> Self {
-        let value = match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).ok().and_then(read).unwrap_or_else(|| {
+        let bytes = atomic::read(&path);
+        let unreadable = bytes.is_err();
+        let value = match bytes {
+            Ok(Some(bytes)) => serde_json::from_slice(&bytes).ok().and_then(read).unwrap_or_else(|| {
                 atomic::quarantine(&path);
                 T::default()
             }),
-            Err(_) => T::default(),
+            Ok(None) => T::default(),
+            Err(error) => {
+                say!("[ERROR] {} could not be read: {error}", path.display());
+                T::default()
+            }
         };
-        Self { path, prefix, value: Mutex::new(value), write, version: AtomicU64::new(0) }
+        Self { path, prefix, value: Mutex::new(value), write, version: AtomicU64::new(0), unreadable }
     }
 
     fn lock(&self) -> MutexGuard<'_, T> {
@@ -61,6 +69,10 @@ impl<T: Clone + PartialEq + Default> Stored<T> {
         let mut next = value.clone();
         let result = change(&mut next);
         if next != *value {
+            if self.unreadable {
+                let text = "the file could not be read when the program started, start the program again";
+                return Err(io::Error::other(text));
+            }
             atomic::write_json(&self.path, &(self.write)(&next), self.prefix, true)?;
             *value = next;
             self.version.fetch_add(1, Ordering::AcqRel);

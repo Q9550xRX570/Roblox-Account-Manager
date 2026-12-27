@@ -254,8 +254,8 @@ pub struct EncryptionConfig {
 impl EncryptionConfig {
     pub fn load(data_dir: &Path) -> Self {
         let path = data_dir.join("encryption_config.json");
-        let mut values = match fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice(&bytes) {
+        let mut values = match atomic::read(&path) {
+            Ok(Some(bytes)) => match serde_json::from_slice(&bytes) {
                 Ok(Value::Object(values)) => values,
                 _ => {
                     // It may still contain the salt.
@@ -263,7 +263,11 @@ impl EncryptionConfig {
                     Map::new()
                 }
             },
-            Err(_) => Map::new(),
+            Ok(None) => Map::new(),
+            Err(error) => {
+                say!("[ERROR] The encryption settings could not be read: {error}");
+                Map::new()
+            }
         };
         values.shift_remove("password_hash");
         Self { path, values: Mutex::new(values) }

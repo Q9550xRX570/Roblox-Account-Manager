@@ -11,6 +11,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde_json::{Map, Value, json};
 
 use super::encryption::{DecryptError, EncryptionConfig, Encryptor, HardwareKey, Method, PasswordKey};
+use crate::core::atomic;
 use crate::core::json as text;
 use crate::core::{Failure, Outcome};
 use crate::say;
@@ -511,7 +512,7 @@ fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
         file.write_all(contents)?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&temporary, path)
+        atomic::replace(&temporary, path)
     })();
     if written.is_err() {
         let _ = fs::remove_file(&temporary);
@@ -522,7 +523,8 @@ fn write(path: &Path, contents: &[u8]) -> io::Result<()> {
 fn read(path: &Path, encryptor: Option<&Encryptor>, backup: bool) -> Result<Payload, StartupError> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let damaged = |message: String| StartupError::Damaged(message);
-    let bytes = fs::read(path).map_err(|_| damaged(format!("{name} could not be read.")))?;
+    let bytes = atomic::read(path).ok().flatten();
+    let bytes = bytes.ok_or_else(|| damaged(format!("{name} could not be read.")))?;
     let document: Value = serde_json::from_slice(&bytes)
         .map_err(|_| damaged(format!("{name} does not contain valid JSON.")))?;
     let Value::Object(mut document) = document else {
