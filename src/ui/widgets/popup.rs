@@ -1,7 +1,9 @@
 //! Menus, drop-down lists and tooltips. They are drawn inside of the window that
 //! opened them.
 
-use egui::{Align2, Area, AsIdSalt, Id, Key, Order, Pos2, Rect, Response, Sense, Shape, Ui, Vec2, pos2, vec2};
+use egui::{
+    Align2, Area, AsIdSalt, EventFilter, Id, Key, Order, Pos2, Rect, Response, Sense, Shape, Ui, Vec2, pos2, vec2,
+};
 
 use super::button::chevron;
 use super::{area, framed};
@@ -351,7 +353,7 @@ fn paint_field(ui: &Ui, rect: Rect, label: &str, font: Font, enabled: bool, focu
     chevron(ui.painter(), pos2(rect.max.x - 13.0, rect.center().y), color);
 }
 
-/// A drop-down list. Returns the new choice.
+/// A drop-down list. Returns the new choice. Nothing is chosen yet when `selected` is too large.
 pub fn combo<T: AsRef<str>>(
     ui: &Ui,
     salt: impl AsIdSalt,
@@ -367,6 +369,8 @@ pub fn combo<T: AsRef<str>>(
     let label = options.get(selected).map_or("", AsRef::as_ref);
     paint_field(ui, rect, label, font, enabled, response.has_focus());
 
+    let below = |row: usize| if row < options.len() { row + 1 } else { 0 };
+    let above = |row: usize| row.min(options.len()).saturating_sub(1);
     let open_id = id.with("open");
     let was_open = ui.data(|data| data.get_temp::<usize>(open_id));
     let mut marked = was_open;
@@ -374,14 +378,19 @@ pub fn combo<T: AsRef<str>>(
         response.request_focus();
         marked = if was_open.is_some() { None } else { Some(selected) };
     }
+    if response.has_focus() {
+        // Otherwise the arrow keys would also go to the next control.
+        let arrows = EventFilter { vertical_arrows: true, ..Default::default() };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(id, arrows));
+    }
     if marked.is_none() && response.has_focus() {
         // The arrow keys change the choice directly.
         let step = |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
-        if step(Key::ArrowDown) && selected + 1 < options.len() {
-            return Some(selected + 1);
+        if step(Key::ArrowDown) && below(selected) < options.len() {
+            return Some(below(selected));
         }
-        if step(Key::ArrowUp) && selected > 0 {
-            return Some(selected - 1);
+        if step(Key::ArrowUp) && above(selected) < options.len().min(selected) {
+            return Some(above(selected));
         }
     }
     let Some(mut current) = marked else {
@@ -429,10 +438,10 @@ pub fn combo<T: AsRef<str>>(
     let mut close = picked.is_some();
     let pressed = |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
     if pressed(Key::ArrowDown) {
-        current = (current + 1).min(options.len().saturating_sub(1));
+        current = below(current).min(options.len().saturating_sub(1));
     }
     if pressed(Key::ArrowUp) {
-        current = current.saturating_sub(1);
+        current = above(current);
     }
     if pressed(Key::Enter) {
         picked = Some(current);
@@ -537,7 +546,63 @@ mod tests {
     use super::*;
     use crate::ui::app::Action;
     use crate::ui::dialogs::Message;
-    use crate::ui::headless::testing::stage;
+    use crate::ui::headless::{Headless, testing::stage};
+    use crate::ui::widgets::{button, slider};
+
+    #[test]
+    fn arrow_keys_stay_in_lists_and_sliders() {
+        let mut window = Headless::new(vec2(300.0, 300.0), 1.0);
+        let (mut choice, mut number) = (0, 0);
+        let mut frame = |key: Option<Key>| {
+            let modifiers = Modifiers::NONE;
+            let event = |key| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+            window.run(key.map(event).into_iter().collect(), |ui| {
+                let options = ["a", "b", "c", "d"];
+                let place = |row: f32| area(10.0, 10.0 + 40.0 * row, 100.0, 30.0);
+                choice = combo(ui, "list", place(0.0), &options, choice, FONT, true).unwrap_or(choice);
+                slider(ui, "slider", place(1.0), &mut number, 0..=9, 2);
+                button("Other").show(ui, place(2.0));
+            });
+            (choice, number)
+        };
+        frame(Some(Key::Tab));
+        frame(None);
+        for wanted in 1..=3 {
+            assert_eq!(frame(Some(Key::ArrowDown)).0, wanted);
+            frame(None);
+        }
+        frame(Some(Key::Tab));
+        frame(None);
+        for wanted in [2, 4, 6] {
+            assert_eq!(frame(Some(Key::ArrowUp)), (3, wanted));
+            frame(None);
+        }
+        assert_eq!(frame(Some(Key::ArrowLeft)), (3, 4));
+    }
+
+    #[test]
+    fn a_list_without_a_choice_starts_at_its_ends() {
+        for (keys, wanted) in [
+            (&[Key::ArrowDown][..], 0),
+            (&[Key::ArrowUp], 2),
+            (&[Key::Enter, Key::ArrowDown, Key::Enter], 0),
+            (&[Key::Enter, Key::ArrowUp, Key::Enter], 2),
+        ] {
+            let mut window = Headless::new(vec2(300.0, 300.0), 1.0);
+            let mut choice = None;
+            for key in [&[Key::Tab], keys].concat() {
+                for pressed in [true, false] {
+                    let modifiers = Modifiers::NONE;
+                    let event = Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+                    window.run(vec![event], |ui| {
+                        let place = area(10.0, 10.0, 100.0, 30.0);
+                        choice = choice.or(combo(ui, "list", place, &["a", "b", "c"], usize::MAX, FONT, true));
+                    });
+                }
+            }
+            assert_eq!(choice, Some(wanted), "{keys:?}");
+        }
+    }
 
     #[test]
     fn keys_only_reach_the_open_menu() {

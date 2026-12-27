@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use egui::{Align2, AsIdSalt, Color32, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, AsIdSalt, Color32, EventFilter, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::motion::animate;
 use super::{area, tip};
@@ -181,6 +181,9 @@ pub fn slider(
         response.request_focus();
     }
     if response.has_focus() {
+        // Otherwise the arrow keys would also go to the next control.
+        let arrows = EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+        ui.memory_mut(|memory| memory.set_focus_lock_filter(id, arrows));
         ui.input(|input| {
             for (key, change) in [
                 (egui::Key::ArrowLeft, -step),
