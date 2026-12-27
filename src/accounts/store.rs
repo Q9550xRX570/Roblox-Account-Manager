@@ -307,13 +307,16 @@ impl AccountStore {
         Some(Account::from_record(username, state.accounts.get(username)?.as_object()?))
     }
 
-    /// Adds an account or replaces it after a new login. An existing note is kept.
+    /// Adds an account or replaces it after a new login. A cookie comes without a password, so an existing
+    /// one is kept like the note.
     pub fn insert(&self, username: &str, mut record: Record, save: bool) -> io::Result<()> {
         let merge = |accounts: &mut Map<String, Value>| {
-            if text::text(&record, "note").is_empty()
-                && let Some(note) = accounts.get(username).and_then(|old| old.get("note"))
-            {
-                record.insert("note".into(), note.clone());
+            for key in ["note", "password"] {
+                if text::text(&record, key).is_empty()
+                    && let Some(old) = accounts.get(username).and_then(|old| old.get(key))
+                {
+                    record.insert(key.into(), old.clone());
+                }
             }
             accounts.insert(username.to_owned(), Value::Object(record));
         };
@@ -656,14 +659,22 @@ mod tests {
     }
 
     #[test]
-    fn a_new_login_keeps_the_note() {
+    fn a_new_login_keeps_the_note_and_the_password() {
         let folder = tempfile::tempdir().unwrap();
         let store = open(folder.path());
         store.insert("A", record("1"), true).unwrap();
         store.set_note("A", "main").unwrap();
-        store.insert("A", record("2"), true).unwrap();
-        let account = store.get("A").unwrap();
-        assert_eq!((account.cookie.as_str(), account.note.as_str()), ("2", "main"));
+        let with_password = |cookie: &str, password: &str| {
+            let mut record = record(cookie);
+            record.insert("password".into(), password.into());
+            store.insert("A", record, true).unwrap();
+            let account = store.get("A").unwrap();
+            assert_eq!((account.cookie.as_str(), account.note.as_str()), (cookie, "main"));
+            account.password
+        };
+        assert_eq!(with_password("2", "first"), "first");
+        assert_eq!(with_password("3", ""), "first");
+        assert_eq!(with_password("4", "second"), "second");
     }
 
     #[test]

@@ -220,9 +220,10 @@ impl Browsers {
         let mut password = order.password;
         let cookie = self.wait_for_cookie(&mut session, &mut password)?;
         let mut user = None;
-        for _ in 0..3 {
+        // Nobody wants to sign in again because Roblox was busy for a moment.
+        for pause in [1, 2, 4, 8, 0] {
             user = api::authenticated_user(&cookie);
-            if user.is_some() || self.stop.wait(Duration::from_secs(1)) {
+            if user.is_some() || self.stop.wait(Duration::from_secs(pause)) {
                 break;
             }
         }

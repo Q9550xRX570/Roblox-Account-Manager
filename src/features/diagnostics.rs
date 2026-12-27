@@ -62,7 +62,7 @@ static REDACTIONS: LazyLock<[(Regex, &str); 7]> = LazyLock::new(|| {
             r#"https://(?:canary\.)?discord(?:app)?\.com/api/webhooks/[^\s"']+"#,
             "[REDACTED DISCORD WEBHOOK]",
         ),
-        (r#"_\|WARNING:-DO-NOT-SHARE-THIS\.[^\s"']+"#, "[REDACTED ROBLOX COOKIE]"),
+        (r#"_\|WARNING:-[^\s"']+"#, "[REDACTED ROBLOX COOKIE]"),
     ]
     .map(|(pattern, replacement)| (Regex::new(pattern).expect("valid pattern"), replacement))
 });

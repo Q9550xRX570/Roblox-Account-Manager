@@ -197,9 +197,8 @@ impl CookieChecker {
     }
 }
 
+/// How every cookie begins. The rest of the warning is not checked, Roblox could change it.
 const MARKER: &str = "_|WARNING:-";
-const FULL_MARKER: &str = "_|WARNING:-DO-NOT-SHARE-THIS.--Sharing-this-will-allow-someone-to-log-in-as-you-and-to-\
-                           steal-your-ROBUX-and-items.|";
 
 fn trimmed(text: &str) -> &str {
     text.trim().trim_matches('"').trim_matches('\'').trim()
@@ -219,6 +218,12 @@ pub fn split_bundle(text: &str) -> Vec<String> {
     starts.iter().zip(ends).map(|(start, end)| trimmed(&text[*start..end]).to_owned()).collect()
 }
 
+/// Whether the text has the warning and something behind it, `_|WARNING:-...|_...`.
+fn is_cookie(text: &str) -> bool {
+    let parts = text.strip_prefix(MARKER).and_then(|rest| rest.split_once("|_"));
+    parts.is_some_and(|(_, value)| !value.is_empty())
+}
+
 /// Adds the account of a cookie. Returns its name.
 fn import_one(store: &AccountStore, cookie: &str, save: bool) -> Outcome<String> {
     let cookie = cookie.trim();
@@ -229,7 +234,7 @@ fn import_one(store: &AccountStore, cookie: &str, save: bool) -> Outcome<String>
             "Paste a Roblox security cookie before importing.",
         ));
     }
-    if !cookie.starts_with(FULL_MARKER) {
+    if !is_cookie(cookie) {
         say!("[ERROR] Invalid cookie format");
         return Err(Failure::new(
             "COOKIE_FORMAT_INVALID",
@@ -353,6 +358,21 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let store = AccountStore::open(folder.path(), None).unwrap();
         assert_eq!(import(&store, "").unwrap_err().code, "ACCOUNT_ADD_FAILED");
-        assert_eq!(import(&store, "_|WARNING:-short").unwrap_err().code, "COOKIE_FORMAT_INVALID");
+        for text in ["_|WARNING:-short", "_|WARNING:-DO-NOT-SHARE-THIS.|_", "abc"] {
+            assert_eq!(import(&store, text).unwrap_err().code, "COOKIE_FORMAT_INVALID", "{text}");
+        }
+    }
+
+    #[test]
+    fn the_warning_can_have_another_text() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = AccountStore::open(folder.path(), None).unwrap();
+        store.insert("A", new_record("A", "old", 7, "secret"), true).unwrap();
+        set(|_| reply(200, r#"{"id": 7, "name": "A"}"#));
+        for cookie in ["_|WARNING:-DO-NOT-SHARE-THIS.--Something|_ABC", "_|WARNING:-New-text|_DEF"] {
+            assert!(import(&store, cookie).is_ok());
+            let account = store.get("A").unwrap();
+            assert_eq!((account.cookie.as_str(), account.password.as_str()), (cookie, "secret"));
+        }
     }
 }
