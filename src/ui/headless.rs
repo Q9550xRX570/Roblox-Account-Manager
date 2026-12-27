@@ -201,3 +201,36 @@ pub mod testing {
         Stage::new(app, 1.0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::pages::Page;
+
+    #[test]
+    fn pages_can_be_drawn_in_any_size() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = testing::stage(folder.path());
+        let pages = [
+            Page::Accounts,
+            Page::AutoRejoin,
+            Page::AntiAfk,
+            Page::MultiRoblox,
+            Page::Headless,
+            Page::Settings,
+            Page::Console,
+        ];
+        for page in pages {
+            stage.app.open_page(page);
+            stage.settle();
+            // Windows gives a minimized window about 160 x 31.
+            for size in [vec2(160.0, 31.0), vec2(1.0, 1.0), vec2(300.0, 60.0), vec2(200.0, 110.0), vec2(640.0, 200.0)] {
+                let mut window = Headless::new(size, 1.0);
+                for _ in 0..2 {
+                    window.run(Vec::new(), |ui| stage.app.show(WindowKey::Main, ui));
+                    window.paint(stage.app.backdrop(WindowKey::Main, window.resolution()));
+                }
+            }
+        }
+    }
+}

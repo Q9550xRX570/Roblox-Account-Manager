@@ -245,7 +245,7 @@ impl View {
         let index = cursor.map_or(usize::MAX, |cursor| cursor.primary.index.0);
         let before: String = text.chars().take(index).collect();
         let x = painted_width(ui, &before, secret, font).ceil();
-        let offset = self.offset.clamp((x + 2.0 - inner.width()).max(0.0), x);
+        let offset = self.offset.max(x + 2.0 - inner.width()).max(0.0).min(x);
         if offset != self.offset {
             ui.ctx().request_repaint();
         }

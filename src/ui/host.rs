@@ -348,9 +348,8 @@ impl<S: Shell> Host<S> {
     fn paint(&mut self, event_loop: &ActiveEventLoop, key: WindowKey) {
         let Some(open) = self.open.get_mut(&key) else { return };
         let size = open.window.inner_size();
-        let (Some(width), Some(height)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
-        else {
-            // Minimized.
+        let sides = (NonZeroU32::new(size.width), NonZeroU32::new(size.height));
+        let (Some(width), Some(height), false) = (sides.0, sides.1, is_minimized(&open.window)) else {
             open.repaint_at = None;
             return;
         };
@@ -451,6 +450,11 @@ impl<S: Shell> Host<S> {
     }
 }
 
+/// Windows gives a minimized window without a frame a small size instead of none.
+fn is_minimized(window: &Window) -> bool {
+    window.is_minimized().unwrap_or(false)
+}
+
 /// Where a window of this size is next to the mouse and still on the screen.
 fn beside_mouse(size: PhysicalSize<u32>) -> PhysicalPosition<i32> {
     const EDGE: i32 = 8;
@@ -549,7 +553,7 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
         let Some(open) = self.open.get_mut(&key) else { return };
         let news = match &event {
             WindowEvent::CloseRequested => open.enabled.then_some(WindowNews::CloseRequested),
-            WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
+            WindowEvent::Resized(size) if size.width > 0 && size.height > 0 && !is_minimized(&open.window) => {
                 let logical = Vec2::new(size.width as f32, size.height as f32) / scale;
                 open.spec.size = logical;
                 open.window.request_redraw();
