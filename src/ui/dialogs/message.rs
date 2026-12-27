@@ -84,6 +84,12 @@ impl Message {
         message
     }
 
+    /// Runs `action` when the user does not agree to a question.
+    pub fn otherwise(mut self, action: impl FnOnce(&mut App) + 'static) -> Self {
+        self.buttons[1].1 = Press::Close(Some(Box::new(action)));
+        self
+    }
+
     /// Runs `action` when the message is closed.
     pub fn then(mut self, action: impl FnOnce(&mut App) + 'static) -> Self {
         self.buttons[0].1 = Press::Close(Some(Box::new(action)));
@@ -237,10 +243,9 @@ impl Dialog for Message {
     }
 
     fn dismiss(&mut self, core: &mut Core) -> bool {
-        // With a single button, closing means the same as pressing it.
-        if self.symbol != Symbol::Question
-            && let Press::Close(Some(action)) = std::mem::replace(&mut self.buttons[0].1, Press::Close(None))
-        {
+        // Closing means the same as the only button or the one that says no.
+        let button = usize::from(self.symbol == Symbol::Question);
+        if let Press::Close(Some(action)) = std::mem::replace(&mut self.buttons[button].1, Press::Close(None)) {
             core.act(action);
         }
         true

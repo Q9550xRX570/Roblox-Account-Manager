@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chrono::DateTime;
 
@@ -44,6 +44,11 @@ struct State {
     links: Vec<String>,
     /// Opening a link starts a client with this ID, the next one gets the following ID.
     next: Option<u32>,
+    admin: bool,
+    mutexes: Vec<String>,
+    locks: Vec<PathBuf>,
+    /// What programs have open: the ID, the value and the description.
+    handles: Vec<(u32, String, String)>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -56,6 +61,10 @@ static STATE: Mutex<State> = Mutex::new(State {
     ended: Vec::new(),
     links: Vec::new(),
     next: None,
+    admin: false,
+    mutexes: Vec::new(),
+    locks: Vec::new(),
+    handles: Vec::new(),
 });
 /// Only one test at a time can have programs.
 static TURN: Mutex<()> = Mutex::new(());
@@ -172,6 +181,26 @@ impl World {
     /// The links that were opened, in order.
     pub fn links(&self) -> Vec<String> {
         state().links.clone()
+    }
+
+    pub fn make_admin(&self) {
+        state().admin = true;
+    }
+
+    /// The names this program has.
+    pub fn mutexes(&self) -> Vec<String> {
+        state().mutexes.clone()
+    }
+
+    /// Gives a program an object. The description is what Handle64 shows.
+    pub fn hold(&self, pid: u32, value: &str, description: &str) {
+        state().handles.push((pid, value.to_owned(), description.to_owned()));
+    }
+
+    /// The values of the objects a program has.
+    pub fn held(&self, pid: u32) -> Vec<String> {
+        let state = state();
+        state.handles.iter().filter(|(owner, ..)| *owner == pid).map(|(_, value, _)| value.clone()).collect()
     }
 
     /// The programs that were ended, in order.
@@ -345,4 +374,78 @@ pub fn resize_window(window: Handle, width: i32, height: i32) -> Option<[i32; 2]
 
 pub fn stack_window(window: Handle, _behind: Option<Handle>, x: i32, y: i32) -> bool {
     with(window, |open| open.position = [x, y]).is_some()
+}
+
+pub fn is_admin() -> bool {
+    state().admin
+}
+
+/// Counts as a link, so tests can see it.
+pub fn restart_as_admin(_owner: isize, arguments: &[String]) -> io::Result<()> {
+    state().links.push(arguments.join(" "));
+    Ok(())
+}
+
+pub struct NamedMutex {
+    name: String,
+    pub owned: bool,
+}
+
+impl NamedMutex {
+    pub fn create(name: &str) -> io::Result<Self> {
+        state().mutexes.push(name.to_owned());
+        Ok(Self { name: name.to_owned(), owned: true })
+    }
+}
+
+impl Drop for NamedMutex {
+    fn drop(&mut self) {
+        state().mutexes.retain(|name| *name != self.name);
+    }
+}
+
+pub struct FileLock(PathBuf);
+
+impl FileLock {
+    pub fn new(path: &Path) -> io::Result<Self> {
+        let mut state = state();
+        if state.locks.iter().any(|locked| locked == path) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        state.locks.push(path.to_owned());
+        Ok(Self(path.to_owned()))
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        state().locks.retain(|locked| *locked != self.0);
+    }
+}
+
+/// Files are signed by what is written in them.
+pub fn signer_of(path: &Path) -> Option<String> {
+    fs::read_to_string(path).ok()
+}
+
+/// Works like Handle64.
+pub struct TrustedProgram;
+
+impl TrustedProgram {
+    pub fn copy(source: &Path, organization: &str) -> io::Result<Self> {
+        let signed = signer_of(source).as_deref() == Some(organization);
+        if signed { Ok(Self) } else { Err(io::Error::other("wrong signature")) }
+    }
+
+    pub fn run(&self, arguments: &[&str], _limit: Duration) -> io::Result<(i32, String)> {
+        let pid: u32 = arguments[2].parse().unwrap();
+        let mut state = state();
+        if arguments[3] == "-c" {
+            state.handles.retain(|(owner, value, _)| (*owner, value.as_str()) != (pid, arguments[4]));
+        }
+        let handles = state.handles.iter().filter(|(owner, ..)| *owner == pid);
+        let lines: Vec<String> =
+            handles.map(|(_, value, description)| format!("{value:>5}: {description}")).collect();
+        Ok((0, lines.join("\n")))
+    }
 }

@@ -12,7 +12,7 @@ mod scroll;
 mod strip;
 
 pub use button::{Button, Look, SplitButton, button};
-pub use choice::{CheckBox, check_box, radio, slider};
+pub use choice::{CheckBox, check_box, radio, radio_row, slider};
 pub use field::{FIELD_FONT, Field, NumberField, TextArea};
 pub use list::{ListBox, Rows, Selection, list_frame};
 pub use log::LogView;

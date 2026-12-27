@@ -17,6 +17,7 @@ mod files;
 pub mod machine;
 mod processes;
 mod screen;
+mod security;
 
 pub use files::choose_file;
 pub use processes::{command_line, description, file_users, kill_process, processes, trim_memory};
@@ -25,6 +26,7 @@ pub use screen::{
     placement_of, resize_window, restore_size, round_corners, send_input, set_title, show_window, stack_window,
     title_of, window_exists, windows_of, work_area,
 };
+pub use security::{FileLock, NamedMutex, TrustedProgram, is_admin, restart_as_admin, signer_of};
 
 /// Hides the console window of a program that has one.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;

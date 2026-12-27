@@ -21,6 +21,7 @@ impl App {
         if anti_afk.enabled {
             self.core.anti_afk.start(anti_afk.clone());
         }
+        self.update_multi_roblox();
     }
 
     /// Stops everything and undoes changes that belong to the running program.
@@ -30,6 +31,7 @@ impl App {
         self.core.anti_afk.finish();
         self.core.headless.stop();
         self.set_activity_monitor(false);
+        self.core.multi_roblox.stop();
     }
 
     pub fn set_activity_monitor(&mut self, on: bool) {

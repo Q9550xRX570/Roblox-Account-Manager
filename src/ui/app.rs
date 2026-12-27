@@ -20,7 +20,7 @@ use super::style::style;
 use super::widgets::{Menu, MenuResult, OpenMenu};
 use super::window::{WindowKey, WindowNews, WindowRequest, WindowSpec};
 use crate::accounts::store::AccountStore;
-use crate::core::{Failure, Settings};
+use crate::core::{Failure, Settings, paths};
 use crate::features::activity::ActivityMonitor;
 use crate::features::anti_afk::AntiAfk;
 use crate::features::auto_rejoin::AutoRejoin;
@@ -33,6 +33,7 @@ use crate::features::games::{Favorites, RecentGames};
 use crate::features::groups::Groups;
 use crate::features::headless::HeadlessManager;
 use crate::features::launching::LaunchService;
+use crate::features::multi_roblox::MultiRoblox;
 use crate::features::roblox_plus::PlusChecker;
 use crate::say;
 
@@ -102,6 +103,7 @@ pub struct Core {
     pub owners: Arc<Owners>,
     pub activity: Arc<ActivityMonitor>,
     pub auto_rejoin: Arc<AutoRejoin>,
+    pub multi_roblox: Arc<MultiRoblox>,
     pub headless: Arc<HeadlessManager>,
     pub anti_afk: AntiAfk,
     pub recorder: Recorder,
@@ -237,7 +239,12 @@ impl App {
         let tasks = Tasks { sender, wake: Arc::new(wake) };
         let console = tasks.clone();
         diagnostics::set_console_wakeup(move || console.refresh());
-        let launcher = Arc::new(LaunchService::new(store.clone(), settings.clone()));
+        let storage = paths::local_app_data().join("Roblox").join("LocalStorage");
+        let multi_roblox = Arc::new(MultiRoblox::new(data_dir.to_owned(), paths::app_dir(), storage));
+        let mut launcher = LaunchService::new(store.clone(), settings.clone());
+        let gate = multi_roblox.clone();
+        launcher.gate = Box::new(move || gate.wait_for_turn());
+        let launcher = Arc::new(launcher);
         let owners = Arc::new(Owners::new(store.clone()));
         let (status, windows, note) = (tasks.clone(), tasks.clone(), tasks.clone());
         let headless = HeadlessManager::new(store.clone(), owners.clone(), settings.clone(), move || {
@@ -248,6 +255,7 @@ impl App {
             note.post(move |app| app.pages.anti_afk.countdown = text);
         });
         let core = Core {
+            multi_roblox,
             headless,
             anti_afk,
             recorder: Recorder::default(),

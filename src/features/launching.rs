@@ -1,7 +1,7 @@
 //! Starting Roblox for one or many accounts. Every part of the program that opens a
 //! game goes through [`LaunchService`], so only one client starts at a time.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread;
 use std::time::Duration;
 
@@ -50,6 +50,16 @@ impl LaunchService {
         Launcher {
             kind: if kind.is_empty() { "default".into() } else { kind },
             custom_path: self.settings.text("custom_roblox_launcher_path"),
+        }
+    }
+
+    /// Keeps clients from being started until the result is dropped. Nothing when one is
+    /// started right now.
+    pub fn pause(&self) -> Option<MutexGuard<'_, ()>> {
+        match self.turn.try_lock() {
+            Ok(turn) => Some(turn),
+            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
         }
     }
 

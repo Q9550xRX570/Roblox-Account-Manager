@@ -4,6 +4,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use super::files::FileRequest;
 use super::keys::Press;
@@ -132,4 +133,46 @@ pub fn resize_window(_window: Handle, _width: i32, _height: i32) -> Option<[i32;
 
 pub fn stack_window(_window: Handle, _behind: Option<Handle>, _x: i32, _y: i32) -> bool {
     false
+}
+
+pub fn is_admin() -> bool {
+    false
+}
+
+pub fn restart_as_admin(_owner: isize, _arguments: &[String]) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+pub struct NamedMutex {
+    pub owned: bool,
+}
+
+impl NamedMutex {
+    pub fn create(_name: &str) -> io::Result<Self> {
+        Ok(Self { owned: true })
+    }
+}
+
+pub struct FileLock;
+
+impl FileLock {
+    pub fn new(_path: &Path) -> io::Result<Self> {
+        Ok(Self)
+    }
+}
+
+pub fn signer_of(_path: &Path) -> Option<String> {
+    None
+}
+
+pub struct TrustedProgram;
+
+impl TrustedProgram {
+    pub fn copy(_source: &Path, _organization: &str) -> io::Result<Self> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn run(&self, _arguments: &[&str], _limit: Duration) -> io::Result<(i32, String)> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }

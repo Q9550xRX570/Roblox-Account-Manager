@@ -157,6 +157,7 @@ fn pages(stage: &mut Stage) {
     stage.settle();
     stage.save(WindowKey::Main, "p_afk_recorded");
 
+    stage.page_picture("page3", Page::MultiRoblox);
     stage.page_picture("page8", Page::Headless);
     stage.app.set_auto_hide(&["Account2".into()], true);
     stage.settle();

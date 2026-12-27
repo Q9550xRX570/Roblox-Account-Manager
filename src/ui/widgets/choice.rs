@@ -57,7 +57,7 @@ impl<'a> CheckBox<'a> {
             *checked = !*checked;
         }
         let s = style();
-        let mark = area(rect.min.x, rect.min.y + ((rect.height() - BOX) / 2.0).floor(), BOX, BOX);
+        let mark = area(rect.min.x, rect.min.y + ((rect.height() - BOX) / 2.0).round(), BOX, BOX);
         let (fill, line) = match (self.enabled, *checked) {
             (false, _) => (s.select, s.line),
             (true, true) => (s.accent_bright, s.accent_bright),
@@ -91,6 +91,23 @@ pub fn radio(ui: &Ui, rect: Rect, caption: &str, checked: bool, enabled: bool, h
     label(ui, rect.translate(vec2(size - BOX, 0.0)), caption, FONT, color);
     tip(ui, &response, hint);
     response.clicked()
+}
+
+/// Radio buttons next to each other, each with its caption, whether it can be picked and
+/// its hint. Returns the one the user picked.
+pub fn radio_row(ui: &Ui, rect: Rect, choices: &[(&str, bool, &str)], selected: usize) -> Option<usize> {
+    let mut picked = None;
+    let mut left = rect.min.x;
+    for (index, (caption, enabled, hint)) in choices.iter().enumerate() {
+        let mark = if index == selected { 17.0 } else { BOX };
+        let width = (mark + GAP + text::text_width(ui.ctx(), caption, FONT)).ceil();
+        let place = area(left, rect.min.y, width, rect.height());
+        if radio(ui, place, caption, index == selected, *enabled, hint) && index != selected {
+            picked = Some(index);
+        }
+        left += width + 8.0;
+    }
+    picked
 }
 
 /// A horizontal slider for whole numbers. Returns whether the user changed it.
