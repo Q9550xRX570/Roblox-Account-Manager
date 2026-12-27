@@ -67,6 +67,14 @@ fn wanted<'a>(profile: &'a Profile, key: &str) -> Option<&'a str> {
     profile.get("settings")?.get(key)?.get("value")?.as_str()
 }
 
+/// The file of the player in the folder of Roblox. The number grows when Roblox changes the format, older files stay.
+fn newest_file(folder: &Path) -> PathBuf {
+    let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let number = |name: &str| name.strip_prefix("GlobalBasicSettings_")?.strip_suffix(".xml")?.parse::<u32>().ok();
+    let newest = files.filter_map(|file| number(file.file_name().to_str()?)).max().unwrap_or(13);
+    folder.join(format!("GlobalBasicSettings_{newest}.xml"))
+}
+
 fn same_file(first: &Path, second: &Path) -> bool {
     let [first, second] = [first, second].map(|path| paths::absolute(path).to_string_lossy().into_owned());
     first == second || cfg!(windows) && first.to_lowercase() == second.to_lowercase()
@@ -94,7 +102,7 @@ fn state(file: &SettingsFile, profile: &Profile) -> State {
 
 impl RobloxSettings {
     pub fn new(data_dir: &Path, settings: Settings) -> Self {
-        let default_path = paths::local_app_data().join("Roblox").join("GlobalBasicSettings_13.xml");
+        let default_path = newest_file(&paths::local_app_data().join("Roblox"));
         Self { settings, profile: data_dir.join(PROFILE), default_path, turn: Mutex::default() }
     }
 
@@ -400,6 +408,18 @@ mod tests {
 
     fn is_locked(path: &Path) -> bool {
         fs::metadata(path).unwrap().permissions().readonly()
+    }
+
+    #[test]
+    fn the_newest_file_of_roblox_is_used() {
+        let folder = tempfile::tempdir().unwrap();
+        let name = || newest_file(folder.path()).file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(name(), "GlobalBasicSettings_13.xml");
+        for file in ["9.xml", "13.xml", "14.xml", "20_Studio.xml", "15.xml.tmp"] {
+            std::fs::write(folder.path().join(format!("GlobalBasicSettings_{file}")), "").unwrap();
+        }
+        assert_eq!(name(), "GlobalBasicSettings_14.xml");
+        assert_eq!(newest_file(&folder.path().join("missing")).file_name().unwrap(), "GlobalBasicSettings_13.xml");
     }
 
     #[test]
