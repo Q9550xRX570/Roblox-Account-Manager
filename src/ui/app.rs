@@ -34,8 +34,12 @@ use crate::features::groups::Groups;
 use crate::features::headless::HeadlessManager;
 use crate::features::launching::LaunchService;
 use crate::features::multi_roblox::MultiRoblox;
+use crate::features::ram_boost::RamBoost;
+use crate::features::renamer::Renamer;
 use crate::features::roblox_plus::PlusChecker;
+use crate::features::roblox_settings::RobloxSettings;
 use crate::features::shortcuts::Shortcuts;
+use crate::platform::keys::GlobalShortcut;
 use crate::say;
 
 /// Work for the interface thread, sent by other threads.
@@ -108,6 +112,11 @@ pub struct Core {
     pub headless: Arc<HeadlessManager>,
     pub anti_afk: AntiAfk,
     pub shortcuts: Arc<Shortcuts>,
+    pub renamer: Arc<Renamer>,
+    pub ram_boost: Arc<RamBoost>,
+    pub roblox_settings: Arc<RobloxSettings>,
+    /// The keys that arrange the windows of Roblox, while they work.
+    pub grid_keys: Option<GlobalShortcut>,
     /// The file of this program.
     pub program: PathBuf,
     pub recorder: Recorder,
@@ -238,10 +247,9 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(data_dir: &Path, store: AccountStore, wake: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn new(data_dir: &Path, store: Arc<AccountStore>, wake: impl Fn() + Send + Sync + 'static) -> Self {
         let (sender, receiver) = channel();
         let settings = Settings::new(data_dir);
-        let store = Arc::new(store);
         let tasks = Tasks { sender, wake: Arc::new(wake) };
         let console = tasks.clone();
         diagnostics::set_console_wakeup(move || console.refresh());
@@ -250,6 +258,9 @@ impl App {
         let mut launcher = LaunchService::new(store.clone(), settings.clone());
         let gate = multi_roblox.clone();
         launcher.gate = Box::new(move || gate.wait_for_turn());
+        let roblox_settings = Arc::new(RobloxSettings::new(data_dir, settings.clone()));
+        let prepare = roblox_settings.clone();
+        launcher.prepare = Box::new(move || prepare.apply_saved().map(drop));
         let launcher = Arc::new(launcher);
         let owners = Arc::new(Owners::new(store.clone()));
         let (status, windows, note) = (tasks.clone(), tasks.clone(), tasks.clone());
@@ -265,6 +276,10 @@ impl App {
             headless,
             anti_afk,
             shortcuts: Arc::new(Shortcuts::new(data_dir)),
+            renamer: Arc::new(Renamer::new(store.clone(), owners.clone(), settings.clone())),
+            ram_boost: Arc::new(RamBoost::new(settings.clone())),
+            roblox_settings,
+            grid_keys: None,
             program: std::env::current_exe().unwrap_or_default(),
             recorder: Recorder::default(),
             activity: Arc::new(ActivityMonitor::new(store.clone(), owners.clone())),

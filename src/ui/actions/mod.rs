@@ -5,6 +5,7 @@ mod auto_rejoin;
 mod general;
 mod launching;
 mod multi_roblox;
+mod roblox;
 mod services;
 
 use std::path::PathBuf;

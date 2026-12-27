@@ -6,6 +6,10 @@ use crate::platform::keys::{GlobalShortcut, Shortcut};
 use crate::platform::screen::{self, Handle, ScreenArea, main_window};
 use crate::say;
 
+/// The setting that turns the keys on.
+pub const ENABLED: &str = "window_grid_enabled";
+/// The setting with the keys.
+pub const KEYS: &str = "window_grid_keybind";
 pub const DEFAULT_KEYS: &str = "Ctrl+Shift+A";
 /// The code of the failure for keys that cannot be used.
 pub const INVALID_KEYS: &str = "WINDOW_GRID_KEYBIND_INVALID";
@@ -14,7 +18,7 @@ const GAP: i32 = 4;
 
 /// The keys of the settings that arrange the windows.
 pub fn keys(settings: &Settings) -> String {
-    let keys = settings.text("window_grid_keybind");
+    let keys = settings.text(KEYS);
     if keys.is_empty() { DEFAULT_KEYS.into() } else { keys }
 }
 
@@ -235,7 +239,7 @@ mod tests {
         let world = World::new(folder.path());
         let settings = Settings::new(folder.path());
         assert_eq!(keys(&settings), "Ctrl+Shift+A");
-        settings.save("window_grid_keybind", "Alt+F2").unwrap();
+        settings.save(KEYS, "Alt+F2").unwrap();
         assert_eq!(keys(&settings), "Alt+F2");
         let code = |keys| register(keys).err().map(|failure| failure.code);
         assert_eq!(code("Ctrl+Plus").as_deref(), Some(INVALID_KEYS));

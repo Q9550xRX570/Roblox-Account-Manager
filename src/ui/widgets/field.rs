@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
-use egui::{Align2, AsIdSalt, IdSalt, Key, Rect, Response, Sense, TextEdit, Ui, pos2, vec2};
+use egui::{Align2, AsIdSalt, Color32, IdSalt, Key, Rect, Response, Sense, TextEdit, Ui, pos2, vec2};
 
 use super::scroll::{Scroll, clipped, pointer_over};
 use super::{area, framed, tip};
@@ -30,6 +30,7 @@ pub struct Field<'a> {
     focus: bool,
     select_all: bool,
     bare: bool,
+    hollow: bool,
     indent: f32,
 }
 
@@ -50,6 +51,7 @@ impl<'a> Field<'a> {
             focus: false,
             select_all: false,
             bare: false,
+            hollow: false,
             indent: 9.0,
         }
     }
@@ -126,12 +128,19 @@ impl<'a> Field<'a> {
         self
     }
 
+    /// Without background.
+    pub fn hollow(mut self) -> Self {
+        self.hollow = true;
+        self
+    }
+
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Response {
         let s = style();
         let id = ui.scope_id().with(self.salt);
         let focused = ui.memory(|memory| memory.has_focus(id));
         if !self.bare {
-            framed(ui.painter(), rect, s.input, if focused { s.accent } else { s.line });
+            let fill = if self.hollow { Color32::TRANSPARENT } else { s.input };
+            framed(ui.painter(), rect, fill, if focused { s.accent } else { s.line });
         }
         let clear = self.clear && self.enabled && !self.text.is_empty();
         let right = self.right + if clear { 22.0 } else { 0.0 };
@@ -217,24 +226,26 @@ impl View {
         let width = (painted_width(ui, text, secret, font).ceil() + 2.0).max(inner.width());
         let most = width - inner.width();
         let known: Option<(f32, usize)> = ui.data(|data| data.get_temp(id.with("view")));
-        // A text that was not typed is shown from its end, where the cursor would be.
-        let offset = known.filter(|(_, length)| *length == text.len()).map_or(most, |(offset, _)| offset.min(most));
+        let known = known.filter(|(_, length)| *length == text.len());
+        if known.is_none()
+            && let Some(mut state) = TextEdit::load_state(ui.ctx(), id)
+        {
+            // The text was not typed, so the cursor goes to its end.
+            state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(text.chars().count()))));
+            state.store(ui.ctx(), id);
+        }
+        let offset = known.map_or(most, |(offset, _)| offset.min(most));
         let rect = Rect::from_min_size(inner.min - vec2(offset, 0.0), vec2(width, inner.height()));
         Self { rect, offset }
     }
 
     /// Moves the text so that the cursor stays visible.
     fn follow_cursor(&self, ui: &Ui, id: egui::Id, text: &str, secret: bool, font: Font, inner: Rect) {
-        let mut offset = self.offset;
-        let cursor = ui
-            .memory(|memory| memory.has_focus(id))
-            .then(|| TextEdit::load_state(ui.ctx(), id)?.cursor.char_range())
-            .flatten();
-        if let Some(cursor) = cursor {
-            let before: String = text.chars().take(cursor.primary.index.0).collect();
-            let x = painted_width(ui, &before, secret, font);
-            offset = offset.clamp((x + 2.0 - inner.width()).max(0.0), x);
-        }
+        let cursor = TextEdit::load_state(ui.ctx(), id).and_then(|state| state.cursor.char_range());
+        let index = cursor.map_or(usize::MAX, |cursor| cursor.primary.index.0);
+        let before: String = text.chars().take(index).collect();
+        let x = painted_width(ui, &before, secret, font).ceil();
+        let offset = self.offset.clamp((x + 2.0 - inner.width()).max(0.0), x);
         if offset != self.offset {
             ui.ctx().request_repaint();
         }

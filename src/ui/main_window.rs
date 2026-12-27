@@ -257,7 +257,8 @@ impl App {
             }
             let dragged = self.main.press.as_ref().is_some_and(|press| press.dragging);
             if response.clicked() && !dragged {
-                self.open_page(page);
+                // Afterwards, so a field on the page notices that it is left.
+                self.core.act(move |app| app.open_page(page));
             }
         }
         self.drag_tab(ui, &tabs, area(left, top, width, tabs.len() as f32 * TAB_STEP));

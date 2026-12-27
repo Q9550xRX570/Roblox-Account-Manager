@@ -67,7 +67,7 @@ impl MultiRobloxPage {
         label(row, "Method:", SMALL, s.muted);
         let choices = [("Default", true, DEFAULT_TIP), ("Handle64", self.has_tool, HANDLE64_TIP)];
         let row = row.with_min_x(left + 88.0);
-        if let Some(index) = radio_row(ui, row, &choices, usize::from(method == Method::Handle64)) {
+        if let Some(index) = radio_row(ui, row, &choices, usize::from(method == Method::Handle64), 8.0) {
             let method = [Method::Default, Method::Handle64][index];
             core.act(move |app| app.set_multi_roblox_method(method));
         }

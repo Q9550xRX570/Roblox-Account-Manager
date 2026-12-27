@@ -102,24 +102,21 @@ impl Scroll {
 
     fn wheel(&mut self, ui: &Ui, whole: Rect) {
         if pointer_over(ui, whole) {
-            let ticks: f32 = ui.input_mut(|input| {
-                let mut ticks = 0.0;
-                input.events.retain(|event| match event {
-                    egui::Event::MouseWheel { unit, delta, modifiers, .. } if !modifiers.ctrl => {
-                        ticks += match unit {
-                            egui::MouseWheelUnit::Point => delta.y / 48.0,
-                            egui::MouseWheelUnit::Line => delta.y,
-                            egui::MouseWheelUnit::Page => delta.y * 8.0,
-                        };
-                        false
-                    }
-                    _ => true,
-                });
-                ticks
-            });
-            if ticks != 0.0 {
-                let from = self.state.target.unwrap_or(self.state.offset);
-                self.state.target = Some((from - ticks * self.step).clamp(0.0, self.limit()));
+            let ticks = |event: &egui::Event| match event {
+                egui::Event::MouseWheel { unit, delta, modifiers, .. } if !modifiers.ctrl => Some(match unit {
+                    egui::MouseWheelUnit::Point => delta.y / 48.0,
+                    egui::MouseWheelUnit::Line => delta.y,
+                    egui::MouseWheelUnit::Page => delta.y * 8.0,
+                }),
+                _ => None,
+            };
+            let from = self.state.target.unwrap_or(self.state.offset);
+            let distance: f32 = ui.input(|input| input.events.iter().filter_map(ticks).sum());
+            let target = (from - distance * self.step).clamp(0.0, self.limit());
+            // At the end the wheel moves the area around this one.
+            if target != from {
+                self.state.target = Some(target);
+                ui.input_mut(|input| input.events.retain(|event| ticks(event).is_none()));
             }
         }
         if let Some(target) = self.state.target {

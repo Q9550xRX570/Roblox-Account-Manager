@@ -1,9 +1,12 @@
 //! The work that goes on in the background: what runs from the start and how it ends.
 
 use crate::features::headless;
+use crate::roblox::launch;
 use crate::say;
 use crate::ui::app::App;
 use crate::ui::dialogs::AutoHide;
+
+const INSTALLER_FIX: &str = "roblox_installer_fix";
 
 impl App {
     /// Starts everything the settings ask for. Once, when the accounts are open.
@@ -22,16 +25,32 @@ impl App {
             self.core.anti_afk.start(anti_afk.clone());
         }
         self.update_multi_roblox();
+        self.update_ram_boost();
+        self.update_renamer();
+        self.update_grid_keys(false);
+        if self.core.settings.flag(INSTALLER_FIX, false) {
+            self.set_installer_fix(true);
+        }
+        self.apply_saved_roblox_settings();
     }
 
     /// Stops everything and undoes changes that belong to the running program.
     pub fn stop_services(&mut self) {
+        self.release_grid_keys();
         self.core.auto_rejoin.stop_all();
         // Both put windows back, Anti-AFK needs the Headless Manager for it.
         self.core.anti_afk.finish();
         self.core.headless.stop();
         self.set_activity_monitor(false);
         self.core.multi_roblox.stop();
+        self.core.renamer.stop();
+        self.core.ram_boost.stop();
+        if self.core.settings.flag(INSTALLER_FIX, false) {
+            launch::restore_installers();
+        }
+        if let Err(failure) = self.core.roblox_settings.release() {
+            say!("[ERROR] {}: {}", failure.title, failure.detail);
+        }
     }
 
     pub fn set_activity_monitor(&mut self, on: bool) {

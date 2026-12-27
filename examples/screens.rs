@@ -1,16 +1,15 @@
 //! Draws the windows of the program without a screen and saves them as pictures.
 //!
 //! ```text
-//! cargo run --release --example screens -- <output folder> [data folder] [scale]
+//! cargo run --release --example screens -- <output folder> <data folder> [scale] [part]...
 //! ```
 //!
-//! Without a data folder a profile with made-up accounts is used.
+//! Without the names of parts everything is drawn.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::ops::{Deref, DerefMut};
+use std::path::PathBuf;
 
-use egui::{Event, Modifiers, PointerButton, Pos2, pos2};
+use egui::{PointerButton, Vec2, vec2};
 use ram::accounts::store::AccountStore;
 use ram::core::Failure;
 use ram::features::auto_rejoin::Config;
@@ -20,81 +19,34 @@ use ram::ui::dialogs::{
     AccountCreator, Choice, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
     PrivateServers, Update,
 };
-use ram::ui::headless::Headless;
+use ram::ui::headless::Stage;
 use ram::ui::host::Shell;
 use ram::ui::pages::Page;
 use ram::ui::pages::settings::Section;
-use ram::ui::raster::Backdrop;
 use ram::ui::recorder::KeyInput;
 use ram::ui::window::{WindowKey, WindowNews};
 
-struct Stage {
-    app: App,
-    /// Only for measuring text.
-    ctx: egui::Context,
-    windows: HashMap<WindowKey, Headless>,
+struct Pictures {
+    stage: Stage,
     scale: f32,
     folder: PathBuf,
 }
 
-impl Stage {
-    fn new(data_dir: &Path, folder: &Path, scale: f32) -> Self {
-        let store = AccountStore::open(data_dir, None).expect("the data folder can be opened");
-        let app = App::new(data_dir, store, || {});
-        let (ctx, _) = ram::ui::new_context();
-        Self { app, ctx, windows: HashMap::new(), scale, folder: folder.to_owned() }
-    }
+impl Deref for Pictures {
+    type Target = Stage;
 
-    /// Draws every window once. The events go to one of them.
-    fn frame(&mut self, target: Option<WindowKey>, events: &[Event]) {
-        self.app.tick(Instant::now());
-        let specs = self.app.windows(&self.ctx);
-        self.windows.retain(|key, _| specs.iter().any(|spec| spec.key == *key));
-        for spec in specs {
-            let window = self.windows.entry(spec.key).or_insert_with(|| Headless::new(spec.size, self.scale));
-            window.resize(spec.size);
-            let [width, height] = window.resolution();
-            let color = match self.app.backdrop(spec.key, [width, height]) {
-                Backdrop::Color(color) => color,
-                _ => egui::Color32::BLACK,
-            };
-            let events = if target == Some(spec.key) { events.to_vec() } else { Vec::new() };
-            window.frame(events, color, |ui| self.app.show(spec.key, ui));
-        }
+    fn deref(&self) -> &Stage {
+        &self.stage
     }
+}
 
-    fn settle(&mut self) {
-        for _ in 0..3 {
-            self.frame(None, &[]);
-            for window in self.windows.values_mut() {
-                window.skip_time(1.0);
-            }
-        }
-        self.frame(None, &[]);
+impl DerefMut for Pictures {
+    fn deref_mut(&mut self) -> &mut Stage {
+        &mut self.stage
     }
+}
 
-    fn press(&mut self, window: WindowKey, at: Pos2, button: PointerButton) {
-        self.frame(Some(window), &[Event::PointerMoved(at)]);
-        for pressed in [true, false] {
-            let event = Event::PointerButton { pos: at, button, pressed, modifiers: Modifiers::NONE };
-            self.frame(Some(window), &[event]);
-        }
-        self.settle();
-    }
-
-    fn click(&mut self, x: f32, y: f32) {
-        self.press(WindowKey::Main, pos2(x, y), PointerButton::Primary);
-    }
-
-    /// The newest dialog.
-    fn dialog(&self) -> WindowKey {
-        let dialogs = self.windows.keys().filter_map(|key| match key {
-            WindowKey::Dialog(id) => Some(*id),
-            _ => None,
-        });
-        dialogs.max().map_or(WindowKey::Main, WindowKey::Dialog)
-    }
-
+impl Pictures {
     fn page_picture(&mut self, name: &str, page: Page) {
         self.app.open_page(page);
         self.settle();
@@ -108,6 +60,21 @@ impl Stage {
         let dialog = self.dialog();
         self.save(dialog, name);
         self.app.news(dialog, WindowNews::CloseRequested);
+        self.settle();
+    }
+
+    /// A section of the settings in its whole length.
+    fn section_picture(&mut self, name: &str) {
+        const CONTENT: Vec2 = vec2(333.0, 1400.0);
+        const EDGE: Vec2 = vec2(288.0, 32.0);
+        self.app.news(WindowKey::Main, WindowNews::Resized(EDGE + CONTENT));
+        self.settle();
+        let picture = self.windows[&WindowKey::Main].image();
+        let [left, top, width, height] =
+            [EDGE.x, EDGE.y, CONTENT.x, CONTENT.y].map(|side| (side * self.scale) as u32);
+        let picture = image::imageops::crop_imm(&picture, left, top, width, height).to_image();
+        picture.save(self.folder.join(format!("{name}.png"))).expect("the picture can be saved");
+        self.app.news(WindowKey::Main, WindowNews::Resized(vec2(640.0, 520.0)));
         self.settle();
     }
 
@@ -126,26 +93,59 @@ fn main() {
     std::fs::create_dir_all(&folder).unwrap();
     let data_dir = PathBuf::from(arguments.next().expect("a data folder"));
     let scale = arguments.next().and_then(|scale| scale.parse().ok()).unwrap_or(1.0);
-    let mut stage = Stage::new(&data_dir, &folder, scale);
+    let parts: Vec<String> = arguments.collect();
+    let store = AccountStore::open(&data_dir, None).expect("the data folder can be opened");
+    let app = App::new(&data_dir, store.into(), || {});
+    let mut stage = Pictures { stage: Stage::new(app, scale), scale, folder };
     stage.settle();
-    stage.save(WindowKey::Main, "accounts");
-    menus(&mut stage);
-    dialogs(&mut stage);
-    pages(&mut stage);
-    settings(&mut stage);
-}
-
-fn settings(stage: &mut Stage) {
-    for (name, section) in [
-        ("s_0_general", Section::General),
-        ("s_5_donations", Section::Donations),
+    for (name, draw) in [
+        ("accounts", accounts as fn(&mut Pictures)),
+        ("dialogs", dialogs),
+        ("pages", pages),
+        ("general", general),
+        ("roblox", roblox),
     ] {
-        stage.app.pages.settings.open(section);
-        stage.page_picture(name, Page::Settings);
+        if parts.is_empty() || parts.iter().any(|part| part == name) {
+            draw(&mut stage);
+        }
     }
 }
 
-fn pages(stage: &mut Stage) {
+fn general(stage: &mut Pictures) {
+    for (name, section) in [("s_0_general", Section::General), ("s_5_donations", Section::Donations)] {
+        stage.app.pages.settings.open(section);
+        stage.page_picture(name, Page::Settings);
+    }
+    stage.app.pages.settings.open(Section::General);
+    stage.section_picture("s_0_general_full0");
+}
+
+fn roblox(stage: &mut Pictures) {
+    stage.app.pages.settings.open(Section::Roblox);
+    stage.page_picture("s_1_roblox", Page::Settings);
+    stage.wait(|app| !app.pages.settings.roblox.editor.is_busy());
+    stage.section_picture("r_loaded_full");
+    stage.scroll((460.0, 60.0), -100.0);
+    stage.save(WindowKey::Main, "r_loaded");
+    stage.click((400.0, 270.0));
+    stage.save(WindowKey::Main, "r_selected");
+    stage.write((400.0, 115.0), "zzz");
+    stage.save(WindowKey::Main, "r_nothing");
+    stage.write((400.0, 115.0), "sens");
+    stage.save(WindowKey::Main, "r_search");
+    for key in ["rename_roblox_windows", "optimize_roblox_ram", "roblox_downloader_customizations"] {
+        stage.app.core.save_setting(key, true);
+    }
+    stage.scroll((460.0, 60.0), 100.0);
+    stage.save(WindowKey::Main, "r_on_top");
+    stage.scroll((460.0, 60.0), -300.0 / 48.0);
+    stage.save(WindowKey::Main, "r_on_mid");
+    stage.app.pages.settings.roblox.download = Some((43, "Downloading RobloxApp.zip".into()));
+    stage.scroll((460.0, 60.0), -200.0 / 48.0);
+    stage.save(WindowKey::Main, "r_download");
+}
+
+fn pages(stage: &mut Pictures) {
     ram::say!("[INFO] UI ready");
     ram::say!("[INFO] Cookie validation on startup is turned off.");
     ram::say!("[WARNING] Chromium status check failed: CHROMIUM_STATUS_FAILED: ConnectionError: offline reference run");
@@ -153,9 +153,9 @@ fn pages(stage: &mut Stage) {
     ram::say!("[ERROR] Something did not work");
     ram::say!("A line without a level");
     stage.page_picture("p_autorejoin_rows", Page::AutoRejoin);
-    stage.press(WindowKey::Main, pos2(275.0, 84.0), PointerButton::Secondary);
+    stage.press(WindowKey::Main, (275.0, 84.0), PointerButton::Secondary);
     stage.save(WindowKey::Main, "m_ar");
-    stage.click(500.0, 20.0);
+    stage.click((500.0, 20.0));
     stage.page_picture("page5", Page::Console);
 
     stage.page_picture("page2", Page::AntiAfk);
@@ -163,7 +163,7 @@ fn pages(stage: &mut Stage) {
     stage.settle();
     stage.save(WindowKey::MouseNote, "mouse_note");
     stage.app.pages.anti_afk.countdown = None;
-    stage.click(323.0, 183.0);
+    stage.click((323.0, 183.0));
     stage.save(WindowKey::Main, "p_afk_recording");
     let key = KeyInput { name: "f8".into(), pressed: true, ..KeyInput::default() };
     assert!(stage.app.key(WindowKey::Main, &key));
@@ -174,19 +174,21 @@ fn pages(stage: &mut Stage) {
     stage.page_picture("page8", Page::Headless);
     stage.app.set_auto_hide(&["Account2".into()], true);
     stage.settle();
-    stage.save(stage.dialog(), "e_headless_off");
-    stage.app.news(stage.dialog(), WindowNews::CloseRequested);
+    let dialog = stage.dialog();
+    stage.save(dialog, "e_headless_off");
+    stage.app.news(dialog, WindowNews::CloseRequested);
     stage.dialog_picture("autohide_add", App::ask_for_auto_hide);
     stage.app.core.save_setting("headless_auto_hide_accounts", vec!["Account2", "Account3"]);
     stage.settle();
     stage.save(WindowKey::Main, "p_headless_rows");
-    stage.press(WindowKey::Main, pos2(275.0, 145.0), PointerButton::Secondary);
+    stage.press(WindowKey::Main, (275.0, 145.0), PointerButton::Secondary);
     stage.save(WindowKey::Main, "m_headless");
-    stage.click(500.0, 20.0);
+    stage.click((500.0, 20.0));
 }
 
-/// Opens the menus of the Accounts page.
-fn menus(stage: &mut Stage) {
+/// The Accounts page and its menus.
+fn accounts(stage: &mut Pictures) {
+    stage.save(WindowKey::Main, "accounts");
     let right = PointerButton::Secondary;
     let left = PointerButton::Primary;
     for (name, x, y, button) in [
@@ -200,13 +202,13 @@ fn menus(stage: &mut Stage) {
         ("m_split1", 618.0, 249.0, left),
         ("m_split2", 618.0, 492.0, left),
     ] {
-        stage.press(WindowKey::Main, pos2(x, y), button);
+        stage.press(WindowKey::Main, (x, y), button);
         stage.save(WindowKey::Main, name);
-        stage.click(500.0, 20.0);
+        stage.click((500.0, 20.0));
     }
 }
 
-fn dialogs(stage: &mut Stage) {
+fn dialogs(stage: &mut Pictures) {
     for (account, place_id) in [("Account1", "10449761463"), ("Account3", "333")] {
         let config = Config { place_id: place_id.into(), ..Config::default() };
         stage.app.save_rejoin(&[account.into()], &config);

@@ -95,7 +95,13 @@ pub fn radio(ui: &Ui, rect: Rect, caption: &str, checked: bool, enabled: bool, h
 
 /// Radio buttons next to each other, each with its caption, whether it can be picked and
 /// its hint. Returns the one the user picked.
-pub fn radio_row(ui: &Ui, rect: Rect, choices: &[(&str, bool, &str)], selected: usize) -> Option<usize> {
+pub fn radio_row(
+    ui: &Ui,
+    rect: Rect,
+    choices: &[(&str, bool, &str)],
+    selected: usize,
+    gap: f32,
+) -> Option<usize> {
     let mut picked = None;
     let mut left = rect.min.x;
     for (index, (caption, enabled, hint)) in choices.iter().enumerate() {
@@ -105,7 +111,7 @@ pub fn radio_row(ui: &Ui, rect: Rect, choices: &[(&str, bool, &str)], selected: 
         if radio(ui, place, caption, index == selected, *enabled, hint) && index != selected {
             picked = Some(index);
         }
-        left += width + 8.0;
+        left += width + gap;
     }
     picked
 }

@@ -8,13 +8,15 @@ use crate::ui::app::Core;
 use crate::ui::fonts::Font;
 use crate::ui::style::style;
 use crate::ui::text;
-use crate::ui::widgets::{Button, FIELD_FONT, Look, NumberField, area, button, check_box, radio, tip};
+use crate::ui::widgets::{Button, FIELD_FONT, Field, Look, NumberField, area, button, check_box, radio, tip};
 
 const GAP: f32 = 6.0;
 const SIDE: f32 = 16.0;
 const TOP: f32 = 14.0;
 /// How far controls that belong to the one above are moved to the right.
 pub const INDENT: f32 = 20.0;
+/// Width of the names in front of fields.
+const NAME: f32 = 78.0;
 
 pub struct Form<'a> {
     pub core: &'a mut Core,
@@ -76,6 +78,12 @@ impl<'a> Form<'a> {
         rect
     }
 
+    /// Room for something that belongs to the control above.
+    pub fn inner_row(&mut self, height: f32) -> Rect {
+        let row = self.row(height);
+        row.with_min_x(row.min.x + INDENT)
+    }
+
     pub fn section(&mut self, title: &str) {
         let row = self.row(20.0);
         let row = Rect::from_min_max(pos2(row.min.x + 2.0, row.min.y + 8.0), row.max);
@@ -107,6 +115,37 @@ impl<'a> Form<'a> {
             tip(self.ui, &response, hint);
         }
         place
+    }
+
+    /// A row for a field with a name in front of it. Returns the room of the field.
+    pub fn named_row(&mut self, caption: &str, hint: &str) -> Rect {
+        let row = self.inner_row(34.0);
+        self.caption(row, caption, hint);
+        row.with_min_x(row.min.x + NAME + GAP)
+    }
+
+    /// Divides a row into a field and a button behind it.
+    pub fn split(row: Rect, button: f32) -> (Rect, Rect) {
+        let left = row.max.x - button;
+        (row.with_max_x(left - GAP), area(left, row.min.y + 1.0, button, 32.0))
+    }
+
+    /// A text field with the look of this page.
+    pub fn field<'t>(
+        &mut self,
+        rect: Rect,
+        salt: &str,
+        text: &'t mut String,
+        change: impl FnOnce(Field<'t>) -> Field<'t>,
+    ) -> Response {
+        change(Field::new(salt, text).hollow()).show(self.ui, rect)
+    }
+
+    /// A text field for a setting.
+    pub fn text_setting(&mut self, rect: Rect, key: &str, text: &mut String, placeholder: &str, enabled: bool) {
+        if self.field(rect, key, text, |field| field.placeholder(placeholder).enabled(enabled)).changed() {
+            self.core.save_setting(key, text.as_str());
+        }
     }
 
     /// Returns the new state when the user changed it.
@@ -156,13 +195,22 @@ impl<'a> Form<'a> {
     }
 
     /// A button over the whole width.
-    pub fn wide_button(&mut self, caption: &str, change: impl FnOnce(Button) -> Button) -> Response {
+    pub fn wide_button<'t>(
+        &mut self,
+        caption: &'t str,
+        change: impl FnOnce(Button<'t>) -> Button<'t>,
+    ) -> Response {
         let row = self.row(32.0);
         self.button_at(row, caption, change)
     }
 
     /// A button with the look of this page.
-    pub fn button_at(&mut self, rect: Rect, caption: &str, change: impl FnOnce(Button) -> Button) -> Response {
+    pub fn button_at<'t>(
+        &mut self,
+        rect: Rect,
+        caption: &'t str,
+        change: impl FnOnce(Button<'t>) -> Button<'t>,
+    ) -> Response {
         change(button(caption).look(Look::Clear).left()).show(self.ui, rect)
     }
 }

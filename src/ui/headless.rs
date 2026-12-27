@@ -1,8 +1,18 @@
 //! Runs the interface without a window, for screenshots and tests.
 
-use egui::{Color32, Event, RawInput, Rect, Vec2, ViewportId, ViewportInfo};
+use std::collections::HashMap;
+use std::thread;
+use std::time::{Duration, Instant};
 
+use egui::{
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase,
+    Vec2, ViewportId, ViewportInfo, vec2,
+};
+
+use super::app::App;
+use super::host::Shell;
 use super::raster::{Backdrop, Canvas, Renderer};
+use super::window::WindowKey;
 
 pub struct Headless {
     pub ctx: egui::Context,
@@ -64,5 +74,127 @@ impl Headless {
         let [width, height] = self.resolution();
         let bytes = self.pixels.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect();
         image::RgbImage::from_raw(width as u32, height as u32, bytes).expect("the size matches")
+    }
+}
+
+/// The whole program without windows.
+pub struct Stage {
+    pub app: App,
+    pub windows: HashMap<WindowKey, Headless>,
+    /// Only for measuring text.
+    ctx: egui::Context,
+    scale: f32,
+}
+
+impl Stage {
+    pub fn new(app: App, scale: f32) -> Self {
+        let (ctx, _) = super::new_context();
+        Self { app, windows: HashMap::new(), ctx, scale }
+    }
+
+    /// Draws every window once. The events go to one of them.
+    pub fn frame(&mut self, target: WindowKey, events: &[Event]) {
+        self.app.tick(Instant::now());
+        let specs = self.app.windows(&self.ctx);
+        self.windows.retain(|key, _| specs.iter().any(|spec| spec.key == *key));
+        for spec in specs {
+            let window = self.windows.entry(spec.key).or_insert_with(|| Headless::new(spec.size, self.scale));
+            window.resize(spec.size);
+            let color = match self.app.backdrop(spec.key, window.resolution()) {
+                Backdrop::Color(color) => color,
+                _ => Color32::BLACK,
+            };
+            let events = if target == spec.key { events.to_vec() } else { Vec::new() };
+            window.frame(events, color, |ui| self.app.show(spec.key, ui));
+        }
+    }
+
+    /// Draws until animations are finished.
+    pub fn settle(&mut self) {
+        for _ in 0..3 {
+            self.frame(WindowKey::Main, &[]);
+            for window in self.windows.values_mut() {
+                window.skip_time(1.0);
+            }
+        }
+        self.frame(WindowKey::Main, &[]);
+    }
+
+    /// Draws until something in the background is finished. Returns whether it is.
+    pub fn wait(&mut self, done: impl Fn(&App) -> bool) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(10) {
+            self.settle();
+            if done(&self.app) {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        false
+    }
+
+    pub fn press(&mut self, window: WindowKey, at: impl Into<Pos2>, button: PointerButton) {
+        let pos = at.into();
+        self.frame(window, &[Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.frame(window, &[Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE }]);
+        }
+        self.settle();
+    }
+
+    /// Clicks somewhere in the main window.
+    pub fn click(&mut self, at: impl Into<Pos2>) {
+        self.press(WindowKey::Main, at, PointerButton::Primary);
+    }
+
+    /// Replaces the text of a field of the main window.
+    pub fn write(&mut self, at: impl Into<Pos2>, text: &str) {
+        self.click(at);
+        let all = Event::Key {
+            key: Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        };
+        self.frame(WindowKey::Main, &[all]);
+        self.frame(WindowKey::Main, &[Event::Text(text.into())]);
+        self.settle();
+    }
+
+    /// Turns the wheel of the mouse over the main window. The contents go up when `lines` is negative.
+    pub fn scroll(&mut self, at: impl Into<Pos2>, lines: f32) {
+        let wheel = Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, lines),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        };
+        self.frame(WindowKey::Main, &[Event::PointerMoved(at.into()), wheel]);
+        for _ in 0..30 {
+            self.settle();
+        }
+    }
+
+    /// The newest dialog, or the main window.
+    pub fn dialog(&self) -> WindowKey {
+        let dialogs = self.windows.keys().filter_map(|key| match key {
+            WindowKey::Dialog(id) => Some(*id),
+            _ => None,
+        });
+        dialogs.max().map_or(WindowKey::Main, WindowKey::Dialog)
+    }
+}
+
+#[cfg(test)]
+pub mod testing {
+    use super::*;
+    use crate::accounts::store::testing::store;
+
+    /// The program with the accounts `A`, `B` and `C`.
+    pub fn stage(folder: &std::path::Path) -> Stage {
+        let app = App::new(folder, store(folder), || {});
+        Stage::new(app, 1.0)
     }
 }

@@ -3,6 +3,8 @@
 mod donations;
 mod form;
 mod general;
+pub mod roblox;
+mod roblox_editor;
 
 use egui::{Rect, Ui, pos2};
 
@@ -49,6 +51,7 @@ pub struct SettingsPage {
     /// Height of the contents of the section when it was drawn last.
     height: f32,
     pub general: general::General,
+    pub roblox: roblox::Roblox,
 }
 
 impl SettingsPage {
@@ -58,6 +61,7 @@ impl SettingsPage {
             opened_at: Some(f64::MIN),
             height: 0.0,
             general: general::General::new(core),
+            roblox: roblox::Roblox::new(core),
         }
     }
 
@@ -68,7 +72,7 @@ impl SettingsPage {
     }
 
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
-        self.sections(ui, area(rect.min.x, rect.min.y, COLUMN, rect.height()));
+        self.sections(core, ui, area(rect.min.x, rect.min.y, COLUMN, rect.height()));
         let rect = Rect::from_min_max(pos2(rect.min.x + COLUMN, rect.min.y), rect.max);
         let now = ui.input(|input| input.time);
         let opened_at = *self.opened_at.get_or_insert(now);
@@ -79,7 +83,7 @@ impl SettingsPage {
         });
     }
 
-    fn sections(&mut self, ui: &mut Ui, rect: Rect) {
+    fn sections(&self, core: &mut Core, ui: &mut Ui, rect: Rect) {
         let s = style();
         let line = area(rect.max.x - 1.0, rect.min.y, 1.0, rect.height());
         ui.painter().rect_filled(line, 0.0, s.line);
@@ -90,7 +94,8 @@ impl SettingsPage {
             let place = area(rect.min.x, rect.min.y + 30.0 + index as f32 * 36.0, rect.width(), 34.0);
             let font = if checked { Font::bold(12.0) } else { Font::regular(12.0) };
             if button(section.name()).look(Look::Tab(checked)).font(font).left().show(ui, place).clicked() && !checked {
-                self.open(section);
+                // Afterwards, so a field of this section notices that it is left.
+                core.act(move |app| app.pages.settings.open(section));
             }
         }
     }
@@ -103,6 +108,7 @@ impl SettingsPage {
             let mut form = Form::new(core, ui, origin, view.width());
             match self.section {
                 Section::General => self.general.show(&mut form),
+                Section::Roblox => self.roblox.show(&mut form),
                 _ => {}
             }
             form.height()
@@ -112,5 +118,34 @@ impl SettingsPage {
             ui.ctx().request_repaint();
         }
         scroll.finish(ui);
+    }
+}
+
+#[cfg(test)]
+mod testing {
+    use egui::{Pos2, pos2, vec2};
+
+    use super::Section;
+    use crate::ui::headless::{Stage, testing};
+    use crate::ui::host::Shell;
+    use crate::ui::pages::Page;
+    use crate::ui::window::{WindowKey, WindowNews};
+
+    /// Place of the contents in the window.
+    const EDGE: Pos2 = pos2(288.0, 32.0);
+
+    /// The program with a section of the settings in its whole length.
+    pub fn stage(folder: &std::path::Path, section: Section) -> Stage {
+        let mut stage = testing::stage(folder);
+        stage.app.news(WindowKey::Main, WindowNews::Resized(EDGE.to_vec2() + vec2(333.0, 1400.0)));
+        stage.app.open_page(Page::Settings);
+        stage.app.pages.settings.open(section);
+        stage.settle();
+        stage
+    }
+
+    /// The place in the window for a place in the section.
+    pub fn at(x: f32, y: f32) -> Pos2 {
+        EDGE + vec2(x, y)
     }
 }

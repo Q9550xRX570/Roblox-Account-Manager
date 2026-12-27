@@ -225,7 +225,10 @@ impl<'a> Button<'a> {
         }
         let pressed = response.is_pointer_button_down_on();
         let s = style();
-        let paint = self.look.paint(&s, response.hovered(), pressed, self.enabled);
+        let mut paint = self.look.paint(&s, response.hovered(), pressed, self.enabled);
+        if self.progress.is_some() {
+            paint.text = s.text;
+        }
         let painter = ui.painter();
         let line = if self.focus_ring && self.look.shows_focus() && response.has_focus() {
             s.accent
