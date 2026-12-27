@@ -19,6 +19,7 @@ use winit::window::{CursorIcon, Icon, Window, WindowId, WindowLevel};
 
 use super::raster::{Backdrop, Canvas, Renderer};
 use super::recorder::KeyInput;
+use super::widgets::motion::{Motion, set_motion};
 use super::window::{Placement, WindowKey, WindowNews, WindowRequest, WindowSpec};
 use crate::platform::screen;
 
@@ -122,9 +123,11 @@ pub fn waker(event_loop: &EventLoop<Wake>) -> Waker {
 pub fn run<S: Shell>(
     event_loop: EventLoop<Wake>,
     icon: Option<image::RgbaImage>,
+    motion: Motion,
     shell: S,
 ) -> (S, Result<(), String>) {
     let (ctx, renderer) = super::new_context();
+    set_motion(&ctx, motion);
     let proxy = event_loop.create_proxy();
     ctx.set_request_repaint_callback(move |info| {
         let _ = proxy.send_event(Wake::Repaint(info.viewport_id, Instant::now() + info.delay));

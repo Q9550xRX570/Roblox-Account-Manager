@@ -12,4 +12,6 @@ pub mod security;
 #[cfg_attr(windows, path = "windows/mod.rs")]
 #[cfg_attr(not(windows), path = "other/mod.rs")]
 mod system;
-pub use system::{active_window, choose_file, machine, native_error, open_link, system_name};
+pub use system::{
+    active_window, choose_file, machine, native_error, open_link, set_program_id, shows_animations, system_name,
+};

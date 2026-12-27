@@ -15,10 +15,12 @@ pub mod main_window;
 mod mouse_note;
 pub mod pages;
 pub mod pictures;
+pub mod program;
 pub mod raster;
 pub mod recorder;
 pub mod style;
 pub mod text;
+mod unlock;
 pub mod widgets;
 pub mod window;
 

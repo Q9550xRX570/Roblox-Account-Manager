@@ -238,6 +238,8 @@ pub struct App {
     quit: bool,
     /// Whether the program has to be started again after its end.
     pub starts_again: bool,
+    /// Whether the next start uses the folder from the settings again.
+    pub forgets_data_dir: bool,
     /// What waits for a theme to be saved.
     pub(super) after_theme_save: Option<Action>,
 }
@@ -311,7 +313,7 @@ impl App {
         };
         let main = MainWindow::new(&core);
         let pages = Pages::new(&core);
-        Self { core, pages, main, receiver, quit: false, starts_again: false, after_theme_save: None }
+        Self { core, pages, main, receiver, quit: false, starts_again: false, forgets_data_dir: false, after_theme_save: None }
     }
 
     pub fn quit(&mut self) {

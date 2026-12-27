@@ -7,6 +7,7 @@ pub mod console;
 pub mod headless;
 pub mod multi_roblox;
 pub mod settings;
+pub mod setup;
 
 use egui::{Rect, Ui};
 
@@ -76,6 +77,7 @@ pub struct Pages {
     pub headless: headless::HeadlessPage,
     pub settings: settings::SettingsPage,
     pub console: console::ConsolePage,
+    pub setup: setup::SetupPage,
 }
 
 impl Pages {
@@ -88,6 +90,7 @@ impl Pages {
             headless: headless::HeadlessPage::default(),
             settings: settings::SettingsPage::new(core),
             console: console::ConsolePage::new(),
+            setup: setup::SetupPage::default(),
         }
     }
 
@@ -100,7 +103,7 @@ impl Pages {
             Page::Headless => self.headless.show(core, ui, rect),
             Page::Settings => self.settings.show(core, ui, rect),
             Page::Console => self.console.show(core, ui, rect),
-            _ => {}
+            Page::Setup => self.setup.show(core, ui, rect),
         });
     }
 }

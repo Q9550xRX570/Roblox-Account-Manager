@@ -119,6 +119,10 @@ impl MainWindow {
         std::iter::once(main.clone()).chain(detached.collect::<Vec<_>>()).collect()
     }
 
+    pub(super) fn first_page(&self) -> Page {
+        self.tabs().first().copied().unwrap_or(Page::Accounts)
+    }
+
     fn tabs(&self) -> Vec<Page> {
         self.categories.visible().map(Page::from_name).collect()
     }

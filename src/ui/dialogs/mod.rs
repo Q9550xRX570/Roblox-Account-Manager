@@ -19,6 +19,7 @@ pub use auto_hide::AutoHide;
 pub use auto_rejoin::RejoinSetup;
 pub use color::ColorPicker;
 pub use games::GamesSelector;
+pub(crate) use message::paint_warning;
 pub use message::{Choice, Input, Message};
 pub use private_servers::PrivateServers;
 pub use update::Update;

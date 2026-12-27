@@ -87,6 +87,37 @@ impl Message {
         message
     }
 
+    /// A question about something that cannot be undone. The answer is no by default.
+    pub fn warn_and_ask(title: &str, text: impl Into<String>, yes: impl FnOnce(&mut App) + 'static) -> Self {
+        let mut message = Self::question(title, text, false, yes);
+        message.symbol = Symbol::Warning;
+        message
+    }
+
+    /// The default is no, closing the window does nothing.
+    pub fn yes_no_cancel(
+        title: &str,
+        text: impl Into<String>,
+        answer: impl FnOnce(&mut App, bool) + 'static,
+    ) -> Self {
+        // Only one of the two buttons is pressed.
+        let answer = std::rc::Rc::new(std::cell::Cell::new(Some(answer)));
+        let press = |yes: bool| {
+            let answer = answer.clone();
+            Press::Close(Some(Box::new(move |app: &mut App| {
+                if let Some(answer) = answer.take() {
+                    answer(app, yes);
+                }
+            })))
+        };
+        let mut message = Self::new(Symbol::Question, title, text);
+        message.buttons =
+            vec![("Yes".into(), press(true)), ("No".into(), press(false)), ("Cancel".into(), Press::Close(None))];
+        message.default = 1;
+        message.refusal = 2;
+        message
+    }
+
     /// Asks what to do with unsaved changes.
     pub fn unsaved(
         title: &str,
@@ -265,6 +296,10 @@ impl Dialog for Message {
     }
 }
 
+pub(crate) fn paint_warning(painter: &Painter, corner: Pos2) {
+    paint_symbol(painter, corner, Symbol::Warning);
+}
+
 fn paint_symbol(painter: &Painter, corner: Pos2, symbol: Symbol) {
     let center = corner + vec2(16.0, 16.0);
     if symbol == Symbol::Warning {
@@ -312,11 +347,18 @@ pub struct Input {
     text: String,
     done: Option<Box<dyn FnOnce(&mut App, String)>>,
     opened: bool,
+    secret: bool,
 }
 
 impl Input {
     pub fn new(title: &str, label: &str, text: &str, done: impl FnOnce(&mut App, String) + 'static) -> Self {
-        Self { title: title.into(), label: label.into(), text: text.into(), done: Some(Box::new(done)), opened: false }
+        Self { title: title.into(), label: label.into(), text: text.into(), done: Some(Box::new(done)), opened: false, secret: false }
+    }
+
+    /// Hides the text, for passwords.
+    pub fn secret(mut self) -> Self {
+        self.secret = true;
+        self
     }
 }
 
@@ -342,7 +384,7 @@ impl Dialog for Input {
             FONT,
             style().text,
         );
-        let field = Field::new("text", &mut self.text).focus(!self.opened).select_all(!self.opened);
+        let field = Field::new("text", &mut self.text).secret(self.secret).focus(!self.opened).select_all(!self.opened);
         field.show(ui, area(MARGIN, 34.0, width, 34.0));
         self.opened = true;
         match ButtonRow::compact(&["OK", "Cancel"]).show(ui, MARGIN + width, 74.0) {

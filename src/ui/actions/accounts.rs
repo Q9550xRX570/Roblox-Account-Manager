@@ -173,6 +173,15 @@ impl App {
         }
     }
 
+    /// Checks all cookies shortly after the start, unless the user does not want it.
+    pub fn check_cookies_at_start(&mut self) {
+        if !self.core.settings.flag("validate_cookies_on_startup", true) {
+            return say!("[INFO] Cookie validation on startup is turned off.");
+        }
+        let tasks = self.core.tasks.clone();
+        self.core.cookies.start(None, move || tasks.refresh(), |_| {});
+    }
+
     pub fn copy_accounts(&mut self, names: &[String], what: Copied) {
         let lines: Vec<String> = names
             .iter()

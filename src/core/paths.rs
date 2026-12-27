@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::atomic;
 
-const DATA_DIR_ENV: &str = "RAM_DATA_DIR";
+pub const DATA_DIR_ENV: &str = "RAM_DATA_DIR";
 const DATA_DIR_OPTION: &str = "--data-dir";
 const FOLDER: &str = "AccountManagerData";
 

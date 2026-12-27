@@ -153,7 +153,7 @@ impl Themes {
         let row = form.row(32.0);
         let enabled = is_ready && is_changed;
         let save = button("Save theme").font(Font::semibold(11.0)).left().enabled(enabled);
-        let save = save.look(if enabled { Look::Choice(true) } else { Look::Normal });
+        let save = save.look(if enabled { Look::Primary } else { Look::Normal });
         let place = row.with_min_x((row.max.x - save.width(form.ui.painter())).floor());
         if save.show(form.ui, place).clicked() {
             form.core.act(|app| app.save_theme(None, |_| {}));

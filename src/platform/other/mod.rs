@@ -218,3 +218,9 @@ impl ColorPick {
         false
     }
 }
+
+pub fn set_program_id(_id: &str) {}
+
+pub fn shows_animations() -> bool {
+    true
+}

@@ -35,6 +35,8 @@ pub enum Look {
     /// One of several big options.
     Choice(bool),
     Danger,
+    /// Deletes everything.
+    Wipe,
     Success,
     /// In the color of the theme.
     Accent,
@@ -80,6 +82,7 @@ impl Look {
             Self::Choice(false) if active => (s.select, s.hover, s.text),
             Self::Choice(false) => (s.input, s.line, s.text),
             Self::Danger => (s.danger_surface, s.line, s.on_danger),
+            Self::Wipe => (if active { s.danger_surface } else { none }, s.error, s.error),
             Self::Success => return Paint { fill: s.success_surface, line: s.success_border, text: s.text, icon: s.text },
             Self::Accent => {
                 let fill = if pressed && active {

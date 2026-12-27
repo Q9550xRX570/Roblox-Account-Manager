@@ -7,11 +7,12 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TASKMODAL, MessageBoxW, SW_SHOWNORMAL,
+    GetForegroundWindow, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TASKMODAL, MessageBoxW,
+    SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
 mod color_pick;
 mod files;
@@ -82,4 +83,25 @@ pub fn open_link(link: &str) -> io::Result<()> {
 pub fn active_window() -> isize {
     // SAFETY: has no requirements.
     unsafe { GetForegroundWindow() }.0 as isize
+}
+
+/// The name Windows uses to put the windows of this program together on the taskbar.
+pub fn set_program_id(id: &str) {
+    // SAFETY: the text lives until the call returns.
+    let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(id)) };
+}
+
+/// Whether the user wants animations in windows.
+pub fn shows_animations() -> bool {
+    let mut on = BOOL(1);
+    // SAFETY: Windows writes one BOOL.
+    let result = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut on).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    result.is_err() || on.as_bool()
 }
