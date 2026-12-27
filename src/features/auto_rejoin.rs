@@ -537,7 +537,10 @@ impl<'a> Run<'a> {
                 return Err(End);
             }
         }
-        let presence = api::presence(user_id, &self.cookie);
+        // The user can sign in again while the account is watched, the old cookie does not work any more then.
+        let account = self.service.store.get(&self.worker.account);
+        let cookie = account.map(|account| account.cookie).filter(|cookie| !cookie.is_empty());
+        let presence = api::presence(user_id, cookie.as_deref().unwrap_or(&self.cookie));
         self.wait(0.0)?;
         Ok(presence)
     }
@@ -837,6 +840,27 @@ mod tests {
         assert_eq!(check(json!({"userPresenceType": 1}), &run), "gone ");
         set(|_| reply(500, ""));
         assert!(matches!(run.check(&target), Ok(Check::Unknown)));
+    }
+
+    #[test]
+    fn a_new_cookie_is_used_at_once() {
+        let setup = setup();
+        let worker = worker(place());
+        let mut run = run(&setup, &worker);
+        run.clients = vec![setup.world.start(1, now(), "")];
+        set(|request| {
+            if request.url.contains("logout") {
+                return reply_with(403, "x-csrf-token", "t");
+            }
+            let is_new = request.headers.iter().any(|(_, value)| value.contains("new"));
+            let answer = json!({"userPresences": [{"userPresenceType": 0}]});
+            if is_new { reply(200, &answer.to_string()) } else { reply(401, "") }
+        });
+        let target = Destination { place_id: "10".into(), ..Destination::default() };
+        assert!(matches!(run.check(&target), Ok(Check::Unknown)));
+        let record = json!({"cookie": "new", "user_id": "33"});
+        setup.service.store.insert("A", record.as_object().unwrap().clone(), true).unwrap();
+        assert!(matches!(run.check(&target), Ok(Check::Gone { .. })));
     }
 
     #[test]
