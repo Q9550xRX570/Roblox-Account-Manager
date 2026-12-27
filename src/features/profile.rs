@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::features::diagnostics;
 
-const FILES: [&str; 13] = [
+const FILES: [&str; 14] = [
     "saved_accounts.json",
     "saved_accounts.json.bak",
     // Left behind when the computer was turned off while the accounts were saved.
@@ -20,6 +20,7 @@ const FILES: [&str; 13] = [
     "RobloxSettings.json",
     "handle64.exe",
     "icon.ico",
+    crate::core::format::FILE,
     // Last, so a wipe that stops halfway still asks for the password.
     "encryption_config.json",
 ];

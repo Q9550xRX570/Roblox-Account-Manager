@@ -9,8 +9,8 @@ use std::sync::{Arc, OnceLock};
 use ram::accounts::AccountStore;
 use ram::accounts::store::StartupError;
 use ram::core::paths::{self, DATA_DIR_ENV, Locations};
-use ram::core::{APP_VERSION, Settings};
-use ram::features::{diagnostics, instance};
+use ram::core::{APP_VERSION, Settings, format};
+use ram::features::{diagnostics, instance, updater};
 use ram::platform;
 use ram::say;
 use ram::ui::app::{App, Tasks};
@@ -32,6 +32,17 @@ fn main() -> ExitCode {
     }
     let (data_dir, warning) = locations.initialize();
     paths::set_active(data_dir.clone());
+    // Before anything else reads the files, some are moved away when they are not understood.
+    if let Err(problem) = format::check(&data_dir) {
+        let text = format!(
+            "The saved data belongs to a newer version of the program. Nothing was changed.\n\n\
+             Install the newest version:\n{}\n\n{problem}\nData folder: {}",
+            updater::releases_page(),
+            data_dir.display()
+        );
+        platform::native_error("Newer Version Needed", &text);
+        return ExitCode::FAILURE;
+    }
     let settings = Settings::new(&data_dir);
     diagnostics::install(settings.integer("log_retention_count", 20, 0..=1000));
     say!("[INFO] Roblox Account Manager {APP_VERSION}");

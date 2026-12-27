@@ -3,6 +3,7 @@
 pub mod archive;
 pub mod atomic;
 pub mod file;
+pub mod format;
 pub mod json;
 pub mod paths;
 pub mod result;

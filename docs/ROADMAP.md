@@ -24,8 +24,9 @@ its folder, Handle64 needs the signature of its maker, logs hide cookies and pas
 
 1. **Roblox changes something.** Addresses, names of mutexes and patterns of logs are spread over many files. Collect them
    in one module, and add a page that tests each one and says which part does not work any more.
-2. **Saved files get a version.** Without one, a new format can not be told from a damaged file. Needed before points 5
-   and 6. An old file is copied before it is changed, and a file from a newer version is never overwritten.
+2. **A new format of saved files.** This version already refuses a data folder whose `data_format.json` names a newer
+   format (`src/core/format.rs`), so going back to an older version can not destroy anything. The version that changes a
+   format, for points 5 and 6 for example, copies the old files, writes that file and then converts them.
 3. **Releases.** Signed updates, going back to the version before when the new one does not start, a list of changes. A
    signature for the exe costs money, without it Windows warns.
 4. **Same tools for everybody.** `rust-toolchain.toml`, updates of dependencies once a month, never just before a release.
@@ -43,5 +44,4 @@ its folder, Handle64 needs the signature of its maker, logs hide cookies and pas
 
 ## Suggested order
 
-1. Try the program with a real account, `docs/STATUS.md`. 2. Version of saved files. 3. Launch presets.
-4. Signed updates, name and icon, first release.
+1. Try the program with a real account, `docs/STATUS.md`. 2. Launch presets. 3. Signed updates, name and icon, first release.

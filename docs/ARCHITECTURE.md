@@ -87,6 +87,7 @@ All in the data folder. The formats are the ones of the original, do not change 
 | `RobloxSettings.json` | `features/roblox_settings` |
 | `themes/`, `avatar_cache/`, `Chromium/` | `theme/library.rs`, `features/avatars.rs`, `features/chromium.rs` |
 | `logs/`, `crash_logs/` | `features/diagnostics.rs` |
+| `data_format.json` | Nobody yet. `core/format.rs` refuses a folder whose format is newer than this version knows |
 
 Write files only with `core/atomic.rs` or `Stored`: a file is replaced as a whole, tried again when another program has
 it open, and never overwritten when it could not be read. Damaged settings and lists are moved to `<name>.corrupt`,
