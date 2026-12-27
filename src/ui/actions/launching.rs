@@ -84,6 +84,16 @@ impl App {
         });
     }
 
+    /// Leaves out the accounts that were not started yet.
+    pub fn stop_launching(&mut self) {
+        let text = if self.core.launcher.stop_batches() {
+            "The accounts that were still waiting are not launched. Clients that are already open stay open."
+        } else {
+            "All accounts were launched already."
+        };
+        self.core.show_info("Stop Launching", text);
+    }
+
     pub fn join_place(&mut self) {
         let Some(names) = self.selected_accounts("Please select at least one account first.") else { return };
         let place_id = self.pages.accounts.place_id.trim().to_owned();
@@ -299,5 +309,31 @@ impl App {
         let window = PrivateServers::new(&self.core, selected.first().map(String::as_str));
         self.core.dialogs.close::<PrivateServers>();
         self.core.open(window);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ui::headless::testing;
+
+    #[test]
+    fn accounts_that_wait_can_be_left_out() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = testing::stage(folder.path());
+        stage.app.core.settings.save("launch_delay_seconds", 60).unwrap();
+        stage.app.start_home(vec!["A".into(), "B".into()]);
+        assert!(stage.wait(|app| app.core.launcher.is_busy()));
+        stage.app.stop_launching();
+        assert_eq!(stage.titles(), ["Stop Launching"]);
+        assert!(!stage.app.core.launcher.is_busy());
+        // There is no internet in a test, so the first account tells what went wrong.
+        for _ in 0..1000 {
+            if stage.titles().len() == 2 {
+                return;
+            }
+            stage.settle();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("the launch did not end: {:?}", stage.titles());
     }
 }

@@ -1,14 +1,13 @@
 //! Starting Roblox for one or many accounts. Every part of the program that opens a
 //! game goes through [`LaunchService`], so only one client starts at a time.
 
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
-use std::thread;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 
 use serde_json::Value;
 
 use crate::accounts::store::AccountStore;
-use crate::core::{Failure, Outcome, Settings};
+use crate::core::{Failure, Outcome, Settings, Stop, StopGuard};
 use crate::net::{NetError, Request};
 use crate::roblox::api::{self, Unanswered};
 use crate::roblox::launch::{self, Destination, Launcher, Started};
@@ -23,6 +22,8 @@ pub struct LaunchService {
     store: Arc<AccountStore>,
     settings: Settings,
     turn: Mutex<()>,
+    /// Several accounts that are started one after the other. Ends itself when all of them are started.
+    batches: Mutex<Vec<Stop>>,
     /// Waits until Multi Roblox allows another client.
     pub gate: Check,
     /// Writes the saved Roblox settings.
@@ -42,7 +43,27 @@ pub fn launch_delay(settings: &Settings) -> Duration {
 
 impl LaunchService {
     pub fn new(store: Arc<AccountStore>, settings: Settings) -> Self {
-        Self { store, settings, turn: Mutex::new(()), gate: Box::new(|| Ok(())), prepare: Box::new(|| Ok(())) }
+        let nothing = || -> Check { Box::new(|| Ok(())) };
+        let (turn, batches) = (Mutex::new(()), Mutex::default());
+        Self { store, settings, turn, batches, gate: nothing(), prepare: nothing() }
+    }
+
+    fn batches(&self) -> MutexGuard<'_, Vec<Stop>> {
+        let mut batches = self.batches.lock().unwrap_or_else(PoisonError::into_inner);
+        batches.retain(|batch| !batch.is_stopped());
+        batches
+    }
+
+    /// Whether some accounts still wait until they are started.
+    pub fn is_busy(&self) -> bool {
+        !self.batches().is_empty()
+    }
+
+    /// Leaves out all accounts that still wait. Returns whether there were any.
+    pub fn stop_batches(&self) -> bool {
+        let batches = std::mem::take(&mut *self.batches());
+        batches.iter().for_each(Stop::stop);
+        !batches.is_empty()
     }
 
     fn launcher(&self) -> Launcher {
@@ -88,6 +109,10 @@ impl LaunchService {
         let mut failures: Vec<(&String, Failure)> = Vec::new();
         let mut worked = 0;
         let delay = launch_delay(&self.settings);
+        let batch = StopGuard::default();
+        if usernames.len() > 1 {
+            self.batches().push(batch.0.clone());
+        }
         for (index, username) in usernames.iter().enumerate() {
             match self.launch(username, target) {
                 Ok(_) => {
@@ -106,11 +131,13 @@ impl LaunchService {
                     }
                 }
             }
-            if let Some(next) = usernames.get(index + 1)
-                && !delay.is_zero()
-            {
+            let Some(next) = usernames.get(index + 1) else { break };
+            if !delay.is_zero() {
                 say!("[INFO] Waiting {}s before launching {next}...", delay.as_secs_f64());
-                thread::sleep(delay);
+            }
+            if batch.0.wait(delay) {
+                say!("[INFO] {task}: stopped by the user, {next} and the ones after it are not launched.");
+                break;
             }
         }
         let summary = format!("{action} {worked}/{} accounts.", usernames.len());
@@ -294,6 +321,32 @@ mod tests {
         let failure =
             service.launch_all("join", "Joined", &names(&["A", "B", "C"]), &Destination::default()).unwrap_err();
         assert_eq!((failure.code.as_str(), failure.detail.lines().count()), ("MULTI_ROBLOX_STOPPED", 1));
+    }
+
+    #[test]
+    fn the_rest_of_a_batch_can_be_left_out() {
+        let folder = tempfile::tempdir().unwrap();
+        let service = service(folder.path());
+        service.settings.save("launch_delay_seconds", 60).unwrap();
+        assert!(!service.is_busy() && !service.stop_batches());
+        let start = |accounts: &[&str]| {
+            set(|_| reply(500, ""));
+            service.launch_all("join", "Joined", &names(accounts), &Destination::default()).unwrap_err()
+        };
+        std::thread::scope(|scope| {
+            let batch = scope.spawn(|| start(&["A", "B", "C"]));
+            while !service.is_busy() {
+                std::thread::yield_now();
+            }
+            assert!(service.stop_batches());
+            assert!(!service.is_busy());
+            assert_eq!(batch.join().unwrap().detail.lines().count(), 1);
+        });
+        // One account has nothing that waits, and a batch that has ended is forgotten.
+        start(&["A"]);
+        service.settings.save("launch_delay_seconds", 0).unwrap();
+        assert_eq!(start(&["A", "B"]).detail.lines().count(), 2);
+        assert!(!service.is_busy());
     }
 
     #[test]

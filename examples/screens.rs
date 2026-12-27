@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use egui::{Event, Modifiers, PointerButton, Vec2, pos2, vec2};
 use ram::accounts::store::AccountStore;
@@ -16,6 +17,7 @@ use ram::core::Failure;
 use ram::features::auto_rejoin::Config;
 use ram::features::presets::Preset;
 use ram::features::updater::Release;
+use ram::roblox::launch::Destination;
 use ram::ui::app::App;
 use ram::ui::dialogs::{
     Choice, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
@@ -234,6 +236,22 @@ fn presets(stage: &mut Pictures, name: &str, button: (f32, f32), entry: (f32, f3
     stage.save(WindowKey::Main, name);
     stage.click((500.0, 20.0));
     stage.dialog_picture(&format!("{name}_save"), App::ask_to_save_preset);
+
+    // Nobody has these names, so the first launch fails without the internet and the second one waits.
+    let launcher = stage.app.core.launcher.clone();
+    stage.app.core.settings.save("launch_delay_seconds", 300).unwrap();
+    let names = ["-".to_owned(), "-".to_owned()];
+    let batch = launcher.clone();
+    let batch = thread::spawn(move || batch.launch_all("launch", "Launched", &names, &Destination::default()));
+    while !launcher.is_busy() {
+        thread::yield_now();
+    }
+    stage.press(WindowKey::Main, button, PointerButton::Primary);
+    stage.settle();
+    stage.save(WindowKey::Main, &format!("{name}_stop"));
+    stage.click((500.0, 20.0));
+    launcher.stop_batches();
+    let _ = batch.join();
 }
 
 fn dialogs(stage: &mut Pictures) {

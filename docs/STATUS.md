@@ -8,7 +8,8 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Classic with a wider account list, and Modern with its own menu, bar, pages, dialogs, password window and Setup.
 - The interface is chosen at the first start with a picture of each one. People who already use the program are asked
   once as well.
-- Launch presets: accounts and a game with a name, in the menu of the button that joins. At most 20.
+- Launch presets: accounts and a game with a name, in the menu of the button that joins. At most 20. While several
+  accounts are launched one after the other, the same menu has "Stop Launching".
 - Own temporary name, icon and data folder. No connection to the original author in the program.
 
 ## Not finished

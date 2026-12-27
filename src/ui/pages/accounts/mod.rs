@@ -241,6 +241,10 @@ impl AccountsPage {
     /// Other ways to join a game.
     fn join_menu(core: &Core) -> Menu<Action> {
         let mut menu: Menu<Action> = Menu::default();
+        if core.launcher.is_busy() {
+            menu.add("Stop Launching", Box::new(App::stop_launching));
+            menu.line();
+        }
         menu.add("Join User", Box::new(App::ask_for_user_to_join));
         menu.add("Job ID", Box::new(App::ask_for_job_id));
         menu.add("Small Server", Box::new(App::join_small_server));
