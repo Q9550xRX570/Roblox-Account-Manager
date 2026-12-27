@@ -1,14 +1,14 @@
 //! The settings of Roblox itself.
 
-use egui::{Align2, Color32, Rect, pos2};
+use egui::{Align2, Color32, Rect, pos2, vec2};
 
-use super::form::Form;
 use crate::features::roblox_settings::{Setting, State};
 use crate::platform::files::FileRequest;
 use crate::ui::app::{App, Core};
+use crate::ui::pages::form::{self, Form};
 use crate::ui::style::style;
 use crate::ui::text::{self, Elide};
-use crate::ui::widgets::{FIELD_FONT, ListBox, SCROLL_BAR, Selection, area, button, check_box, clipped};
+use crate::ui::widgets::{ListBox, SCROLL_BAR, Selection, area, button, check_box, clipped, framed};
 
 const ROW: f32 = 19.0;
 const HEADER: f32 = 25.0;
@@ -99,7 +99,7 @@ impl Editor {
             self.opened = true;
             form.core.act(|app| app.load_roblox_settings());
         }
-        form.section("ROBLOX SETTINGS");
+        form.wide_section("ROBLOX SETTINGS");
         form.about("Close Roblox before applying changes so it does not overwrite them.");
         let hint = "Defaults to Roblox's GlobalBasicSettings_13.xml in Local AppData.\n\
             Browse for a custom Roblox settings XML file.";
@@ -144,25 +144,30 @@ impl Editor {
 
     fn table(&mut self, form: &mut Form, rect: Rect) {
         let s = style();
+        let font = form::font();
         let ui = &mut *form.ui;
         let painter = ui.painter().clone();
+        if s.modern {
+            framed(&painter, rect.expand(2.0), s.panel, s.line);
+        }
+        let rect = if s.modern { rect.shrink2(vec2(6.0, 0.0)) } else { rect };
         let found = self.found();
         let selected = found.iter().position(|setting| Some(&setting.key) == self.selected.as_ref());
         let selected = selected.or((!found.is_empty()).then_some(0));
 
-        let cell = |text: &str| text::width(&painter, text, FIELD_FONT).ceil() + 6.0;
+        let cell = |text: &str| text::width(&painter, text, font).ceil() + 6.0;
         let kinds = found.iter().map(|setting| cell(&setting.kind)).fold(cell("Type") + 6.0, f32::max);
         let part = ((rect.width() - kinds) / 2.0).floor();
         let columns = [(0.0, part), (part, kinds), (part + kinds, rect.width() - part - kinds)];
         for ((left, width), title) in columns.into_iter().zip(["Setting", "Type", "Value"]) {
             let place = area(rect.min.x + left + 4.0, rect.min.y, width, HEADER);
-            text::label(&painter, place, Align2::LEFT_CENTER, title, FIELD_FONT, s.text);
+            text::label(&painter, place, Align2::LEFT_CENTER, title, font, s.text);
         }
         let rows = Rect::from_min_max(pos2(rect.min.x, rect.min.y + HEADER), rect.max);
         if found.is_empty() {
             if !self.state.settings.is_empty() {
                 let place = area(rows.min.x + 3.0, rows.min.y, rows.width(), ROW);
-                text::label(&painter, place, Align2::LEFT_CENTER, "No settings found", FIELD_FONT, s.text);
+                text::label(&painter, place, Align2::LEFT_CENTER, "No settings found", font, s.text);
             }
             self.selected = None;
             return;
@@ -177,12 +182,12 @@ impl Editor {
         clipped(ui, "roblox settings", rows, |ui| {
             list.show(ui, "roblox settings", rows.with_max_x(wide), |ui, index, row, selected| {
                 let fill = if selected { s.select } else { Color32::TRANSPARENT };
-                ui.painter().rect_filled(row, 0.0, fill);
+                ui.painter().rect_filled(row, s.corner(ROW), fill);
                 let setting = found[index];
                 let name = if setting.is_pending() { format!("{} *", setting.key) } else { setting.key.clone() };
                 for ((left, width), text) in columns.into_iter().zip([&name, &setting.kind, &setting.value]) {
                     let place = area(row.min.x + left + 3.0, row.min.y, width - 6.0, ROW);
-                    text::elided(ui.painter(), place, Align2::LEFT_CENTER, text, FIELD_FONT, s.text, Elide::Right);
+                    text::elided(ui.painter(), place, Align2::LEFT_CENTER, text, font, s.text, Elide::Right);
                 }
             })
         });
@@ -195,7 +200,7 @@ impl Editor {
 
     /// The selected setting and its value.
     fn details(&mut self, form: &mut Form) {
-        let muted = style().muted;
+        let (muted, font) = (style().muted, form::font());
         let setting = self.setting().cloned();
         let state = match &setting {
             _ if self.moving => "Loading location...",
@@ -206,7 +211,7 @@ impl Editor {
         for (caption, value) in [("Selected Setting", key), ("Type", kind), ("State", state)] {
             let row = form.inner_row(17.0);
             let place = Self::behind(form, row, caption);
-            text::elided(form.ui.painter(), place, Align2::LEFT_CENTER, value, FIELD_FONT, muted, Elide::Right);
+            text::elided(form.ui.painter(), place, Align2::LEFT_CENTER, value, font, muted, Elide::Right);
         }
         let row = form.inner_row(34.0);
         let place = Self::behind(form, row, "Value");

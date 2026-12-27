@@ -62,11 +62,12 @@ impl App {
     pub(super) fn modern_page(&self, page: Page, ui: &Ui, rect: Rect) -> Rect {
         let title = area(rect.min.x + 24.0, rect.min.y + 13.0, rect.width() - 48.0, 32.0);
         text::label(ui.painter(), title, Align2::LEFT_CENTER, page.name(), Font::bold(23.0), style().text);
-        if page == Page::Accounts {
-            // It uses the room next to its name as well.
-            return rect.shrink(1.0);
+        if page == Page::Setup {
+            let corner = pos2(rect.min.x + 14.0, rect.min.y + HEAD);
+            return Rect::from_min_max(corner, pos2(rect.max.x - 14.0, rect.max.y - 6.0));
         }
-        Rect::from_min_max(pos2(rect.min.x + 14.0, rect.min.y + HEAD), pos2(rect.max.x - 14.0, rect.max.y - 6.0))
+        // The others use the room next to their name as well.
+        rect.shrink(1.0)
     }
 
     /// The buttons of the window. Painted after the page, they are above it.

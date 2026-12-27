@@ -6,10 +6,12 @@ use crate::features::auto_rejoin::{Config, State};
 use crate::ui::account_row::{AccountRow, ROW, SMALL};
 use crate::ui::app::{Action, App, Core};
 use crate::ui::fonts::Font;
+use crate::ui::icons::Icon;
 use crate::ui::pages::heading;
+use crate::ui::pages::modern::{self, ACCOUNT, AccountCard, FromRight, several};
 use crate::ui::style::style;
 use crate::ui::text;
-use crate::ui::widgets::{ListBox, Menu, Selection, area, button, list_frame};
+use crate::ui::widgets::{ListBox, Menu, SCROLL_BAR, Selection, area, button, list_frame};
 
 #[derive(Default)]
 pub struct AutoRejoinPage {
@@ -24,6 +26,9 @@ fn destination(config: &Config) -> String {
 impl AutoRejoinPage {
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
         let s = style();
+        if s.modern {
+            return self.cards(core, ui, rect);
+        }
         let (left, right) = (rect.min.x + 10.0, rect.max.x - 10.0);
         let title = area(left, rect.min.y + 10.0, right - left, 17.0);
         heading(ui, title, "Auto-Rejoin");
@@ -49,11 +54,42 @@ impl AutoRejoinPage {
         }
     }
 
+    fn cards(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        let body = modern::about(ui, rect, "Accounts join their game again when they lose the connection.");
+        let mut row = FromRight::new(body.with_max_y(body.min.y + 32.0));
+        let mut action = |name, icon, tip| {
+            let button = button(name).icon(icon).font(Font::regular(12.0)).padding(10.0).tip(tip);
+            let place = row.place(button.width(ui.painter()));
+            button.show(ui, place).clicked()
+        };
+        if action("Add Account", Icon::Plus, "Choose accounts and the game they stay in") {
+            core.act(App::ask_for_rejoin_accounts);
+        }
+        if action("Stop All", Icon::Stop, "") {
+            core.auto_rejoin.stop_all();
+        }
+        if action("Start All", Icon::Play, "") {
+            core.auto_rejoin.start_all();
+        }
+        let configs = core.auto_rejoin.configs();
+        let running = |name: &str| core.auto_rejoin.status(name).state != State::Inactive;
+        let count = configs.iter().filter(|(name, _)| running(name)).count();
+        let summary = format!("{}, {count} running", several(configs.len(), "account"));
+        let font = Font::semibold(12.0);
+        text::label(ui.painter(), row.rest(), Align2::LEFT_CENTER, &summary, font, style().text);
+        self.list(core, ui, modern::with_scroll_bar(body.with_min_y(body.min.y + 46.0)));
+    }
+
     fn list(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
-        let inner = list_frame(ui, rect);
+        let modern = style().modern;
+        let inner = if modern { rect } else { list_frame(ui, rect) };
         let configs = core.auto_rejoin.configs();
         if configs.is_empty() {
             self.selected = None;
+            if modern {
+                let words = "Press Add Account to choose who joins again on their own.";
+                return modern::empty(ui, inner, Icon::Refresh, "No accounts yet", words);
+            }
             let line = area(inner.min.x + 9.0, inner.min.y, inner.width() - 9.0, 22.0);
             let message = "No accounts monitored, Press Add Account.";
             text::label(ui.painter(), line, Align2::LEFT_CENTER, message, SMALL, style().muted);
@@ -64,20 +100,41 @@ impl AutoRejoinPage {
         if self.rows.one() != Some(row) {
             self.rows.select(row);
         }
-        let list = ListBox { height: ROW, count: configs.len(), selection: &mut self.rows };
+        let height = if modern { ACCOUNT } else { ROW };
+        let list = ListBox { height, count: configs.len(), selection: &mut self.rows };
+        let mut action: Option<Action> = None;
         let clicks = list.show(ui, "rejoin", inner, |ui, index, rect, selected| {
             let (name, config) = &configs[index];
             let user_id = core.store.get(name).map(|account| account.user_id).unwrap_or_default();
+            let status = core.auto_rejoin.status(name);
+            let s = style();
+            let (label, color) = match status.state {
+                State::Inactive => ("inactive", s.error),
+                State::Active => ("active", s.success),
+                State::Waiting => ("waiting", s.note),
+                State::Launching => ("launching", s.note),
+            };
+            if modern {
+                let card = AccountCard::new(core, ui, rect.with_max_x(inner.max.x - SCROLL_BAR), &user_id, selected);
+                let account = name.clone();
+                if card.button(ui, Icon::Trash, ("remove", name), true, "Remove") {
+                    action = Some(Box::new(move |app| app.ask_to_remove_rejoin(account)));
+                } else if card.button(ui, Icon::Pencil, ("edit", name), true, "Edit") {
+                    action = Some(Box::new(move |app| app.ask_to_change_rejoin(&account)));
+                } else if status.state == State::Inactive {
+                    if card.button(ui, Icon::Play, ("start", name), true, "Start") {
+                        core.auto_rejoin.start(&account);
+                    }
+                } else if card.button(ui, Icon::Stop, ("stop", name), true, "Stop") {
+                    core.auto_rejoin.stop(&account);
+                }
+                card.state(ui, label, color, name, &status.detail);
+                card.names(name, &destination(config), s.muted);
+                return;
+            }
             let row = AccountRow::new(core, ui, rect, &user_id, selected, false);
             row.name(name);
             row.line(6.0);
-            let status = core.auto_rejoin.status(name);
-            let (label, color) = match status.state {
-                State::Inactive => ("inactive", row.style.error),
-                State::Active => ("active", row.style.success),
-                State::Waiting => ("waiting", row.style.note),
-                State::Launching => ("launching", row.style.note),
-            };
             let place = row.put(label, Font::regular(10.0), color, 6.0);
             row.explain(ui, place, name, &status.detail);
             let target = destination(config);
@@ -85,6 +142,9 @@ impl AutoRejoinPage {
             row.explain(ui, place, name, &target);
         });
         self.selected = self.rows.one().map(|row| configs[row].0.clone());
+        if let Some(action) = action {
+            core.act(action);
+        }
         if let Some((row, at)) = clicks.menu {
             let name = configs[row].0.clone();
             let running = core.auto_rejoin.status(&name).state != State::Inactive;

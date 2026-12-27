@@ -1,14 +1,14 @@
 //! How Roblox is started, its windows and its files.
 
-use super::form::{Form, Number};
 use super::roblox_editor::Editor;
 use crate::features::grid;
 use crate::platform::files::FileRequest;
 use crate::platform::keys::Shortcut;
 use crate::ui::app::{App, Core};
+use crate::ui::pages::form::{self, Form, Number};
 use crate::ui::recorder::KeyInput;
 use crate::ui::text::text_width;
-use crate::ui::widgets::{FIELD_FONT, area, radio_row};
+use crate::ui::widgets::{area, radio_row};
 
 /// The name of the recording of keys for the window grid.
 const RECORDING: &str = "window grid";
@@ -81,7 +81,7 @@ impl Roblox {
             range: 100.0..=8192.0,
             suffix: " MB",
             width: 90.0,
-            indent: super::form::INDENT,
+            indent: form::INDENT,
             enabled: form.core.settings.flag("optimize_roblox_ram", false),
             ..Number::default()
         });
@@ -124,7 +124,7 @@ impl Roblox {
         let on = form.core.settings.flag(RENAME, false);
         let row = form.inner_row(17.0);
         form.caption(row, "Mode:", "");
-        let left = row.min.x + text_width(form.ui.ctx(), "Mode:", FIELD_FONT).ceil() + 6.0;
+        let left = row.min.x + text_width(form.ui.ctx(), "Mode:", form::font()).ceil() + 6.0;
         let modes = [("Username", on, ""), ("Note", on, "")];
         let current = usize::from(form.core.settings.text(MODE) == "note");
         if let Some(mode) = radio_row(form.ui, row.with_min_x(left), &modes, current, 6.0) {

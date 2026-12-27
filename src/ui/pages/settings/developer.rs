@@ -1,6 +1,6 @@
 //! What is only useful for people who write scripts.
 
-use super::form::Form;
+use crate::ui::pages::form::Form;
 
 pub fn show(form: &mut Form) {
     form.section("DEVELOPER");

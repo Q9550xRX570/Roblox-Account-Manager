@@ -1,6 +1,6 @@
 //! Allows more than one Roblox client at a time.
 
-use egui::{Align2, Rect, Ui};
+use egui::{Align2, Color32, Rect, Ui};
 
 use crate::core::Stop;
 use crate::features::multi_roblox::{Method, Refusal};
@@ -8,6 +8,7 @@ use crate::ui::account_row::SMALL;
 use crate::ui::app::{App, Core};
 use crate::ui::fonts::Font;
 use crate::ui::pages::heading;
+use crate::ui::pages::modern::{self, FromRight};
 use crate::ui::style::style;
 use crate::ui::text;
 use crate::ui::widgets::{CheckBox, area, button, radio_row};
@@ -46,8 +47,76 @@ impl MultiRobloxPage {
         }
     }
 
+    fn status(&self, core: &Core, method: Method) -> (String, Color32) {
+        let s = style();
+        match (core.multi_roblox.running(), &self.waits_for) {
+            (Some(running), _) if running == method => (format!("Running ({})", method.name()), s.success),
+            (_, Some(Refusal::RobloxIsRunning)) => ("Waiting for Roblox to close".to_owned(), s.note),
+            (_, Some(Refusal::FilesInUse)) => ("Waiting, login files are in use".to_owned(), s.note),
+            (_, Some(_)) => ("Waiting for a launch to finish".to_owned(), s.note),
+            _ => ("Disabled".to_owned(), s.error),
+        }
+    }
+
+    /// The name of the download button and whether it can be used.
+    fn download(&self) -> (&'static str, bool) {
+        match (self.downloading, self.has_tool) {
+            (true, _) => ("Downloading...", false),
+            (_, true) => ("Downloaded", false),
+            _ => ("Download Handle64", true),
+        }
+    }
+
+    /// The modern interface.
+    fn cards(&self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        let method = Method::load(&core.settings);
+        let (status, color) = self.status(core, method);
+        modern::state(ui.painter(), FromRight::head(ui, rect).rest(), &status, color);
+        let body = modern::about(ui, rect, "Lets more than one Roblox run at the same time.");
+
+        modern::show_form(core, ui, body, |form| {
+            form.section("MULTI ROBLOX");
+            let enabled = form.core.settings.flag("multi_roblox_enabled", false);
+            if let Some(on) = form.check_box("Enable Multi Roblox", enabled, true, "") {
+                form.core.act(move |app| app.set_multi_roblox(on));
+            }
+            form.about("If Roblox is open, it starts as soon as Roblox is closed.");
+
+            form.section("METHOD");
+            for (option, name, enabled, about, tip) in [
+                (Method::Default, "Default", true, "Works without administrator rights.", DEFAULT_TIP),
+                (
+                    Method::Handle64,
+                    "Handle64",
+                    self.has_tool,
+                    "Needs administrator rights and the Handle64 tool.",
+                    HANDLE64_TIP,
+                ),
+            ] {
+                if form.option_if(name, option == method, enabled, tip) {
+                    form.core.act(move |app| app.set_multi_roblox_method(option));
+                }
+                form.about_option(about);
+            }
+
+            form.section("HANDLE64");
+            let row = form.row(24.0);
+            form.caption(row, "Sysinternals Handle64", "");
+            let s = style();
+            let (state, color) = if self.has_tool { ("Found", s.success) } else { ("Not found", s.muted) };
+            modern::state(form.ui.painter(), row, state, color);
+            let (caption, enabled) = self.download();
+            if form.wide_button(caption, |button| button.id("handle64").enabled(enabled).tip(DOWNLOAD_TIP)).clicked() {
+                form.core.act(App::download_handle64);
+            }
+        });
+    }
+
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
         let s = style();
+        if s.modern {
+            return self.cards(core, ui, rect);
+        }
         let (left, width) = (rect.min.x + 10.0, rect.width() - 20.0);
         let line = |top: f32, height: f32| area(left, rect.min.y + top, width, height);
         let painter = ui.painter().clone();
@@ -56,14 +125,8 @@ impl MultiRobloxPage {
         };
         let method = Method::load(&core.settings);
         heading(ui, line(10.0, 17.0), "Multi Roblox");
-        let (status, color) = match (core.multi_roblox.running(), &self.waits_for) {
-            (Some(running), _) if running == method => (format!("Status: Running ({})", method.name()), s.success),
-            (_, Some(Refusal::RobloxIsRunning)) => ("Status: Waiting for Roblox to close".to_owned(), s.note),
-            (_, Some(Refusal::FilesInUse)) => ("Status: Waiting, login files are in use".to_owned(), s.note),
-            (_, Some(_)) => ("Status: Waiting for a launch to finish".to_owned(), s.note),
-            _ => ("Status: Disabled".to_owned(), s.error),
-        };
-        text::label(&painter, line(10.0, 17.0), Align2::RIGHT_CENTER, &status, SMALL, color);
+        let (status, color) = self.status(core, method);
+        text::label(&painter, line(10.0, 17.0), Align2::RIGHT_CENTER, &format!("Status: {status}"), SMALL, color);
         let about = Font::regular(10.0);
         let lines = text::wrap(ui.ctx(), ABOUT, about, width);
         for (index, words) in lines.iter().enumerate() {
@@ -93,13 +156,8 @@ impl MultiRobloxPage {
             if self.has_tool { ("[handle64 found]", s.success) } else { ("[handle64 not found]", s.error) };
         label(row.with_min_x(left + 88.0), state, about, color);
         let next = left + 88.0 + text::text_width(ui.ctx(), state, about).ceil() + 8.0;
-        let caption = match (self.downloading, self.has_tool) {
-            (true, _) => "Downloading...",
-            (_, true) => "Downloaded",
-            _ => "Download Handle64",
-        };
-        let download =
-            button(caption).id("handle64").radius(3.0).enabled(!self.downloading && !self.has_tool).tip(DOWNLOAD_TIP);
+        let (caption, enabled) = self.download();
+        let download = button(caption).id("handle64").radius(3.0).enabled(enabled).tip(DOWNLOAD_TIP);
         let size = download.width(&painter);
         if download.show(ui, area(next, row.min.y + 4.0, size, 32.0)).clicked() {
             core.act(App::download_handle64);

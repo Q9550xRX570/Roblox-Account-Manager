@@ -4,7 +4,9 @@ pub mod accounts;
 pub mod anti_afk;
 pub mod auto_rejoin;
 pub mod console;
+mod form;
 pub mod headless;
+mod modern;
 pub mod multi_roblox;
 pub mod settings;
 pub mod setup;
@@ -72,13 +74,9 @@ impl Page {
     }
 }
 
-/// The name of a page above its contents. The modern interface shows it bigger in the
-/// frame of every page.
+/// The name of a page above its contents. The modern interface has it in the frame.
 fn heading(ui: &Ui, rect: Rect, name: &str) {
-    let s = style();
-    if !s.modern {
-        text::label(ui.painter(), rect, Align2::LEFT_CENTER, name, Font::bold(13.0), s.text);
-    }
+    text::label(ui.painter(), rect, Align2::LEFT_CENTER, name, Font::bold(13.0), style().text);
 }
 
 pub struct Pages {

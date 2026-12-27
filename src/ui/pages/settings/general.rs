@@ -1,10 +1,10 @@
 //! How the program itself behaves.
 
-use super::form::{Form, Number};
 use crate::features::shortcuts::Place;
 use crate::say;
 use crate::ui::actions::tray;
 use crate::ui::app::{App, Core};
+use crate::ui::pages::form::{Form, Number};
 use crate::ui::style::Interface;
 
 /// A shortcut that is on or off.

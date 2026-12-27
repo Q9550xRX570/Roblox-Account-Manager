@@ -1,7 +1,6 @@
 //! Everything that can be changed, split into sections.
 
 mod developer;
-mod form;
 mod general;
 pub mod roblox;
 pub mod misc;
@@ -16,7 +15,8 @@ use super::super::style::style;
 use super::super::text;
 use super::super::widgets::motion::fade_in;
 use super::super::widgets::{Look, Scroll, area, button, clipped};
-use form::Form;
+use super::form::Form;
+use super::modern;
 
 const COLUMN: f32 = 120.0;
 
@@ -74,9 +74,18 @@ impl SettingsPage {
         self.height = 0.0;
     }
 
+    #[cfg(test)]
+    pub fn shows(&self, section: Section) -> bool {
+        self.section == section
+    }
+
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
-        self.sections(core, ui, area(rect.min.x, rect.min.y, COLUMN, rect.height()));
-        let rect = Rect::from_min_max(pos2(rect.min.x + COLUMN, rect.min.y), rect.max);
+        let rect = if style().modern {
+            self.tabs(core, ui, rect)
+        } else {
+            self.sections(core, ui, area(rect.min.x, rect.min.y, COLUMN, rect.height()));
+            Rect::from_min_max(pos2(rect.min.x + COLUMN, rect.min.y), rect.max)
+        };
         let now = ui.input(|input| input.time);
         let opened_at = *self.opened_at.get_or_insert(now);
         let opacity = fade_in(ui, (now - opened_at) as f32, 0.15);
@@ -94,9 +103,7 @@ impl SettingsPage {
         let line = area(rect.max.x - 1.0, rect.min.y, 1.0, rect.height());
         ui.painter().rect_filled(line, 0.0, s.line);
         let title = area(rect.min.x + 12.0, rect.min.y + 10.0, rect.width(), 12.0);
-        if !s.modern {
-            text::spaced(ui.painter(), title, "Settings", Font::bold(9.0), s.muted);
-        }
+        text::spaced(ui.painter(), title, "Settings", Font::bold(9.0), s.muted);
         for (index, section) in Section::ALL.into_iter().enumerate() {
             let checked = section == self.section;
             let place = area(rect.min.x, rect.min.y + 30.0 + index as f32 * 36.0, rect.width(), 34.0);
@@ -108,12 +115,33 @@ impl SettingsPage {
         }
     }
 
+    /// The sections below the name of the page, in the modern interface. Returns the room
+    /// of the open one.
+    fn tabs(&self, core: &mut Core, ui: &mut Ui, rect: Rect) -> Rect {
+        let (left, top) = (rect.min.x + modern::SIDE, rect.min.y + 54.0);
+        let mut x = left;
+        for section in Section::ALL {
+            let checked = section == self.section;
+            let tab = button(section.name()).look(Look::GroupTab(checked)).font(modern::SMALL).padding(12.0);
+            let width = tab.width(ui.painter());
+            if tab.show(ui, area(x, top, width, 28.0)).clicked() && !checked {
+                core.act(move |app| app.pages.settings.open(section));
+            }
+            x += width + 4.0;
+        }
+        Rect::from_min_max(pos2(left, top + 40.0), pos2(rect.max.x - modern::SIDE, rect.max.y - 10.0))
+    }
+
     /// The sections that are a list of controls.
     fn form(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        let modern = style().modern;
+        let whole = rect;
+        let rect = if modern { modern::with_scroll_bar(rect) } else { rect };
         let scroll = Scroll::vertical(ui, ("settings", self.section), rect, self.height);
         let (view, origin) = (scroll.view, scroll.origin());
         let height = clipped(ui, self.section, view, |ui| {
-            let mut form = Form::new(core, ui, origin, view.width());
+            let width = if modern { whole.width() } else { view.width() };
+            let mut form = Form::new(core, ui, origin, width);
             match self.section {
                 Section::General => self.general.show(&mut form),
                 Section::Roblox => self.roblox.show(&mut form),
@@ -121,7 +149,7 @@ impl SettingsPage {
                 Section::Developer => developer::show(&mut form),
                 _ => {}
             }
-            form.height()
+            form.finish()
         });
         if height != self.height {
             self.height = height;

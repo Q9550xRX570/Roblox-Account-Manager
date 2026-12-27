@@ -27,8 +27,8 @@ The features of the original are ported, except the removed ones below. Open:
 - Video backgrounds (`src/platform/windows/video.rs`) and showing the window again from the tray are untested on real
   Windows. Wine can not play the test video; the test in that file runs in GitHub Actions.
 - Pictures not compared with the original yet: password window, games list and favorites.
-- Modern: menu, Accounts page and bar are done. The other pages show their classic contents in the new frame, the user
-  decides after seeing pictures whether and how they are changed.
+- Modern: menu, bar and all pages are done. Dialogs, the password window and Setup still have the classic arrangement,
+  only with round corners.
 - No release is published. The updater looks at the releases of this repository, asset `RobloxAccountManager-v<version>.exe`.
 
 ## Working
@@ -48,7 +48,10 @@ The features of the original are ported, except the removed ones below. Open:
 - `src/ui/program.rs` goes from the password window to `App` (`app.rs`). Pages use `Core`; background work goes through
   `core.tasks.run(name, work, done)`, changes to the whole program through `core.act(|app| ...)`.
 - `Style::modern` tells which interface is shown. `framed` and buttons get round corners from it, so most of the program
-  only needs one code path. Own code of Modern: `src/ui/main_window/modern.rs`, `src/ui/pages/accounts/modern.rs`.
+  only needs one code path. Own code of Modern: `src/ui/main_window/modern.rs`, `src/ui/pages/accounts/modern.rs` and
+  the parts several pages share, `src/ui/pages/modern.rs`.
+- `src/ui/pages/form.rs` places settings: below each other in Classic, every section as a card in Modern. New settings
+  use it and need no code for the interfaces.
 - All unsafe code is in `src/platform/windows`, with stand-ins in `src/platform/other`.
 - Style: a `//!` sentence for every module, short plain comments, no abbreviations, lines up to 120 characters.
 

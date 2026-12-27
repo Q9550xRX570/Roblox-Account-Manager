@@ -149,7 +149,12 @@ impl<'a> Field<'a> {
         let id = ui.scope_id().with(self.salt);
         let focused = ui.memory(|memory| memory.has_focus(id));
         if !self.bare {
-            let fill = if self.hollow { Color32::TRANSPARENT } else { s.input };
+            let fill = match (self.hollow, s.modern) {
+                (false, _) => s.input,
+                // It is on a card, which has the color of other fields.
+                (true, true) => s.panel,
+                (true, false) => Color32::TRANSPARENT,
+            };
             let line = if focused { s.accent } else { s.line };
             if let Some(icon) = self.icon {
                 let radius = rect.height() / 2.0;
@@ -601,8 +606,11 @@ impl<'a> NumberField<'a> {
         let id_of_field = ui.scope_id().with(field.salt);
         if let Some(radius) = self.border {
             let line = egui::Stroke::new(1.0, if focused && self.arrows { s.accent } else { s.line });
+            let radius = radius.max(s.corner(rect.height()));
             ui.painter().rect(rect, radius, s.input, line, egui::StrokeKind::Inside);
             field = if self.arrows { field.indent(14.0).reserve(24.0) } else { field.indent(12.0) };
+        } else if s.modern {
+            framed(ui.painter(), rect, s.panel, if focused { s.accent } else { s.line });
         } else if self.underlined {
             let line = if focused { s.accent } else { s.text.gamma_multiply(0.5) };
             let width = if focused { 2.0 } else { 1.0 };

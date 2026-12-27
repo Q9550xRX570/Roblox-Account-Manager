@@ -325,11 +325,54 @@ fn modern(stage: &mut Pictures) {
     stage.frame(WindowKey::Main, &[button(to, false)]);
     stage.settle();
     stage.save(WindowKey::Main, "n_several");
-    let pages =
-        [Page::AutoRejoin, Page::AntiAfk, Page::MultiRoblox, Page::Headless, Page::Settings, Page::Console];
-    for (index, page) in pages.into_iter().enumerate() {
-        stage.page_picture(&format!("n_page{index}"), page);
+    stage.page_picture("n_rejoin_empty", Page::AutoRejoin);
+    stage.page_picture("n_headless_empty", Page::Headless);
+    let names: Vec<String> = stage.app.core.store.accounts().into_iter().map(|account| account.username).collect();
+    for (name, place_id) in names.iter().zip(["2753915549", "920587237", "4924922222"]) {
+        stage.app.save_rejoin(std::slice::from_ref(name), &Config { place_id: place_id.into(), ..Config::default() });
     }
+    stage.app.core.save_setting("headless_auto_hide_accounts", names[..names.len().min(9)].to_vec());
+    stage.page_picture("n_rejoin", Page::AutoRejoin);
+    stage.page_picture("n_headless", Page::Headless);
+    ram::say!("[INFO] UI ready");
+    ram::say!("[SUCCESS] Launched NovaBuilder");
+    ram::say!("[WARNING] The cookie of RustyComet is not valid");
+    ram::say!("[ERROR] Something did not work");
+    stage.page_picture("n_console", Page::Console);
+    stage.page_picture("n_afk", Page::AntiAfk);
+    stage.page_picture("n_multi", Page::MultiRoblox);
+    for (name, section) in [
+        ("n_general", Section::General),
+        ("n_roblox", Section::Roblox),
+        ("n_themes", Section::Themes),
+        ("n_misc", Section::Misc),
+        ("n_developer", Section::Developer),
+    ] {
+        stage.app.pages.settings.open(section);
+        stage.page_picture(name, Page::Settings);
+        stage.wait(|app| !app.pages.settings.roblox.editor.is_busy());
+        stage.scroll((600.0, 300.0), -50.0);
+        stage.save(WindowKey::Main, &format!("{name}_end"));
+        stage.scroll((600.0, 300.0), 50.0);
+    }
+    stage.app.pages.settings.open(Section::Themes);
+    stage.app.edit_theme(|draft| draft.set_color(ram::theme::Role::Accent, ram::theme::Rgb(0xFA, 0x45, 0x70)));
+    stage.page_picture("n_themes_changed", Page::Settings);
+    stage.app.revert_theme();
+    stage.app.pages.anti_afk.config.enabled = true;
+    stage.page_picture("n_afk_on", Page::AntiAfk);
+    // The smallest window, and pages in their own one.
+    stage.app.news(WindowKey::Main, WindowNews::Resized(vec2(900.0, 560.0)));
+    for page in [Page::AutoRejoin, Page::AntiAfk, Page::MultiRoblox, Page::Headless, Page::Settings, Page::Console] {
+        stage.page_picture(&format!("n_small_{page:?}"), page);
+    }
+    for page in [Page::AutoRejoin, Page::Headless, Page::MultiRoblox, Page::Settings] {
+        stage.app.detach(page);
+        stage.app.news(WindowKey::Page(page), WindowNews::Resized(vec2(480.0, 400.0)));
+        stage.settle();
+        stage.save(WindowKey::Page(page), &format!("n_own_{page:?}"));
+    }
+    stage.app.news(WindowKey::Main, WindowNews::Resized(vec2(1000.0, 620.0)));
     stage.app.core.save_setting("narrow_menu", true);
     stage.page_picture("n_narrow", Page::Accounts);
     stage.app.core.save_setting("narrow_menu", false);

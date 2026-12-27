@@ -1,6 +1,6 @@
 //! The accounts in the modern interface: cards, and the bar that starts them.
 
-use egui::{Align2, Color32, CursorIcon, Key, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, Key, Rect, Sense, Ui, pos2, vec2};
 
 use super::{AccountsPage, Row};
 use crate::accounts::encryption::Method;
@@ -10,35 +10,22 @@ use crate::ui::account_row::paint_avatar;
 use crate::ui::app::{Action, App, Core};
 use crate::ui::fonts::Font;
 use crate::ui::icons::Icon;
+use crate::ui::pages::modern::{self, FromRight, NAME, SMALL, several};
 use crate::ui::style::style;
 use crate::ui::text::{self, Elide};
-use crate::ui::widgets::{Field, Menu, SCROLL_BAR, SplitButton, area, button, clipped, combo_field, tip};
-
-const SIDE: f32 = 24.0;
-/// Room for the buttons of the window.
-const WINDOW_BUTTONS: f32 = 92.0;
-const NAME: Font = Font::semibold(13.0);
-const SMALL: Font = Font::regular(11.0);
-
-fn several(count: usize, one: &str) -> String {
-    if count == 1 { format!("1 {one}") } else { format!("{count} {one}s") }
-}
+use crate::ui::widgets::{Field, Menu, SplitButton, area, button, clipped, combo_field, tip};
 
 impl AccountsPage {
     /// The whole page, below its name.
     pub(super) fn cards(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
-        let s = style();
-        let (left, right, top) = (rect.min.x + SIDE, rect.max.x - SIDE, rect.min.y);
         let encryption = match core.store.encryption_method() {
             Method::Hardware => "hardware encrypted",
             Method::Password => "password encrypted",
             Method::None => "not encrypted",
         };
         let about = format!("{}, {encryption}", several(core.store.accounts().len(), "account"));
-        let line = area(left, top + 50.0, right - left, 16.0);
-        text::label(ui.painter(), line, Align2::LEFT_CENTER, &about, SMALL, s.muted);
+        let body = modern::about(ui, rect, &about);
 
-        let search_right = rect.max.x - WINDOW_BUTTONS;
         let field = Field::new("search", &mut self.search)
             .placeholder("Search (Ctrl+F)")
             .pill(Icon::Search)
@@ -47,19 +34,14 @@ impl AccountsPage {
             .focus(self.focus_search)
             .select_all(self.focus_search);
         self.focus_search = false;
-        let response = field.show(ui, area(search_right - 220.0, top + 10.0, 220.0, 32.0));
+        let response = field.show(ui, FromRight::head(ui, rect).place(220.0));
         if response.has_focus() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
             self.search.clear();
         }
 
-        let top = top + 78.0;
-        let mut end = right;
-        let mut place = |width: f32| {
-            end -= width + 8.0;
-            area(end + 8.0, top, width, 32.0)
-        };
+        let mut row = FromRight::new(body.with_max_y(body.min.y + 32.0));
         let add = SplitButton { text: "Add Account", icon: Icon::Plus, primary: false, tip: "" };
-        let spot = place(138.0);
+        let spot = row.place(138.0);
         let pressed = add.show(ui, spot);
         if pressed.clicked {
             core.act(|app| app.add_account(String::new()));
@@ -68,21 +50,19 @@ impl AccountsPage {
             core.open_menu_for(spot, Self::import_menu());
         }
         let small = |icon, tip| button("").icon(icon).tip(tip);
-        if small(Icon::Trash, "Remove the selected accounts").id("remove").show(ui, place(32.0)).clicked() {
+        if small(Icon::Trash, "Remove the selected accounts").id("remove").show(ui, row.place(32.0)).clicked() {
             core.act(App::ask_to_remove_accounts);
         }
-        if small(Icon::Pencil, "Edit the note of the selected account").id("note").show(ui, place(32.0)).clicked() {
+        if small(Icon::Pencil, "Edit the note of the selected account").id("note").show(ui, row.place(32.0)).clicked() {
             core.act(App::ask_for_note);
         }
-        if small(Icon::Refresh, "Refresh the list").id("refresh").show(ui, place(32.0)).clicked() {
+        if small(Icon::Refresh, "Refresh the list").id("refresh").show(ui, row.place(32.0)).clicked() {
             self.rows_key = None;
             core.act(App::refresh_accounts);
         }
-        self.group_tabs(core, ui, Rect::from_min_max(pos2(left, top), pos2(end - 4.0, top + 32.0)));
-
-        // The scroll bar has its place beside the cards.
-        let list = Rect::from_min_max(pos2(left, top + 46.0), pos2(right + SCROLL_BAR, rect.max.y - 10.0));
-        self.list(core, ui, list);
+        let tabs = row.rest();
+        self.group_tabs(core, ui, tabs.with_max_x(tabs.max.x - 4.0));
+        self.list(core, ui, modern::with_scroll_bar(body.with_min_y(body.min.y + 46.0)));
     }
 
     /// The selected accounts, the game and the button that starts it.
@@ -222,13 +202,7 @@ fn recent_menu(games: &[Game]) -> Menu<Action> {
 pub(super) fn paint_card(core: &Core, ui: &Ui, rect: Rect, row: &Row, selected: bool, usage: Option<&Usage>) {
     let s = style();
     let response = ui.interact(rect, ui.scope_id().with(("card", &row.name)), Sense::hover());
-    let hovered = response.contains_pointer();
-    let (fill, line) = match (selected, hovered) {
-        (true, _) => (s.select, s.accent),
-        (false, true) => (s.raised, s.hover),
-        (false, false) => (s.input, s.line),
-    };
-    ui.painter().rect(rect, 12.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+    ui.painter().add(modern::card(rect, selected, response.contains_pointer()));
     let painter = ui.painter().with_clip_rect(ui.painter().clip_rect().intersect(rect.shrink(1.0)));
 
     let picture = area(rect.min.x + 11.0, rect.center().y - 19.0, 38.0, 38.0);

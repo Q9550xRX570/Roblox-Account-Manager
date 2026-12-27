@@ -7,12 +7,15 @@ use crate::platform::keys::Press;
 use crate::ui::account_row::SMALL;
 use crate::ui::app::{App, Core};
 use crate::ui::fonts::Font;
+use crate::ui::pages::form::{self, Form};
 use crate::ui::pages::heading;
+use crate::ui::pages::modern::{self, FromRight};
 use crate::ui::style::style;
 use crate::ui::text;
 use crate::ui::widgets::{CheckBox, NumberField, area, button};
 
 const RECORDING: &str = "anti-afk";
+const ABOUT: &str = "Automatically sends key presses to all Roblox windows at set intervals to prevent AFK kicks.";
 
 pub struct AntiAfkPage {
     pub config: Config,
@@ -44,20 +47,85 @@ impl AntiAfkPage {
     }
 
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        let before = self.config.clone();
+        if style().modern {
+            self.cards(core, ui, rect);
+        } else {
+            self.fields(core, ui, rect);
+        }
+        let worker = Config { note_size: before.note_size, ..self.config.clone() };
+        if worker != before {
+            core.act(App::change_anti_afk);
+        } else if self.config != before {
+            core.save_setting("anti_afk_tooltip_size", self.config.note_size);
+        }
+    }
+
+    /// The modern interface.
+    fn cards(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        let s = style();
+        let was_enabled = self.config.enabled;
+        let (status, color) = if was_enabled { ("Running", s.success) } else { ("Stopped", s.error) };
+        modern::state(ui.painter(), FromRight::head(ui, rect).rest(), status, color);
+        let body = modern::about(ui, rect, ABOUT);
+
+        modern::show_form(core, ui, body, |form| {
+            form.section("ANTI-AFK");
+            if let Some(on) = form.check_box("Enable Anti-AFK", self.config.enabled, true, "") {
+                self.config.enabled = on;
+            }
+            if form.wide_button("Trigger Anti-AFK Now", |button| button.enabled(was_enabled)).clicked() {
+                form.core.anti_afk.trigger();
+            }
+
+            form.section("ACTION");
+            let place = form.value_row("Action Key", "The key or mouse button that is pressed.", 100.0, 0.0);
+            if self.key_button(form.core, form.ui, place) {
+                let hint = place.translate(egui::vec2(-108.0, 0.0));
+                let font = Font::regular(10.0);
+                text::label(form.ui.painter(), hint, Align2::RIGHT_CENTER, "Click to record", font, s.note);
+            }
+            let number = |form: &mut Form, caption, hint, field: NumberField, value: f64| {
+                let place = form.value_row(caption, hint, 100.0, 0.0);
+                let mut value = value;
+                field.font(form::font()).show(form.ui, place, &mut value);
+                value
+            };
+            let field = NumberField::new("presses", 1.0..=10.0);
+            let hint = "How often the key is pressed each time.";
+            self.config.press_count = number(form, "Press Count", hint, field, self.config.press_count.into()) as u32;
+            let field = NumberField::new("minutes", 1.0..=120.0).suffix(" min");
+            let hint = "Roblox disconnects after 20 minutes without input.";
+            self.config.minutes = number(form, "Interval", hint, field, self.config.minutes as f64) as u64;
+
+            form.section("TOOLTIP");
+            let hint = "Announces the key presses next to the mouse.";
+            if let Some(on) = form.check_box("Show countdown tooltip", self.config.countdown, true, hint) {
+                self.config.countdown = on;
+            }
+            let field = NumberField::new("size", 50.0..=200.0).step(10.0).suffix(" %");
+            self.config.note_size = number(form, "Tooltip Size", "", field, self.config.note_size.into()) as u32;
+            let caption = if self.preview { "Hide Tooltip" } else { "Show Tooltip" };
+            if form.wide_button(caption, |button| button.id("preview")).clicked() {
+                self.preview = !self.preview;
+            }
+        });
+    }
+
+    /// The classic interface.
+    fn fields(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
         let s = style();
         let (left, width) = (rect.min.x + 10.0, rect.width() - 20.0);
         let line = |top: f32, height: f32| area(left, rect.min.y + top, width, height);
         let painter = ui.painter().clone();
-        let before = self.config.clone();
+        let was_enabled = self.config.enabled;
 
         heading(ui, line(10.0, 17.0), "Anti-AFK");
         let (status, color) =
             if self.config.enabled { ("Status: Running", s.success) } else { ("Status: Stopped", s.error) };
         text::label(&painter, line(10.0, 17.0), Align2::RIGHT_CENTER, status, SMALL, color);
-        let about =
-            "Automatically sends key presses to all Roblox windows at set intervals to prevent AFK kicks.";
         let font = Font::regular(10.0);
-        let lines = text::wrap(ui.ctx(), about, font, width);
+        let lines = text::wrap(ui.ctx(), ABOUT, font, width);
         for (index, words) in lines.iter().enumerate() {
             let place = line(35.0 + index as f32 * 14.0, 14.0);
             text::label(&painter, place, Align2::LEFT_CENTER, words, font, s.muted);
@@ -66,7 +134,7 @@ impl AntiAfkPage {
         let line = |top: f32, height: f32| line(top + more, height);
 
         CheckBox::new("Enable Anti-AFK").font(Font::bold(12.0)).show(ui, line(57.0, 16.0), &mut self.config.enabled);
-        let trigger = button("Trigger Anti-AFK Now").padding(12.0).enabled(before.enabled);
+        let trigger = button("Trigger Anti-AFK Now").padding(12.0).enabled(was_enabled);
         let size = trigger.width(&painter);
         if trigger.show(ui, area(left, line(86.0, 0.0).min.y, size, 36.0)).clicked() {
             core.anti_afk.trigger();
@@ -78,7 +146,10 @@ impl AntiAfkPage {
             move |width: f32, height: f32| area(left + 88.0, top, width, height)
         };
         let place = label(133.0, 30.0, "Action Key:")(100.0, 30.0).translate(egui::vec2(0.0, 3.0));
-        self.key_button(core, ui, place);
+        if self.key_button(core, ui, place) {
+            let hint = area(place.max.x + 8.0, place.min.y - 3.0, 120.0, place.height());
+            text::label(&painter, hint, Align2::LEFT_CENTER, "Click to record", Font::regular(10.0), s.note);
+        }
 
         let mut presses = f64::from(self.config.press_count);
         let place = label(173.0, 38.0, "Press Count:")(60.0, 38.0);
@@ -100,16 +171,10 @@ impl AntiAfkPage {
         let place = label(340.0, 38.0, "Tooltip Size (%):")(60.0, 38.0);
         NumberField::new("size", 50.0..=200.0).step(10.0).boxed(0.0).show(ui, place, &mut size);
         self.config.note_size = size as u32;
-
-        let worker = Config { note_size: before.note_size, ..self.config.clone() };
-        if worker != before {
-            core.act(App::change_anti_afk);
-        } else if self.config != before {
-            core.save_setting("anti_afk_tooltip_size", self.config.note_size);
-        }
     }
 
-    fn key_button(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+    /// Returns whether the next key or mouse button is taken.
+    fn key_button(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) -> bool {
         let recording = core.recorder.is_on(RECORDING);
         if recording {
             let pressed = ui.input(|input| {
@@ -137,13 +202,8 @@ impl AntiAfkPage {
         let name = if recording { "...".into() } else { self.config.key.to_uppercase() };
         let key = button(&name).id("key").font(Font::bold(11.0)).left().radius(3.0);
         let clicked = key.show(ui, rect).clicked();
-        if recording {
-            let hint = area(rect.max.x + 8.0, rect.min.y - 3.0, 120.0, rect.height());
-            let color = style().note;
-            text::label(ui.painter(), hint, Align2::LEFT_CENTER, "Click to record", Font::regular(10.0), color);
-        }
         if ui.input(|input| input.pointer.primary_released()) && std::mem::take(&mut self.picked_click) {
-            return;
+            return recording;
         }
         if clicked {
             core.recorder.start(RECORDING, core.window(), |app, input| {
@@ -154,6 +214,7 @@ impl AntiAfkPage {
                 !input.pressed
             });
         }
+        recording
     }
 }
 

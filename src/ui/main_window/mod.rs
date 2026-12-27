@@ -450,7 +450,8 @@ impl App {
         self.core.open_menu(at, menu);
     }
 
-    fn detach(&mut self, page: Page) {
+    /// Shows a page in its own window.
+    pub fn detach(&mut self, page: Page) {
         if self.main.is_detached(page) {
             return self.show_page_window(page);
         }

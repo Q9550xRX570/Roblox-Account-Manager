@@ -31,6 +31,9 @@ pub enum Icon {
     Game,
     Lock,
     Play,
+    Stop,
+    Eye,
+    Copy,
     /// Badge of accounts with Roblox Plus.
     RobloxPlus,
 }
@@ -83,6 +86,12 @@ impl Icon {
             }
             Self::Lock => "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
             Self::Play => "M8 5l11 7-11 7z",
+            Self::Stop => "M7 7h10v10H7z",
+            Self::Eye => {
+                "M2.5 12C3.5 9.5 7 5 12 5s8.5 4.5 9.5 7c-1 2.5-4.5 7-9.5 7S3.5 14.5 2.5 12z\
+                 M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"
+            }
+            Self::Copy => "M9 9h10v11H9zM5 15V4h10",
             Self::RobloxPlus => {
                 return Drawing::Filled(
                     32.0,

@@ -1,12 +1,10 @@
 //! Browser, encryption and the saved data.
 
-use egui::Align2;
-
-use super::form::{Form, GAP};
 use crate::core::paths::Locations;
 use crate::features::chromium;
 use crate::ui::app::{App, Core};
-use crate::ui::widgets::{FIELD_FONT, Look, area, button};
+use crate::ui::pages::form::{Form, GAP};
+use crate::ui::widgets::{Look, area, button};
 
 const BROWSERS: [(&str, &str, &str); 4] = [
     ("chrome", "Google Chrome", "Use Google Chrome. Google Chrome must be installed."),
@@ -78,8 +76,7 @@ impl Misc {
 
         form.section("DATA");
         let row = form.row(17.0);
-        let color = crate::ui::style::style().text;
-        crate::ui::text::label(form.ui.painter(), row, Align2::LEFT_CENTER, "Data Folder", FIELD_FONT, color);
+        form.caption(row, "Data Folder", "");
         let row = form.row(34.0);
         let mut folder = form.core.data_dir.display().to_string();
         let hint = folder.clone();

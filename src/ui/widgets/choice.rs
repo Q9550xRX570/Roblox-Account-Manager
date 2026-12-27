@@ -4,10 +4,11 @@ use std::ops::RangeInclusive;
 
 use egui::{Align2, AsIdSalt, Color32, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
+use super::motion::animate;
 use super::{area, tip};
 use crate::ui::fonts::Font;
 use crate::ui::style::style;
-use crate::ui::text;
+use crate::ui::text::{self, Elide};
 
 const FONT: Font = Font::regular(11.0);
 const BOX: f32 = 15.0;
@@ -76,19 +77,63 @@ pub fn check_box(ui: &Ui, rect: Rect, caption: &str, checked: &mut bool, enabled
     CheckBox { enabled, tip: hint, ..CheckBox::new(caption) }.show(ui, rect, checked)
 }
 
+/// A name with a switch at the right end of the row, the check box of the modern interface.
+/// Returns whether the user changed it.
+pub fn switch(ui: &Ui, rect: Rect, caption: &str, on: &mut bool, enabled: bool, hint: &str) -> bool {
+    let id = ui.scope_id().with(("choice", caption));
+    let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
+    let changed = response.clicked();
+    if changed {
+        *on = !*on;
+    }
+    let s = style();
+    let part = animate(ui, id.with("switch"), if *on { 1.0 } else { 0.0 }, 0.12);
+    let strength = if enabled { 1.0 } else { 0.45 };
+    let mix = |off: Color32, on: Color32| off.lerp_to_gamma(on, part).gamma_multiply(strength);
+    let track = area(rect.max.x - 34.0, (rect.center().y - 9.0).round(), 34.0, 18.0);
+    let line = Stroke::new(1.0, mix(if response.hovered() { s.muted } else { s.hover }, s.accent));
+    ui.painter().rect(track, 9.0, mix(s.select, s.accent), line, StrokeKind::Inside);
+    let knob = pos2(track.min.x + 9.0 + 16.0 * part, track.center().y);
+    ui.painter().circle_filled(knob, 5.5 + 0.5 * part, mix(s.muted, s.on_accent));
+    let name = rect.with_max_x(track.min.x - 8.0);
+    let color = if enabled { s.text } else { s.muted };
+    text::elided(ui.painter(), name, Align2::LEFT_CENTER, caption, font(), color, Elide::Right);
+    tip(ui, &response, hint);
+    changed
+}
+
+fn font() -> Font {
+    if style().modern { Font::regular(12.0) } else { FONT }
+}
+
+/// Size of a radio button.
+fn mark(checked: bool) -> f32 {
+    if checked && !style().modern { 17.0 } else { BOX }
+}
+
 /// Returns whether the user picked it.
 pub fn radio(ui: &Ui, rect: Rect, caption: &str, checked: bool, enabled: bool, hint: &str) -> bool {
-    let response = interact(ui, rect, caption, FONT, enabled);
+    let response = interact(ui, rect, caption, font(), enabled);
     let s = style();
-    let size = if checked { 17.0 } else { BOX };
+    let size = mark(checked);
     let mark = area(rect.min.x, rect.min.y + ((rect.height() - size) / 2.0).floor(), size, size);
-    if checked {
+    if s.modern {
+        let line = match (enabled, checked) {
+            (false, _) => s.muted.gamma_multiply(0.45),
+            (true, true) => s.accent,
+            (true, false) => s.muted,
+        };
+        ui.painter().circle_stroke(mark.center(), 6.5, Stroke::new(1.5, line));
+        if checked {
+            ui.painter().circle_filled(mark.center(), 3.5, line);
+        }
+    } else if checked {
         ui.painter().rect(mark, 7.0, s.accent_bright, Stroke::new(2.0, s.input), StrokeKind::Inside);
     } else {
         ui.painter().rect(mark, 7.0, s.input, Stroke::new(1.0, s.line), StrokeKind::Inside);
     }
     let color = if enabled { s.text } else { s.muted };
-    label(ui, rect.translate(vec2(size - BOX, 0.0)), caption, FONT, color);
+    label(ui, rect.translate(vec2(size - BOX, 0.0)), caption, font(), color);
     tip(ui, &response, hint);
     response.clicked()
 }
@@ -105,8 +150,7 @@ pub fn radio_row(
     let mut picked = None;
     let mut left = rect.min.x;
     for (index, (caption, enabled, hint)) in choices.iter().enumerate() {
-        let mark = if index == selected { 17.0 } else { BOX };
-        let width = (mark + GAP + text::text_width(ui.ctx(), caption, FONT)).ceil();
+        let width = (mark(index == selected) + GAP + text::text_width(ui.ctx(), caption, font())).ceil();
         let place = area(left, rect.min.y, width, rect.height());
         if radio(ui, place, caption, index == selected, *enabled, hint) && index != selected {
             picked = Some(index);
@@ -154,8 +198,15 @@ pub fn slider(
 
     let s = style();
     let middle = rect.min.y + (rect.height() / 2.0).floor();
-    ui.painter().rect_filled(area(rect.min.x, middle - 2.0, rect.width(), 4.0), 0.0, s.line);
     let left = rect.min.x + room * (*value as f32 - low) / (high - low).max(1.0);
+    if s.modern {
+        let knob = pos2(left + HANDLE / 2.0, middle);
+        ui.painter().rect_filled(area(rect.min.x, middle - 2.0, rect.width(), 4.0), 2.0, s.select);
+        ui.painter().rect_filled(area(rect.min.x, middle - 2.0, knob.x - rect.min.x, 4.0), 2.0, s.accent);
+        ui.painter().circle_filled(knob, HANDLE / 2.0, s.accent);
+        return *value != before;
+    }
+    ui.painter().rect_filled(area(rect.min.x, middle - 2.0, rect.width(), 4.0), 0.0, s.line);
     ui.painter().rect_filled(area(left.round(), middle - 6.0, HANDLE, 12.0), 0.0, s.accent);
     *value != before
 }

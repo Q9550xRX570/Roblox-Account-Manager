@@ -57,6 +57,7 @@ impl Look {
         let active = hovered && enabled;
         let (fill, line, text) = match self {
             Self::Normal => (if active { s.select } else { s.input }, s.line, s.text),
+            Self::Clear if s.modern => (if active { s.hover } else { s.raised }, s.line, s.text),
             Self::Clear => (none, s.line, s.text),
             Self::Primary => {
                 let fill = if pressed && active {

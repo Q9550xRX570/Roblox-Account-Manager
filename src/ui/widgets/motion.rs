@@ -56,7 +56,8 @@ pub fn animate(ui: &Ui, id: Id, target: f32, seconds: f32) -> f32 {
 
 /// Opacity of something that appeared `age` seconds ago.
 pub fn fade_in(ui: &Ui, age: f32, seconds: f32) -> f32 {
-    if age >= seconds || motion(ui.ctx()) != Motion::Full {
+    // The clock of another window can be a little behind, then it is negative.
+    if !(0.0..seconds).contains(&age) || motion(ui.ctx()) != Motion::Full {
         return 1.0;
     }
     ui.ctx().request_repaint();
