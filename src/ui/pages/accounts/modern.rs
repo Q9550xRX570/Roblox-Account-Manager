@@ -35,9 +35,7 @@ impl AccountsPage {
             .select_all(self.focus_search);
         self.focus_search = false;
         let response = field.show(ui, FromRight::head(ui, rect).place(220.0));
-        if response.has_focus() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
-            self.search.clear();
-        }
+        self.clear_with_escape(ui, &response);
 
         let mut row = FromRight::new(body.with_max_y(body.min.y + 32.0));
         let add = SplitButton { text: "Add Account", icon: Icon::Plus, primary: false, tip: "" };
@@ -305,6 +303,25 @@ mod tests {
         stage.click((100.0, 120.0));
         assert_eq!(stage.app.main.page(), Page::AutoRejoin);
         assert_eq!(selected(&mut stage), ["C"]);
+    }
+
+    #[test]
+    fn escape_empties_the_search() {
+        for interface in Interface::ALL {
+            let folder = tempfile::tempdir().unwrap();
+            let mut stage = stage(folder.path());
+            stage.app.set_interface(interface);
+            let modifiers = Modifiers::COMMAND;
+            let find = Event::Key { key: Key::F, physical_key: None, pressed: true, repeat: false, modifiers };
+            stage.frame(WindowKey::Main, &[find]);
+            stage.settle();
+            for name in ["B", "C"] {
+                stage.frame(WindowKey::Main, &[Event::Text(name.into())]);
+                assert_eq!(selected(&mut stage), [name]);
+                key(&mut stage, Key::Escape);
+                assert_eq!(stage.app.pages.accounts.search, "");
+            }
+        }
     }
 
     #[test]

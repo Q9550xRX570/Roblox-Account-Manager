@@ -13,8 +13,8 @@ use cells::Cells;
 
 use crate::accounts::encryption::Method;
 use crate::accounts::list;
-use crate::features::games::Game;
 use crate::features::activity::Usage;
+use crate::features::games::Game;
 use crate::ui::account_row::{AccountRow, SMALL, paint_avatar};
 use crate::ui::app::{Action, App, Core};
 use crate::ui::fonts::Font;
@@ -205,9 +205,7 @@ impl AccountsPage {
             .select_all(self.focus_search);
         self.focus_search = false;
         let response = field.show(ui, area(left, top + 35.0, width, 34.0));
-        if response.has_focus() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
-            self.search.clear();
-        }
+        self.clear_with_escape(ui, &response);
 
         self.group_tabs(core, ui, area(left, top + 77.0, width, 30.0));
         let bottom = rect.max.y - 10.0 - 36.0;
@@ -226,6 +224,15 @@ impl AccountsPage {
         let remove = button("Remove").icon(Icon::Trash).font(Font::regular(12.0));
         if remove.show(ui, area(left + width - 86.0, bottom, 86.0, 36.0)).clicked() {
             core.act(App::ask_to_remove_accounts);
+        }
+    }
+
+    /// Escape empties the search. It has also taken the keyboard from the field, which gets it back.
+    fn clear_with_escape(&mut self, ui: &Ui, field: &egui::Response) {
+        let escape = |input: &mut egui::InputState| input.consume_key(egui::Modifiers::NONE, Key::Escape);
+        if field.lost_focus() && !self.search.is_empty() && ui.input_mut(escape) {
+            self.search.clear();
+            field.request_focus();
         }
     }
 
