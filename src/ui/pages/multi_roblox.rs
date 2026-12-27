@@ -2,7 +2,8 @@
 
 use egui::{Align2, Rect, Ui};
 
-use crate::features::multi_roblox::Method;
+use crate::core::Stop;
+use crate::features::multi_roblox::{Method, Refusal};
 use crate::ui::account_row::SMALL;
 use crate::ui::app::{App, Core};
 use crate::ui::fonts::Font;
@@ -25,13 +26,23 @@ pub struct MultiRobloxPage {
     /// Whether Handle64 is there.
     pub has_tool: bool,
     pub downloading: bool,
-    /// Something is starting, stopping or waits for an answer.
+    /// It is stopping or waits for an answer.
     pub busy: bool,
+    /// What is starting, and what ends that.
+    pub attempt: Option<(Method, Stop)>,
+    /// What is in the way of the start.
+    pub waits_for: Option<Refusal>,
 }
 
 impl MultiRobloxPage {
     pub fn new(core: &Core) -> Self {
-        Self { has_tool: core.multi_roblox.tool().is_some(), downloading: false, busy: false }
+        Self {
+            has_tool: core.multi_roblox.tool().is_some(),
+            downloading: false,
+            busy: false,
+            attempt: None,
+            waits_for: None,
+        }
     }
 
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
@@ -44,8 +55,11 @@ impl MultiRobloxPage {
         };
         let method = Method::load(&core.settings);
         label(line(10.0, 17.0), "Multi Roblox", Font::bold(13.0), s.text);
-        let (status, color) = match core.multi_roblox.running() {
-            Some(running) if running == method => (format!("Status: Running ({})", method.name()), s.success),
+        let (status, color) = match (core.multi_roblox.running(), &self.waits_for) {
+            (Some(running), _) if running == method => (format!("Status: Running ({})", method.name()), s.success),
+            (_, Some(Refusal::RobloxIsRunning)) => ("Status: Waiting for Roblox to close".to_owned(), s.note),
+            (_, Some(Refusal::FilesInUse)) => ("Status: Waiting, login files are in use".to_owned(), s.note),
+            (_, Some(_)) => ("Status: Waiting for a launch to finish".to_owned(), s.note),
             _ => ("Status: Disabled".to_owned(), s.error),
         };
         text::label(&painter, line(10.0, 17.0), Align2::RIGHT_CENTER, &status, SMALL, color);

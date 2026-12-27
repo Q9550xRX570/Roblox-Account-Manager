@@ -50,7 +50,7 @@ impl App {
         self.core.anti_afk.finish();
         self.core.headless.stop();
         self.set_activity_monitor(false);
-        self.core.multi_roblox.stop();
+        self.leave_multi_roblox();
         self.core.renamer.stop();
         self.core.ram_boost.stop();
         if self.core.settings.flag(INSTALLER_FIX, false) {

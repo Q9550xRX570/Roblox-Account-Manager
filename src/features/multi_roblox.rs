@@ -38,6 +38,8 @@ const TOOL_LIMIT: Duration = Duration::from_secs(5);
 const LOOKS: u32 = 15;
 const LOOKS_AT_OLD_CLIENTS: u32 = 2;
 const PAUSE: Duration = Duration::from_millis(200);
+/// How often it is tried again while something is in the way.
+const RETRY: Duration = Duration::from_secs(1);
 /// How long a launch waits until the clients before it are ready.
 const LONGEST_WAIT: Duration = Duration::from_secs(120);
 
@@ -76,6 +78,11 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// Whether it can work later without the user changing anything in this program.
+    pub fn passes(&self) -> bool {
+        matches!(self, Self::LaunchInProgress | Self::RobloxIsRunning | Self::FilesInUse)
+    }
+
     pub fn message(&self) -> String {
         match self {
             Self::LaunchInProgress => {
@@ -152,13 +159,15 @@ pub struct MultiRoblox {
     tools: Vec<PathBuf>,
     storage: PathBuf,
     active: Mutex<Option<(Arc<Session>, JoinHandle<()>)>>,
+    /// What starts as soon as nothing is in the way.
+    waiting: Mutex<Option<Method>>,
 }
 
 impl MultiRoblox {
     /// `storage` is the folder of the files clients share.
     pub fn new(data_dir: PathBuf, app_dir: PathBuf, storage: PathBuf) -> Self {
         let tools = vec![data_dir.join(TOOL), app_dir.join(TOOL), app_dir.join("handle").join(TOOL)];
-        Self { tools, storage, active: Mutex::default() }
+        Self { tools, storage, active: Mutex::default(), waiting: Mutex::default() }
     }
 
     pub fn tool(&self) -> Option<&PathBuf> {
@@ -173,6 +182,58 @@ impl MultiRoblox {
     pub fn start(&self, method: Method, launches: &LaunchService) -> Result<(), Refusal> {
         // The change concerns every client that starts from now on.
         let _pause = launches.pause().ok_or(Refusal::LaunchInProgress)?;
+        // A launch can have started it in the meantime.
+        if self.running() == Some(method) { Ok(()) } else { self.begin(method) }
+    }
+
+    /// Like [`Self::start`], but waits for everything that passes. `report` is told what is in the
+    /// way whenever that changes. Returns nothing when `stop` ended the waiting.
+    pub fn start_when_possible(
+        &self,
+        method: Method,
+        launches: &LaunchService,
+        stop: &Stop,
+        report: impl Fn(Refusal),
+    ) -> Option<Result<(), Refusal>> {
+        *lock(&self.waiting) = Some(method);
+        let mut reported = None;
+        let result = loop {
+            if stop.is_stopped() {
+                break None;
+            }
+            // Only the first try and the ones that can work write to the console.
+            let obstacle = if reported.is_some() { self.obstacle(method) } else { None };
+            let result = obstacle.map_or_else(|| self.start(method, launches), Err);
+            match result {
+                Err(refusal) if refusal.passes() => {
+                    if reported.as_ref() != Some(&refusal) {
+                        reported = Some(refusal.clone());
+                        report(refusal);
+                    }
+                    stop.wait(RETRY);
+                }
+                result => break Some(result),
+            }
+        };
+        *lock(&self.waiting) = None;
+        result
+    }
+
+    /// What would keep a start from working right now.
+    fn obstacle(&self, method: Method) -> Option<Refusal> {
+        let is_running = roblox_is_running();
+        if self.running() == Some(method) || method == Method::Handle64 && is_running {
+            return None;
+        }
+        if is_running {
+            return Some(Refusal::RobloxIsRunning);
+        }
+        let is_free = SHARED_FILES.iter().all(|name| FileLock::new(&self.storage.join(name)).is_ok());
+        (!is_free).then_some(Refusal::FilesInUse)
+    }
+
+    /// No client may be started meanwhile.
+    fn begin(&self, method: Method) -> Result<(), Refusal> {
         self.stop();
         let mut files = Files { folder: self.storage.clone(), locks: HashMap::new() };
         let session = Arc::new(Session { method, stop: Stop::new(), ready: Mutex::default() });
@@ -238,8 +299,19 @@ impl MultiRoblox {
         })
     }
 
+    /// The last chance before the next client: later its start would be in the way.
+    fn start_before_launch(&self) {
+        let waiting = *lock(&self.waiting);
+        let Some(method) = waiting.filter(|method| self.running() != Some(*method)) else { return };
+        let result = self.obstacle(method).map_or_else(|| self.begin(method), Err);
+        if result.is_err() {
+            say!("[WARNING] Multi Roblox is not active yet. This launch can close the client that is open.");
+        }
+    }
+
     /// Lets a launch wait until the clients before it are ready.
     pub fn wait_for_turn(&self) -> Outcome {
+        self.start_before_launch();
         let session = lock(&self.active).as_ref().map(|(session, _)| session.clone());
         let Some(session) = session else { return Ok(()) };
         let refuse = |code: &str, message: &str| {
@@ -334,6 +406,13 @@ impl Session {
         if !failed.is_empty() {
             let names = failed.join(", ");
             say!("[Multi Roblox] Continuing with compatible mutexes. Failed names: {names}");
+        }
+        // A client that started a moment ago can have been faster.
+        if roblox_is_running() {
+            say!("[Multi Roblox] Roblox was started at the same moment.");
+            drop(mutexes);
+            let _ = started.send(Err(Refusal::RobloxIsRunning));
+            return;
         }
         let missing = files.lock();
         if !missing.is_empty() {
@@ -616,6 +695,67 @@ mod tests {
         assert_eq!(stage.start(Method::Handle64), Err(Refusal::LaunchInProgress));
         drop(pause);
         assert_eq!(stage.start(Method::Handle64), Ok(()));
+    }
+
+    #[test]
+    fn it_starts_as_soon_as_nothing_is_in_the_way() {
+        let stage = stage();
+        stage.world.start(7, 100.0, "");
+        let stop = Stop::new();
+        let reports = Mutex::new(Vec::new());
+        let start = || {
+            let report = |refusal| lock(&reports).push(refusal);
+            stage.multi.start_when_possible(Method::Default, &stage.launches, &stop, report)
+        };
+        let wait_for = |count: usize| {
+            let start = Instant::now();
+            while lock(&reports).len() < count {
+                assert!(start.elapsed() < Duration::from_secs(10));
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        thread::scope(|scope| {
+            let result = scope.spawn(start);
+            wait_for(1);
+            // A launch goes on without it while a client is open.
+            assert!(stage.multi.wait_for_turn().is_ok());
+            assert_eq!(stage.multi.running(), None);
+            let busy = FileLock::new(&stage.file(SHARED_FILES[0])).unwrap();
+            stage.world.end(7);
+            wait_for(2);
+            assert_eq!(*lock(&reports), [Refusal::RobloxIsRunning, Refusal::FilesInUse]);
+            drop(busy);
+            assert_eq!(result.join().unwrap(), Some(Ok(())));
+        });
+        assert_eq!(stage.multi.running(), Some(Method::Default));
+        assert_eq!(*lock(&stage.multi.waiting), None);
+
+        // The user does not want it any more.
+        stage.multi.stop();
+        stage.world.start(8, 200.0, "");
+        thread::scope(|scope| {
+            let result = scope.spawn(start);
+            wait_for(3);
+            stop.stop();
+            assert_eq!(result.join().unwrap(), None);
+        });
+        stage.world.end(8);
+        assert!(stage.multi.wait_for_turn().is_ok());
+        assert_eq!(stage.multi.running(), None);
+    }
+
+    #[test]
+    fn a_launch_starts_it_first() {
+        let stage = stage();
+        *lock(&stage.multi.waiting) = Some(Method::Default);
+        let pause = stage.launches.pause();
+        assert!(stage.multi.wait_for_turn().is_ok());
+        assert_eq!(stage.multi.running(), Some(Method::Default));
+        drop(pause);
+        stage.world.start(7, 100.0, "");
+        // The waiting one finds it finished, although a client runs by now.
+        let result = stage.multi.start_when_possible(Method::Default, &stage.launches, &Stop::new(), |_| {});
+        assert_eq!(result, Some(Ok(())));
     }
 
     #[test]
