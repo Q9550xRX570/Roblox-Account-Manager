@@ -77,7 +77,7 @@ impl Pictures {
         let [left, top, width, height] = [EDGE.x, EDGE.y, CONTENT.x, CONTENT.y].map(|side| (side * self.scale) as u32);
         let picture = image::imageops::crop_imm(&picture, left, top, width, height).to_image();
         picture.save(self.folder.join(format!("{name}.png"))).expect("the picture can be saved");
-        self.app.news(WindowKey::Main, WindowNews::Resized(vec2(640.0, 520.0)));
+        self.app.news(WindowKey::Main, WindowNews::Resized(vec2(760.0, 520.0)));
         self.settle();
     }
 
@@ -194,13 +194,13 @@ fn accounts(stage: &mut Pictures) {
     for (name, x, y, button) in [
         ("m_account", 260.0, 192.0, right),
         ("m_account_invalid", 260.0, 444.0, right),
-        ("m_recent", 480.0, 345.0, right),
+        ("m_recent", 640.0, 345.0, right),
         ("m_group", 230.0, 120.0, right),
         ("m_nav", 80.0, 106.0, right),
         ("m_page", 80.0, 400.0, right),
-        ("m_split0", 298.0, 492.0, left),
-        ("m_split1", 618.0, 249.0, left),
-        ("m_split2", 618.0, 492.0, left),
+        ("m_split0", 438.0, 492.0, left),
+        ("m_split1", 738.0, 249.0, left),
+        ("m_split2", 738.0, 492.0, left),
     ] {
         stage.press(WindowKey::Main, (x, y), button);
         stage.save(WindowKey::Main, name);

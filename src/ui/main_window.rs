@@ -21,7 +21,9 @@ use crate::say;
 
 pub const TITLE: &str = "Roblox Account Manager";
 const TITLE_BAR: f32 = 32.0;
-const SMALLEST: Vec2 = vec2(640.0, 520.0);
+const SMALLEST: Vec2 = vec2(760.0, 520.0);
+/// Size of the window until the user changes it.
+const FIRST: Vec2 = vec2(860.0, 560.0);
 const TAB: f32 = 34.0;
 const TAB_STEP: f32 = 44.0;
 /// Room between the title bar and the first tab.
@@ -58,7 +60,7 @@ fn saved_size(settings: &Settings) -> Vec2 {
     let side = |index: usize| size.as_ref()?.get(index)?.as_f64().map(|side| side as f32);
     match (side(0), side(1)) {
         (Some(width), Some(height)) => vec2(width, height).clamp(SMALLEST, vec2(8192.0, 8192.0)),
-        _ => SMALLEST,
+        _ => FIRST,
     }
 }
 

@@ -23,7 +23,7 @@ use crate::ui::widgets::{
     tip,
 };
 
-const RIGHT_PANEL: f32 = 228.0;
+const RIGHT_PANEL: f32 = 208.0;
 /// The Discord server of this program. The logo is only shown when there is one.
 const DISCORD: Option<&str> = None;
 
