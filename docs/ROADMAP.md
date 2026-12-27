@@ -7,8 +7,6 @@ file was read. The user has decided about none of it yet. Remove what is done. O
 
 | | Where | What happens | Possible fix |
 | --- | --- | --- | --- |
-| 1 | `features/auto_rejoin.rs`, `check` | A refused cookie, a limit (429) and no internet all are `Unknown`. The account stays "ACTIVE" for ever although nothing is watched | Let `api::presence` return why, show "Sign in again" or "Waiting" |
-| 2 | `features/auto_rejoin.rs`, `follow`, `first_client` | "Check internet before launch" is off at first. If the client is closed during an outage, the launches fail 5 times and watching stops for good | Do not count failures without internet, wait longer each time |
 | 3 | `roblox/api.rs`, `presence` | Every check asks for a new CSRF token and for one account only, and does not slow down after 429. Many accounts can reach the limit | Keep the token until it is refused, ask for several accounts in one request, respect `Retry-After` as `private_servers.rs` does |
 | 4 | `features/updater.rs` | The checksum comes from the same release as the exe. It finds damaged files, not a stolen GitHub account | Sign releases with an own key (minisign or ed25519), public key in the program, private key never in the repository. Has to be in the first release |
 | 5 | `accounts/encryption.rs` | PBKDF2-SHA1 with 100,000 rounds is weak by the standards of today. A short password can be guessed when the file is stolen | New format with Argon2id beside the old one, see below |
@@ -43,5 +41,5 @@ its folder, Handle64 needs the signature of its maker, logs hide cookies and pas
 
 ## Suggested order
 
-1. Try the program with a real account, `docs/STATUS.md`. 2. Weak points 1 to 3. 3. Version in saved files.
+1. Try the program with a real account, `docs/STATUS.md`. 2. Weak point 3. 3. Version in saved files.
 4. Launch presets. 5. Signed updates, name and icon, first release.

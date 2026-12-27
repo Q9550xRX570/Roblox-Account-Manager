@@ -27,6 +27,9 @@ use crate::say;
 const TEST_PAGES: [&str; 2] =
     ["https://www.google.com/generate_204", "https://www.cloudflare.com/cdn-cgi/trace"];
 
+/// After so many checks without an answer the user is told.
+const SILENT_CHECKS: u32 = 3;
+
 /// How an account is watched.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -390,6 +393,20 @@ impl<'a> Run<'a> {
         !self.config().check_internet || self.service.has_internet()
     }
 
+    /// Launches that failed without internet do not count. Returns whether there was none.
+    fn wait_for_internet(&self) -> Result<bool, End> {
+        let mut waited = false;
+        while !self.service.has_internet() {
+            if !waited {
+                self.log("No internet connection, trying again when it is back.");
+                self.status("Waiting: no internet connection");
+            }
+            waited = true;
+            self.pause()?;
+        }
+        Ok(waited)
+    }
+
     fn follow(&mut self) -> Result<(), End> {
         let config = self.config();
         self.check_config()?;
@@ -399,21 +416,30 @@ impl<'a> Run<'a> {
         let mut target = self.first_client()?;
         self.status(&active);
 
-        let (mut retries, mut misses) = (0, 0);
+        let (mut retries, mut misses, mut unknown) = (0, 0, 0);
         loop {
             let server = match self.check(&target)? {
                 Check::InGame => {
-                    (retries, misses) = (0, 0);
+                    if unknown >= SILENT_CHECKS {
+                        self.status(&active);
+                    }
+                    (retries, misses, unknown) = (0, 0, 0);
                     self.pause()?;
                     continue;
                 }
                 Check::Unknown => {
                     misses = 0;
+                    unknown += 1;
+                    if unknown == SILENT_CHECKS {
+                        self.log("Roblox does not answer the checks. The account may have to sign in again.");
+                        self.status("Waiting: no answer from Roblox, check internet and sign-in");
+                    }
                     self.pause()?;
                     continue;
                 }
                 Check::Gone { server } => server,
             };
+            unknown = 0;
             // While a game moves the account to another server, one check can fail.
             misses += 1;
             if misses < 2 {
@@ -451,6 +477,10 @@ impl<'a> Run<'a> {
                 continue;
             }
             self.status(format!("Launch failed ({count})"));
+            if retries >= config.max_retries && self.wait_for_internet()? {
+                retries = 0;
+                continue;
+            }
             if retries >= config.max_retries {
                 self.log("Max retries reached, stopping.");
                 return self.fail("STOPPED: max retries reached");
@@ -515,6 +545,10 @@ impl<'a> Run<'a> {
             }
             retries += 1;
             self.status(format!("Launch failed ({retries}/{})", config.max_retries));
+            if retries >= config.max_retries && self.wait_for_internet()? {
+                retries = 0;
+                continue;
+            }
             if retries >= config.max_retries {
                 return self.fail("STOPPED: max retries");
             }
@@ -1005,14 +1039,48 @@ mod tests {
         let worker = worker(place());
         let requests = Rc::new(RefCell::new(0));
         let count = requests.clone();
-        set(move |_| {
+        set(move |request| {
             *count.borrow_mut() += 1;
-            reply(500, "")
+            reply(if TEST_PAGES.contains(&request.url.as_str()) { 204 } else { 500 }, "")
         });
         assert!(Run::new(&setup.service, &worker).follow().is_err());
         assert_eq!(*lock(&worker.status), "STOPPED: max retries");
         assert!(*requests.borrow() > 1);
         assert!(fake::processes(&[]).is_empty());
+    }
+
+    /// Follows until the status begins with `wanted`, then stops.
+    fn follow_until(run: &mut Run, worker: &Arc<Worker>, wanted: &'static str) {
+        let other = worker.clone();
+        let user = thread::spawn(move || {
+            let start = Instant::now();
+            while !lock(&other.status).starts_with(wanted) && start.elapsed() < Duration::from_secs(10) {
+                thread::sleep(Duration::from_millis(2));
+            }
+            other.stop.stop();
+        });
+        assert!(run.follow().is_err());
+        user.join().unwrap();
+        assert!(lock(&worker.status).starts_with(wanted), "{}", lock(&worker.status));
+    }
+
+    #[test]
+    fn missing_internet_does_not_end_the_watch() {
+        let setup = setup();
+        let worker = Arc::new(worker(place()));
+        set(|_| reply(500, ""));
+        follow_until(&mut Run::new(&setup.service, &worker), &worker, "Waiting: no internet");
+    }
+
+    #[test]
+    fn checks_without_an_answer_are_shown() {
+        let setup = setup();
+        setup.world.start(7, 5000.0, "");
+        setup.world.log(5001, "a", "userid:33,");
+        let worker = Arc::new(worker(place()));
+        set(|_| reply(401, ""));
+        follow_until(&mut run(&setup, &worker), &worker, "Waiting: no answer from Roblox");
+        assert!(setup.world.ended().is_empty());
     }
 
     #[test]
