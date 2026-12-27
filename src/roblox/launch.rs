@@ -67,7 +67,7 @@ fn read_private_server(target: &mut Destination, cookie: &str) -> Outcome<Option
         ));
     };
     let place_ok = target.place_id.is_empty() || is_digits(&target.place_id);
-    if !is_word(&code, "") || !place_ok {
+    if !is_word(&code, "-_") || !place_ok {
         return Err(Failure::new(
             "PRIVATE_SERVER_INVALID",
             "Invalid Private Server",
@@ -420,6 +420,8 @@ mod tests {
         assert_eq!(code("A", &target("1", "", "a&b")), "JOB_ID_INVALID");
         assert_eq!(code("A", &target("1", "hello", "")), "PRIVATE_SERVER_INVALID");
         assert_eq!(code("A", &target("", "123", "")), "GAME_ID_MISSING");
+        let own = "https://www.roblox.com/games/5?privateServerLinkCode=a_b-1";
+        assert_eq!(code("A", &target("", own, "")), "LAUNCHER_INVALID");
         assert_eq!(code("A", &target("1", "", "")), "LAUNCHER_INVALID");
     }
 

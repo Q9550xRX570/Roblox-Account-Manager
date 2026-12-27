@@ -23,7 +23,9 @@ fn first<'a>(pattern: &Regex, text: &'a str) -> Option<&'a str> {
 /// Reads the place and the code from a link with `privateServerLinkCode`.
 pub fn parse_vip(link: &str) -> Option<Target> {
     static VIP: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"roblox\.com/games/(\d+)/[^?#]*\?[^#]*privateServerLinkCode=([A-Za-z0-9]+)").unwrap()
+        // The name of the game can be missing, and a language like `tr` can come first.
+        let address = r"roblox\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?games/(\d+)(?:/[^?#]*)?";
+        Regex::new(&format!(r"{address}\?[^#]*privateServerLinkCode=([A-Za-z0-9_\-]+)")).unwrap()
     });
     let found = VIP.captures(link)?;
     Some(Target { place_id: found[1].to_owned(), link_code: found[2].to_owned() })
@@ -103,6 +105,11 @@ mod tests {
         let target = Target { place_id: "123".into(), link_code: "99ab".into() };
         assert_eq!(resolve(link, None), Some(target));
         assert_eq!(resolve("https://example.com/", None), None);
+        let target = Target { place_id: "5".into(), link_code: "a_b-1".into() };
+        for address in ["games/5", "games/5/", "tr/games/5/Oyun"] {
+            let link = format!("https://www.roblox.com/{address}?privateServerLinkCode=a_b-1");
+            assert_eq!(resolve(&link, None).as_ref(), Some(&target), "{link}");
+        }
     }
 
     #[test]
