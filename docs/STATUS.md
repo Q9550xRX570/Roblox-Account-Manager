@@ -28,8 +28,8 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Modern dialogs on real Windows: they have no frame of Windows. Moving, closing and the keyboard work in Wine. Shadow,
   corners and several monitors with different scales were not seen.
 - The games selector and the private servers with real contents, only invented ones were tried.
-- Launch presets, "Stop Launching" and the keyboard in number fields, lists, sliders and menus on real Windows. The
-  tests press the keys, no person has.
+- Launch presets, "Stop Launching" and the keyboard in lists and sliders on real Windows. Number fields, the account
+  search and the menu of text fields work in Wine.
 - Pictures not compared with the original: password window, games list and favorites (Classic).
 
 ## Questions for the user

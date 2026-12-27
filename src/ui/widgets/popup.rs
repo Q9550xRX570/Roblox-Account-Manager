@@ -223,9 +223,17 @@ impl<A> OpenMenu<A> {
         MenuResult::Open(self)
     }
 
-    /// Gets the keys before anything below the menu is drawn, so nothing else uses them.
+    /// Gets the keys before anything below the menu is drawn, so nothing else uses them. Only shortcuts
+    /// with Ctrl go on, the menus of text fields name them.
     pub fn take_keys(&mut self, ui: &Ui) {
         self.command = self.keys(ui);
+        ui.input_mut(|input| {
+            input.events.retain(|event| match event {
+                egui::Event::Text(_) => false,
+                egui::Event::Key { pressed, modifiers, .. } => !pressed || modifiers.command,
+                _ => true,
+            });
+        });
     }
 
     fn keys(&mut self, ui: &Ui) -> Option<Command> {

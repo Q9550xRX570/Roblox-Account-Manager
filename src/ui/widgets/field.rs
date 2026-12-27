@@ -782,7 +782,9 @@ mod tests {
         }
         frame(Vec::new());
         // Without the menu the arrow key would move the cursor to the start of the text.
-        frame(vec![key(Key::ArrowUp)]);
+        for event in [key(Key::ArrowUp), Event::Text("x".into()), key(Key::Backspace), Event::Text(" ".into())] {
+            assert_eq!(frame(vec![event]), "ab");
+        }
         frame(vec![key(Key::Escape)]);
         frame(Vec::new());
         assert_eq!(frame(vec![Event::Text("c".into())]), "abc");
