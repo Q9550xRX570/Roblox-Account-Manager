@@ -8,6 +8,7 @@ needs. Read the others when the work touches them:
 | [docs/STATUS.md](docs/STATUS.md) | What is done, untested or open, and questions for the user. Read it first |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, threads, windows, saved files, how to add something |
 | [docs/DESIGN.md](docs/DESIGN.md) | The two interfaces, sizes, colors and the parts new pages are made of |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Known weak points, preparation for the future and ideas, nothing decided yet |
 
 ## Goal
 
