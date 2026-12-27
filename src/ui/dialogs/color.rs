@@ -136,15 +136,16 @@ impl ColorPicker {
     }
 
     fn field(&mut self, ui: &mut Ui) {
+        const COLUMNS: u32 = 72;
         let mut mesh = Mesh::default();
-        for column in 0..=6 {
+        for column in 0..=COLUMNS {
             for (y, saturation) in [(FIELD.min.y, 255.0), (FIELD.max.y, 0.0)] {
-                let x = FIELD.min.x + FIELD.width() * column as f32 / 6.0;
-                let color = to_rgb([360.0 - f64::from(column) * 60.0, saturation, 200.0]);
+                let x = FIELD.min.x + FIELD.width() * column as f32 / COLUMNS as f32;
+                let color = to_rgb([360.0 - f64::from(column) * 360.0 / f64::from(COLUMNS), saturation, 200.0]);
                 mesh.colored_vertex(pos2(x, y), color.into());
             }
         }
-        for column in 0..6 {
+        for column in 0..COLUMNS {
             let first = column * 2;
             mesh.add_triangle(first, first + 1, first + 2);
             mesh.add_triangle(first + 1, first + 2, first + 3);

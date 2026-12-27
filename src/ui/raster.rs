@@ -207,17 +207,16 @@ impl Renderer {
                 color: recolor(vertex.color, letter),
             };
 
-            // Selection, background and underline. They surround the letters in the mesh.
+            // Selection and background come before the letters, underlines after them. The order of the
+            // triangles counts, because the corners of a selection are always at the end.
             let letters = visuals.glyph_vertex_range.clone();
+            let triangles = visuals.mesh.indices.as_chunks::<3>().0;
+            let is_letter = |triangle: &[u32; 3]| letters.contains(&(triangle[0] as usize));
+            let first_letter = triangles.iter().position(is_letter).unwrap_or(triangles.len());
             let decoration = |after: bool| Mesh {
-                indices: visuals
-                    .mesh
-                    .indices
-                    .chunks_exact(3)
-                    .filter(|triangle| {
-                        let first = triangle[0] as usize;
-                        !letters.contains(&first) && (first >= letters.end) == after
-                    })
+                indices: triangles[if after { first_letter..triangles.len() } else { 0..first_letter }]
+                    .iter()
+                    .filter(|triangle| !is_letter(triangle))
                     .flatten()
                     .copied()
                     .collect(),
