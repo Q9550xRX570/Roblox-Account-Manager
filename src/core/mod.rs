@@ -8,6 +8,7 @@ pub mod paths;
 pub mod result;
 pub mod settings;
 pub mod stop;
+pub mod uuid;
 
 pub use result::{Failure, Outcome};
 pub use settings::Settings;

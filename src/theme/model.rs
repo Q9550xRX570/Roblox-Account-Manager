@@ -1,11 +1,11 @@
 //! A theme as it is edited and stored.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 
-use super::colors::{Palette, PaletteError, Preset, Rgb, Role};
+use super::colors::{DEFAULT_THEME, Palette, PaletteError, Preset, Rgb, Role};
+use crate::core::uuid;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThemeError(pub String);
@@ -23,6 +23,46 @@ impl std::fmt::Display for ThemeError {
 }
 
 impl std::error::Error for ThemeError {}
+
+/// Why something with a theme did not work, before it is explained to the user.
+pub(super) enum Trouble {
+    Known(ThemeError),
+    Other(String),
+}
+
+impl Trouble {
+    /// `context` says what did not work, for problems that do not explain themselves.
+    pub fn explain(self, context: &str) -> ThemeError {
+        match self {
+            Self::Known(error) => error,
+            Self::Other(error) => ThemeError(format!("{context}: {error}")),
+        }
+    }
+}
+
+impl From<ThemeError> for Trouble {
+    fn from(error: ThemeError) -> Self {
+        Self::Known(error)
+    }
+}
+
+impl From<std::io::Error> for Trouble {
+    fn from(error: std::io::Error) -> Self {
+        Self::Other(error.to_string())
+    }
+}
+
+impl From<serde_json::Error> for Trouble {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Other(error.to_string())
+    }
+}
+
+impl From<zip::result::ZipError> for Trouble {
+    fn from(error: zip::result::ZipError) -> Self {
+        Self::Other(error.to_string())
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Background {
@@ -54,8 +94,12 @@ pub struct Theme {
     pub starting_colors: Palette,
     pub starting_customized: BTreeSet<Role>,
     pub recovery: BTreeMap<String, String>,
-    /// Folder of an import that has not been saved yet.
-    pub staging_dir: Option<PathBuf>,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self::builtin(DEFAULT_THEME).expect("the default preset exists")
+    }
 }
 
 impl Theme {
@@ -73,7 +117,6 @@ impl Theme {
             starting_colors: colors,
             starting_customized: BTreeSet::new(),
             recovery: BTreeMap::new(),
-            staging_dir: None,
         })
     }
 
@@ -122,7 +165,7 @@ impl Theme {
             if Preset::find(preset).is_none() {
                 return Err(ThemeError::new("The built-in theme ID is unknown."));
             }
-        } else if !self.id.is_empty() && !is_uuid(&self.id) {
+        } else if !self.id.is_empty() && !uuid::is_valid(&self.id) {
             return Err(ThemeError::new("The custom theme ID must be a valid UUID."));
         }
         if !(1..=80).contains(&self.name.trim().chars().count()) {
@@ -210,19 +253,10 @@ impl Theme {
                 Some(value) => serde_json::from_value(value.clone())
                     .map_err(|_| ThemeError::new("The recovery information is invalid."))?,
             },
-            staging_dir: None,
         };
         theme.validate()?;
         Ok(theme)
     }
-}
-
-fn is_uuid(text: &str) -> bool {
-    text.len() == 36
-        && text.bytes().enumerate().all(|(n, byte)| match n {
-            8 | 13 | 18 | 23 => byte == b'-',
-            _ => byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte),
-        })
 }
 
 fn palette(object: &Map<String, Value>, key: &str, label: &str) -> Result<Palette, ThemeError> {

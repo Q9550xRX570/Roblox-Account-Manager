@@ -103,10 +103,7 @@ impl Style {
 }
 
 thread_local! {
-    static CURRENT: RefCell<Rc<Style>> = RefCell::new(Rc::new(Style::new(
-        &Theme::builtin("default").expect("the default preset exists").colors,
-        false,
-    )));
+    static CURRENT: RefCell<Rc<Style>> = RefCell::new(Rc::new(Style::new(&Theme::default().colors, false)));
 }
 
 /// The active colors. The interface runs on one thread.
