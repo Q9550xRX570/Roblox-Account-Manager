@@ -7,6 +7,7 @@ use crate::features::multi_roblox::{Method, Refusal};
 use crate::ui::account_row::SMALL;
 use crate::ui::app::{App, Core};
 use crate::ui::fonts::Font;
+use crate::ui::pages::heading;
 use crate::ui::style::style;
 use crate::ui::text;
 use crate::ui::widgets::{CheckBox, area, button, radio_row};
@@ -54,7 +55,7 @@ impl MultiRobloxPage {
             text::label(&painter, rect, Align2::LEFT_CENTER, text, font, color);
         };
         let method = Method::load(&core.settings);
-        label(line(10.0, 17.0), "Multi Roblox", Font::bold(13.0), s.text);
+        heading(ui, line(10.0, 17.0), "Multi Roblox");
         let (status, color) = match (core.multi_roblox.running(), &self.waits_for) {
             (Some(running), _) if running == method => (format!("Status: Running ({})", method.name()), s.success),
             (_, Some(Refusal::RobloxIsRunning)) => ("Status: Waiting for Roblox to close".to_owned(), s.note),

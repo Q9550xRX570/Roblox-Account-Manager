@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use egui::epaint::ClippedShape;
 use egui::{
     Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect, TouchPhase,
-    Vec2, ViewportId, ViewportInfo, vec2,
+    Vec2, ViewportCommand, ViewportId, ViewportInfo, vec2,
 };
 
 use super::app::App;
@@ -23,12 +23,15 @@ pub struct Headless {
     time: f64,
     shapes: Vec<ClippedShape>,
     pixels: Vec<u32>,
+    /// What the interface wanted from the window, for example to be moved.
+    pub commands: Vec<ViewportCommand>,
 }
 
 impl Headless {
     pub fn new(size: Vec2, scale: f32) -> Self {
         let (ctx, renderer) = super::new_context();
-        Self { ctx, renderer, size, scale, time: 0.0, shapes: Vec::new(), pixels: Vec::new() }
+        let (shapes, pixels, commands) = Default::default();
+        Self { ctx, renderer, size, scale, time: 0.0, shapes, pixels, commands }
     }
 
     pub fn resize(&mut self, size: Vec2) {
@@ -57,6 +60,7 @@ impl Headless {
         let output = self.ctx.run_ui(input, run);
         self.renderer.update_textures(output.textures_delta);
         self.shapes = output.shapes;
+        self.commands.extend(output.viewport_output.into_values().flat_map(|viewport| viewport.commands));
     }
 
     pub fn paint(&mut self, backdrop: Backdrop) {
@@ -206,6 +210,7 @@ pub mod testing {
 mod tests {
     use super::*;
     use crate::ui::pages::Page;
+    use crate::ui::style::{Interface, style};
 
     #[test]
     fn pages_can_be_drawn_in_any_size() {
@@ -220,7 +225,8 @@ mod tests {
             Page::Settings,
             Page::Console,
         ];
-        for page in pages {
+        for (interface, page) in Interface::ALL.into_iter().flat_map(|interface| pages.map(|page| (interface, page))) {
+            stage.app.set_interface(interface);
             stage.app.open_page(page);
             stage.settle();
             // Windows gives a minimized window about 160 x 31.
@@ -232,5 +238,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_interface_is_chosen_in_the_settings() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = testing::stage(folder.path());
+        stage.app.open_page(Page::Settings);
+        stage.settle();
+        assert!(!style().modern);
+        let classic = stage.windows[&WindowKey::Main].image().dimensions();
+        // The second choice of the first section.
+        stage.click((312.0, 95.0));
+        assert!(style().modern);
+        assert_ne!(stage.windows[&WindowKey::Main].image().dimensions(), classic);
+
+        // Each one keeps its size, also after the next start.
+        stage.app.news(WindowKey::Main, crate::ui::window::WindowNews::Resized(vec2(1100.0, 700.0)));
+        assert!(stage.wait(|app| app.core.settings.get("modern_window_size").is_some()));
+        let mut stage = testing::stage(folder.path());
+        stage.settle();
+        assert!(style().modern);
+        assert_eq!(stage.windows[&WindowKey::Main].image().dimensions(), (1100, 700));
+        stage.app.set_interface(Interface::Classic);
+        stage.settle();
+        assert_eq!(stage.windows[&WindowKey::Main].image().dimensions(), classic);
     }
 }

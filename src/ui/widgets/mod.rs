@@ -22,6 +22,8 @@ pub use strip::{resize_handle, strip};
 
 use egui::{Color32, Id, Painter, Rect, Stroke, StrokeKind, pos2, vec2};
 
+use super::style::style;
+
 /// A rectangle from position and size.
 pub fn area(x: f32, y: f32, width: f32, height: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(width, height))
@@ -44,7 +46,7 @@ pub fn share(needs: &[f32], room: f32) -> Vec<f32> {
 
 /// Filled area with a one pixel border on the inside.
 pub fn framed(painter: &Painter, rect: Rect, fill: Color32, line: Color32) {
-    painter.rect(rect, 0.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+    painter.rect(rect, style().corner(rect.height()), fill, Stroke::new(1.0, line), StrokeKind::Inside);
 }
 
 /// Asks the window to feed an event to the interface, as if the user caused it.

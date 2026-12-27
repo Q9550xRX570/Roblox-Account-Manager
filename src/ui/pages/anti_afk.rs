@@ -7,6 +7,7 @@ use crate::platform::keys::Press;
 use crate::ui::account_row::SMALL;
 use crate::ui::app::{App, Core};
 use crate::ui::fonts::Font;
+use crate::ui::pages::heading;
 use crate::ui::style::style;
 use crate::ui::text;
 use crate::ui::widgets::{CheckBox, NumberField, area, button};
@@ -49,7 +50,7 @@ impl AntiAfkPage {
         let painter = ui.painter().clone();
         let before = self.config.clone();
 
-        text::label(&painter, line(10.0, 17.0), Align2::LEFT_CENTER, "Anti-AFK", Font::bold(13.0), s.text);
+        heading(ui, line(10.0, 17.0), "Anti-AFK");
         let (status, color) =
             if self.config.enabled { ("Status: Running", s.success) } else { ("Status: Stopped", s.error) };
         text::label(&painter, line(10.0, 17.0), Align2::RIGHT_CENTER, status, SMALL, color);

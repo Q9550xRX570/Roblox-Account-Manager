@@ -8,6 +8,7 @@ use crate::features::headless;
 use crate::ui::account_row::{AccountRow, ROW, SMALL};
 use crate::ui::app::{Action, App, Core};
 use crate::ui::fonts::Font;
+use crate::ui::pages::heading;
 use crate::ui::style::style;
 use crate::ui::text;
 use crate::ui::widgets::{FIELD_FONT, ListBox, Menu, NumberField, Selection, area, button, check_box, list_frame, tip};
@@ -88,7 +89,7 @@ impl HeadlessPage {
         let (left, right) = (rect.min.x + 10.0, rect.max.x - 10.0);
         let line = |top: f32, height: f32| area(left, rect.min.y + top, right - left, height);
         let title = line(10.0, 17.0);
-        text::label(ui.painter(), title, Align2::LEFT_CENTER, "Headless Manager", Font::bold(13.0), s.text);
+        heading(ui, title, "Headless Manager");
         let hint = "Right-click for actions";
         text::label(ui.painter(), title, Align2::RIGHT_CENTER, hint, Font::regular(9.0), s.muted);
         let about = "Hide Roblox windows while the clients keep running. \

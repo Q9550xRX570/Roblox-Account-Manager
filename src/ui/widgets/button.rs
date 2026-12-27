@@ -68,7 +68,8 @@ impl Look {
                 };
                 (fill, s.line, s.text)
             }
-            Self::Tab(true) => (s.raised, s.hover, s.text),
+            Self::Tab(true) => (s.raised, if s.modern { none } else { s.hover }, s.text),
+            Self::Tab(false) if active && s.modern => (s.input, none, s.text),
             Self::Tab(false) => (none, none, s.muted),
             Self::GroupTab(true) => (s.raised, s.hover, s.text),
             Self::GroupTab(false) if active => (s.raised, s.hover, s.muted),
@@ -108,8 +109,12 @@ impl Look {
         Paint { fill, line, text: if enabled { text } else { s.muted }, icon }
     }
 
-    fn radius(self) -> f32 {
-        if matches!(self, Self::GroupTab(_)) { 3.0 } else { 0.0 }
+    fn radius(self, s: &Style, height: f32) -> f32 {
+        match self {
+            Self::GroupTab(_) if s.modern => height / 2.0,
+            Self::GroupTab(_) => 3.0,
+            _ => s.corner(height),
+        }
     }
 
     /// Whether the border shows the keyboard focus.
@@ -242,7 +247,8 @@ impl<'a> Button<'a> {
             paint.line
         };
         let part = self.progress.filter(|part| *part > 0.0);
-        let radius = self.radius.unwrap_or(if part.is_some() { 4.0 } else { self.look.radius() });
+        let usual = self.look.radius(&s, rect.height());
+        let radius = self.radius.unwrap_or(if part.is_some() { 4.0 } else { 0.0 }).max(usual);
         painter.rect(rect, radius, paint.fill, Stroke::new(1.0, line), StrokeKind::Inside);
         if let Some(part) = part {
             let done = rect.with_max_x(rect.min.x + (rect.width() * part.min(1.0)).round());
@@ -251,7 +257,7 @@ impl<'a> Button<'a> {
         }
         self.contents(painter, rect.shrink2(egui::vec2(self.padding + 1.0, 1.0)), &paint);
         if self.enabled && !matches!(self.look, Look::Flat | Look::Plain) {
-            glow(ui, id, rect, response.hovered(), pressed);
+            glow(ui, id, rect, radius, response.hovered(), pressed);
         }
         if !self.tip.is_empty() {
             tip(ui, &response, self.tip);
@@ -294,7 +300,7 @@ impl<'a> Button<'a> {
 }
 
 /// Brightens a button while the mouse is over it or presses it.
-fn glow(ui: &Ui, id: Id, rect: Rect, hovered: bool, pressed: bool) {
+fn glow(ui: &Ui, id: Id, rect: Rect, radius: f32, hovered: bool, pressed: bool) {
     if motion(ui.ctx()) == Motion::Off {
         return;
     }
@@ -304,7 +310,7 @@ fn glow(ui: &Ui, id: Id, rect: Rect, hovered: bool, pressed: bool) {
     let alpha = (14.0 * hover + 22.0 * press).round() as u8;
     if alpha > 0 {
         let [r, g, b, _] = style().text.to_array();
-        ui.painter().rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(r, g, b, alpha));
+        ui.painter().rect_filled(rect, radius, Color32::from_rgba_unmultiplied(r, g, b, alpha));
     }
 }
 
@@ -334,11 +340,18 @@ impl SplitButton<'_> {
         let pressed =
             main_response.is_pointer_button_down_on() || side_response.is_pointer_button_down_on();
         let s = style();
-        let look = if self.primary { Look::Primary } else { Look::Normal };
+        // The most important one is as round as possible and has the color of the theme.
+        let look = match self.primary {
+            true if s.modern => Look::Accent,
+            true => Look::Primary,
+            false => Look::Normal,
+        };
+        let radius = if self.primary && s.modern { rect.height() / 2.0 } else { s.corner(rect.height()) };
         let paint = look.paint(&s, hovered, pressed, true);
         let painter = ui.painter();
-        super::framed(painter, rect, paint.fill, paint.line);
-        painter.rect_filled(area(side.min.x, rect.min.y + 1.0, 1.0, rect.height() - 2.0), 0.0, s.line);
+        painter.rect(rect, radius, paint.fill, Stroke::new(1.0, paint.line), StrokeKind::Inside);
+        let divider = if look == Look::Accent { paint.text.gamma_multiply(0.25) } else { s.line };
+        painter.rect_filled(area(side.min.x, rect.min.y + 1.0, 1.0, rect.height() - 2.0), 0.0, divider);
         chevron(painter, side.center() + egui::vec2(0.0, 0.5), paint.text);
 
         let font = Font { weight: if self.primary { Weight::Bold } else { Weight::Regular }, size: 12.0 };
@@ -347,11 +360,11 @@ impl SplitButton<'_> {
             painter,
             pos2(inner.min.x + 2.0, inner.center().y - icons::SIZE / 2.0),
             icons::SIZE,
-            paint.icon,
+            if look == Look::Accent { paint.text } else { paint.icon },
         );
         let label = Rect::from_min_max(pos2(inner.min.x + 20.0, inner.min.y), inner.max);
         text::elided(painter, label, Align2::LEFT_CENTER, self.text, font, paint.text, Elide::Middle);
-        glow(ui, id, rect, hovered, pressed);
+        glow(ui, id, rect, radius, hovered, pressed);
         if !self.tip.is_empty() {
             tip(ui, &main_response, self.tip);
         }

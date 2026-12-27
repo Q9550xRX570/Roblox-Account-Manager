@@ -6,10 +6,12 @@ This is the user's own application, not just a port. It started as a Rust port o
 Python program (GPL-3.0, credited in the README), and on top of that the user wants to build their own product with
 their own features. The port is the finished first step.
 
-- Keep the look of the interface. New features should fit into it.
+- The user wants two interfaces, chosen in Settings > General: Classic (the look of the original, do not change it
+  without being asked) and Modern (round panels, account cards, a bar that starts them; the layout follows the music
+  player Mochy, without its code, name or pictures). New features should fit into both.
 - The original is a starting point, not a limit. Matching it further is not a goal by itself.
 - "Roblox Account Manager", the icon and version 0.1.0 are temporary. Still open, ask the user: final name and icon,
-  a Discord link (`DISCORD` in `src/ui/pages/accounts.rs`) and which features come first.
+  a Discord link (`DISCORD` in `src/ui/pages/accounts/mod.rs`, not shown in Modern yet) and which features come first.
 - Nothing of the original author is shown in the program: no name, links, icon or donations. Do not bring them back.
 - The license stays GPL-3.0 and the one credit line in the README stays, the license needs it.
 
@@ -25,6 +27,8 @@ The features of the original are ported, except the removed ones below. Open:
 - Video backgrounds (`src/platform/windows/video.rs`) and showing the window again from the tray are untested on real
   Windows. Wine can not play the test video; the test in that file runs in GitHub Actions.
 - Pictures not compared with the original yet: password window, games list and favorites.
+- Modern: menu, Accounts page and bar are done. The other pages show their classic contents in the new frame, the user
+  decides after seeing pictures whether and how they are changed.
 - No release is published. The updater looks at the releases of this repository, asset `RobloxAccountManager-v<version>.exe`.
 
 ## Working
@@ -43,6 +47,8 @@ The features of the original are ported, except the removed ones below. Open:
 - `src/ui/host.rs` opens windows (winit, softbuffer) and `raster.rs` paints egui on the CPU. There is no eframe.
 - `src/ui/program.rs` goes from the password window to `App` (`app.rs`). Pages use `Core`; background work goes through
   `core.tasks.run(name, work, done)`, changes to the whole program through `core.act(|app| ...)`.
+- `Style::modern` tells which interface is shown. `framed` and buttons get round corners from it, so most of the program
+  only needs one code path. Own code of Modern: `src/ui/main_window/modern.rs`, `src/ui/pages/accounts/modern.rs`.
 - All unsafe code is in `src/platform/windows`, with stand-ins in `src/platform/other`.
 - Style: a `//!` sentence for every module, short plain comments, no abbreviations, lines up to 120 characters.
 

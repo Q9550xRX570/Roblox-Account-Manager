@@ -3,11 +3,12 @@
 use std::ops::RangeInclusive;
 
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
-use egui::{Align2, AsIdSalt, Color32, IdSalt, Key, Rect, Response, Sense, TextEdit, Ui, pos2, vec2};
+use egui::{Align2, AsIdSalt, Color32, IdSalt, Key, Rect, Response, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
 
 use super::scroll::{Scroll, clipped, pointer_over};
 use super::{area, framed, tip};
 use crate::ui::fonts::Font;
+use crate::ui::icons::Icon;
 use crate::ui::style::style;
 use crate::ui::text;
 
@@ -32,6 +33,7 @@ pub struct Field<'a> {
     bare: bool,
     hollow: bool,
     indent: f32,
+    icon: Option<Icon>,
 }
 
 impl<'a> Field<'a> {
@@ -53,6 +55,7 @@ impl<'a> Field<'a> {
             bare: false,
             hollow: false,
             indent: 9.0,
+            icon: None,
         }
     }
 
@@ -122,6 +125,13 @@ impl<'a> Field<'a> {
         self
     }
 
+    /// Makes the ends round and shows an icon in front of the text.
+    pub fn pill(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self.indent = 34.0;
+        self
+    }
+
     /// Without background and border.
     pub fn bare(mut self) -> Self {
         self.bare = true;
@@ -140,7 +150,14 @@ impl<'a> Field<'a> {
         let focused = ui.memory(|memory| memory.has_focus(id));
         if !self.bare {
             let fill = if self.hollow { Color32::TRANSPARENT } else { s.input };
-            framed(ui.painter(), rect, fill, if focused { s.accent } else { s.line });
+            let line = if focused { s.accent } else { s.line };
+            if let Some(icon) = self.icon {
+                let radius = rect.height() / 2.0;
+                ui.painter().rect(rect, radius, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+                icon.paint(ui.painter(), pos2(rect.min.x + 12.0, rect.center().y - 7.0), 14.0, s.muted);
+            } else {
+                framed(ui.painter(), rect, fill, line);
+            }
         }
         let clear = self.clear && self.enabled && !self.text.is_empty();
         let right = self.right + if clear { 22.0 } else { 0.0 };

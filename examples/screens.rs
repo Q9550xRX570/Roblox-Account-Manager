@@ -9,7 +9,7 @@
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 
-use egui::{PointerButton, Vec2, vec2};
+use egui::{Event, Modifiers, PointerButton, Vec2, pos2, vec2};
 use ram::accounts::store::AccountStore;
 use ram::core::Failure;
 use ram::features::auto_rejoin::Config;
@@ -24,6 +24,7 @@ use ram::ui::host::Shell;
 use ram::ui::pages::Page;
 use ram::ui::pages::settings::Section;
 use ram::ui::recorder::KeyInput;
+use ram::ui::style::Interface;
 use ram::ui::window::{WindowKey, WindowNews};
 
 struct Pictures {
@@ -110,6 +111,7 @@ fn main() {
         ("themes", themes),
         ("misc", misc),
         ("developer", developer),
+        ("modern", modern),
     ] {
         if parts.is_empty() || parts.iter().any(|part| part == name) {
             draw(&mut stage);
@@ -296,6 +298,43 @@ fn misc(stage: &mut Pictures) {
     stage.page_picture("s_3_misc", Page::Settings);
     stage.dialog_picture("i_switchenc", App::ask_for_encryption);
     stage.dialog_picture("q_wipe", App::ask_to_wipe);
+}
+
+/// The pages in the modern interface.
+fn modern(stage: &mut Pictures) {
+    stage.app.set_interface(Interface::Modern);
+    stage.page_picture("n_accounts", Page::Accounts);
+    let right = PointerButton::Secondary;
+    let left = PointerButton::Primary;
+    for (name, x, y, button) in [
+        ("n_m_account", 360.0, 180.0, right),
+        ("n_m_recent", 594.0, 578.0, left),
+        ("n_m_join", 964.0, 578.0, left),
+        ("n_m_add", 950.0, 102.0, left),
+    ] {
+        stage.press(WindowKey::Main, (x, y), button);
+        stage.save(WindowKey::Main, name);
+        stage.click((480.0, 20.0));
+    }
+    // Sweeps over several cards, the settings have to allow it.
+    let button = |pos, pressed| Event::PointerButton { pos, button: left, pressed, modifiers: Modifiers::NONE };
+    let (from, to) = (pos2(600.0, 163.0), pos2(360.0, 300.0));
+    stage.frame(WindowKey::Main, &[Event::PointerMoved(from)]);
+    stage.frame(WindowKey::Main, &[button(from, true)]);
+    stage.frame(WindowKey::Main, &[Event::PointerMoved(to)]);
+    stage.frame(WindowKey::Main, &[button(to, false)]);
+    stage.settle();
+    stage.save(WindowKey::Main, "n_several");
+    let pages =
+        [Page::AutoRejoin, Page::AntiAfk, Page::MultiRoblox, Page::Headless, Page::Settings, Page::Console];
+    for (index, page) in pages.into_iter().enumerate() {
+        stage.page_picture(&format!("n_page{index}"), page);
+    }
+    stage.app.core.save_setting("narrow_menu", true);
+    stage.page_picture("n_narrow", Page::Accounts);
+    stage.app.core.save_setting("narrow_menu", false);
+    stage.app.set_interface(Interface::Classic);
+    stage.settle();
 }
 
 fn developer(stage: &mut Pictures) {

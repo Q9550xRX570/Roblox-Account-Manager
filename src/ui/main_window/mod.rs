@@ -1,5 +1,7 @@
 //! Title bar, navigation and the pages the user moved to their own windows.
 
+mod modern;
+
 use std::time::Duration;
 
 use egui::{Align2, PointerButton, Pos2, Rect, Sense, Ui, Vec2, ViewportCommand, pos2, vec2};
@@ -10,7 +12,7 @@ use super::fonts::Font;
 use super::icons::{self, Icon};
 use super::pages::Page;
 use super::pictures;
-use super::style::style;
+use super::style::{Interface, style};
 use super::text;
 use super::widgets::{Look, Menu, area, button, motion, resize_handle};
 use super::window::{Placement, WindowKey, WindowNews, WindowRequest, WindowSpec};
@@ -21,9 +23,6 @@ use crate::say;
 
 pub const TITLE: &str = "Roblox Account Manager";
 const TITLE_BAR: f32 = 32.0;
-const SMALLEST: Vec2 = vec2(760.0, 520.0);
-/// Size of the window until the user changes it.
-const FIRST: Vec2 = vec2(860.0, 560.0);
 const TAB: f32 = 34.0;
 const TAB_STEP: f32 = 44.0;
 /// Room between the title bar and the first tab.
@@ -32,6 +31,18 @@ const TABS_TOP: f32 = 12.0;
 struct Detached {
     page: Page,
     size: Vec2,
+}
+
+/// Where the tabs of the navigation are.
+struct TabPlaces {
+    /// Of the first tab.
+    corner: Pos2,
+    width: f32,
+    height: f32,
+    /// From one tab to the next.
+    step: f32,
+    /// Only the icons are shown.
+    narrow: bool,
 }
 
 /// A tab that is held down.
@@ -55,12 +66,27 @@ pub struct MainWindow {
     nav_width: Option<f32>,
 }
 
-fn saved_size(settings: &Settings) -> Vec2 {
-    let size = settings.get("main_window_size");
+fn smallest(interface: Interface) -> Vec2 {
+    match interface {
+        Interface::Classic => vec2(760.0, 520.0),
+        Interface::Modern => vec2(900.0, 560.0),
+    }
+}
+
+/// Each interface remembers its own size.
+fn size_setting(interface: Interface) -> &'static str {
+    match interface {
+        Interface::Classic => "main_window_size",
+        Interface::Modern => "modern_window_size",
+    }
+}
+
+fn saved_size(settings: &Settings, interface: Interface) -> Vec2 {
+    let size = settings.get(size_setting(interface));
     let side = |index: usize| size.as_ref()?.get(index)?.as_f64().map(|side| side as f32);
     match (side(0), side(1)) {
-        (Some(width), Some(height)) => vec2(width, height).clamp(SMALLEST, vec2(8192.0, 8192.0)),
-        _ => FIRST,
+        (Some(width), Some(height)) => vec2(width, height).clamp(smallest(interface), vec2(8192.0, 8192.0)),
+        _ => smallest(interface) + vec2(100.0, 60.0),
     }
 }
 
@@ -69,7 +95,7 @@ impl MainWindow {
         Self {
             page: if core.store.config.is_setup_complete() { Page::Accounts } else { Page::Setup },
             opened_at: Some(f64::MIN),
-            size: saved_size(&core.settings),
+            size: saved_size(&core.settings, core.appearance.interface()),
             visible: true,
             minimized: false,
             categories: Categories::load(&core.settings.load()),
@@ -98,7 +124,7 @@ impl MainWindow {
             key: WindowKey::Main,
             title: TITLE.into(),
             size: self.size,
-            min_size: Some(SMALLEST),
+            min_size: Some(smallest(core.appearance.interface())),
             resizable: true,
             framed: false,
             on_top,
@@ -156,13 +182,17 @@ impl App {
         let rect = ui.max_rect();
         let s = style();
         ui.painter().rect_filled(rect, 0.0, s.bg);
-        self.title_bar(ui, area(rect.min.x, rect.min.y, rect.width(), TITLE_BAR));
-        let nav = self.nav_width(ui);
-        let top = rect.min.y + TITLE_BAR;
-        self.navigation(ui, Rect::from_min_max(pos2(rect.min.x, top), pos2(rect.min.x + nav, rect.max.y)));
+        let inside = if s.modern {
+            self.modern_frame(ui, rect)
+        } else {
+            self.title_bar(ui, area(rect.min.x, rect.min.y, rect.width(), TITLE_BAR));
+            let nav = self.nav_width(ui);
+            let top = rect.min.y + TITLE_BAR;
+            self.navigation(ui, Rect::from_min_max(pos2(rect.min.x, top), pos2(rect.min.x + nav, rect.max.y)));
+            Rect::from_min_max(pos2(rect.min.x + nav, top), rect.max)
+        };
 
         let page = self.main.page;
-        let inside = Rect::from_min_max(pos2(rect.min.x + nav, top), rect.max);
         let now = ui.input(|input| input.time);
         let opened_at = *self.main.opened_at.get_or_insert(now);
         let opacity = motion::fade_in(ui, (now - opened_at) as f32, 0.15);
@@ -171,12 +201,16 @@ impl App {
             if self.main.is_detached(page) {
                 self.placeholder(page, ui, inside);
             } else {
-                self.show_page(page, ui, inside);
+                let room = if s.modern { self.modern_page(page, ui, inside) } else { inside };
+                self.show_page(page, ui, room);
             }
         });
+        if s.modern {
+            self.window_buttons(ui, inside);
+        }
         let change = resize_handle(ui, rect);
         if change != Vec2::ZERO {
-            self.main.size = (self.main.size + change).max(SMALLEST);
+            self.main.size = (self.main.size + change).max(smallest(self.core.appearance.interface()));
         }
         if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
             self.pages.accounts.focus_search();
@@ -185,8 +219,20 @@ impl App {
 
     pub(super) fn show_detached(&mut self, page: Page, ui: &mut Ui) {
         let rect = ui.max_rect();
-        ui.painter().rect_filled(rect, 0.0, style().bg);
-        self.show_page(page, ui, rect);
+        let s = style();
+        ui.painter().rect_filled(rect, 0.0, s.bg);
+        let room = if s.modern { self.modern_page(page, ui, rect) } else { rect };
+        self.show_page(page, ui, room);
+    }
+
+    /// Shows the other arrangement of the main window, now and after the next start.
+    pub fn set_interface(&mut self, interface: Interface) {
+        self.core.save_setting(Interface::SETTING, interface.name());
+        self.core.stop_timer("window size");
+        self.core.appearance.set_interface(interface);
+        self.main.size = saved_size(&self.core.settings, interface);
+        self.main.nav_width = None;
+        self.main.press = None;
     }
 
     pub fn open_page(&mut self, page: Page) {
@@ -231,24 +277,42 @@ impl App {
         let s = style();
         let panel = ui.interact(rect, ui.scope_id().with("navigation"), Sense::click());
         ui.painter().rect_filled(rect, 0.0, s.panel);
-        let setup = self.main.page == Page::Setup;
-        if panel.secondary_clicked() && !setup {
+        if panel.secondary_clicked() && self.main.page != Page::Setup {
             self.panel_menu(ui);
         }
+        let (left, width) = (rect.min.x + 8.0, rect.width() - 16.0);
+        let corner = pos2(left, rect.min.y + TABS_TOP);
+        self.tabs(ui, &TabPlaces { corner, width, height: TAB, step: TAB_STEP, narrow: false });
 
+        let kill = button("Kill All Roblox").icon(Icon::Power).left().tip("Close every running Roblox process");
+        if kill.show(ui, area(left, rect.max.y - 66.0, width, 32.0)).clicked() {
+            self.core.act(App::ask_to_close_roblox);
+        }
+        let version = area(left, rect.max.y - 24.0, width, 12.0);
+        let label = format!("Version : {APP_VERSION}");
+        text::label(ui.painter(), version, Align2::LEFT_CENTER, &label, Font::regular(9.0), s.muted);
+    }
+
+    /// One button for every page. They can be moved and have a menu.
+    fn tabs(&mut self, ui: &mut Ui, places: &TabPlaces) {
+        let setup = self.main.page == Page::Setup;
         let tabs = if setup { vec![Page::Setup] } else { self.main.tabs() };
-        let top = rect.min.y + TABS_TOP;
-        let left = rect.min.x + 8.0;
-        let width = rect.width() - 16.0;
         for (index, page) in tabs.iter().copied().enumerate() {
-            let place = area(left, top + index as f32 * TAB_STEP, width, TAB);
+            let top = places.corner.y + index as f32 * places.step;
+            let place = area(places.corner.x, top, places.width, places.height);
             let checked = page == self.main.page;
-            let tab = button(page.name())
+            let tip = match (setup, places.narrow) {
+                (true, _) => "",
+                (_, true) => page.name(),
+                _ => "Hold and drag to reorder, right-click for options",
+            };
+            let tab = button(if places.narrow { "" } else { page.name() })
+                .id(("page", page))
                 .look(Look::Tab(checked))
                 .font(if checked { Font::bold(12.0) } else { Font::regular(12.0) })
                 .icon(page.icon())
                 .left()
-                .tip(if setup { "" } else { "Hold and drag to reorder, right-click for options" });
+                .tip(tip);
             let response = tab.show(ui, place);
             if setup {
                 continue;
@@ -269,19 +333,11 @@ impl App {
                 self.core.act(move |app| app.open_page(page));
             }
         }
-        self.drag_tab(ui, &tabs, area(left, top, width, tabs.len() as f32 * TAB_STEP));
-
-        let kill = button("Kill All Roblox").icon(Icon::Power).left().tip("Close every running Roblox process");
-        if kill.show(ui, area(left, rect.max.y - 66.0, width, 32.0)).clicked() {
-            self.core.act(App::ask_to_close_roblox);
-        }
-        let version = area(left, rect.max.y - 24.0, width, 12.0);
-        let label = format!("Version : {APP_VERSION}");
-        text::label(ui.painter(), version, Align2::LEFT_CENTER, &label, Font::regular(9.0), s.muted);
+        self.drag_tab(ui, &tabs, places);
     }
 
     /// Moves a tab that is held down for a moment.
-    fn drag_tab(&mut self, ui: &Ui, tabs: &[Page], rect: Rect) {
+    fn drag_tab(&mut self, ui: &Ui, tabs: &[Page], places: &TabPlaces) {
         const HOLD: f64 = 0.35;
         const SLOP: f32 = 8.0;
         let Some(press) = &mut self.main.press else { return };
@@ -310,16 +366,14 @@ impl App {
             }
             return;
         }
-        let middle = |index: usize| rect.min.y + index as f32 * TAB_STEP + TAB / 2.0;
+        let first = places.corner.y;
+        let middle = |index: usize| first + index as f32 * places.step + places.height / 2.0;
         let target = (0..tabs.len()).find(|index| pointer.y < middle(*index)).unwrap_or(tabs.len());
         if down {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            let y = if target < tabs.len() {
-                rect.min.y + target as f32 * TAB_STEP - 6.0
-            } else {
-                rect.min.y + (tabs.len() - 1) as f32 * TAB_STEP + TAB + 4.0
-            };
-            ui.painter().rect_filled(area(rect.min.x, y, rect.width(), 2.0), 0.0, style().accent);
+            // In the middle between two tabs.
+            let y = first + target as f32 * places.step - (places.step - places.height) / 2.0 - 1.0;
+            ui.painter().rect_filled(area(places.corner.x, y, places.width, 2.0), 0.0, style().accent);
             drag_note(ui, page.name(), Font::semibold(12.0), |painter, slot| {
                 let at = slot.center() - Vec2::splat(icons::SIZE / 2.0);
                 page.icon().paint(painter, at, icons::SIZE, style().text);
@@ -445,7 +499,7 @@ impl App {
                 self.core.restart_timer("window size", Duration::from_millis(400), |app| {
                     let size = app.main.size;
                     let size = json!([size.x.round() as i64, size.y.round() as i64]);
-                    app.core.save_setting("main_window_size", size);
+                    app.core.save_setting(size_setting(app.core.appearance.interface()), size);
                 });
             }
             (WindowKey::Main, WindowNews::Minimized(minimized)) => self.main.minimized = minimized,

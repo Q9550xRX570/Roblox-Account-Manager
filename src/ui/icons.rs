@@ -25,6 +25,12 @@ pub enum Icon {
     Resize,
     Search,
     EyeOff,
+    Sidebar,
+    Minimize,
+    Close,
+    Game,
+    Lock,
+    Play,
     /// Badge of accounts with Roblox Plus.
     RobloxPlus,
 }
@@ -68,6 +74,15 @@ impl Icon {
                  M6.6 6.6C4.6 8 3.2 10.1 2.5 12c1 2.5 4.5 7 9.5 7 1.9 0 3.6-.6 5-1.6\
                  M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"
             }
+            Self::Sidebar => "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2zM9 4v16",
+            Self::Minimize => "M6 12h12",
+            Self::Close => "M7 7l10 10M17 7l-10 10",
+            Self::Game => {
+                "M7 7h10a4 4 0 0 1 4 4v3a3 3 0 0 1-5.4 1.8L14.5 14h-5l-1.1 1.8A3 3 0 0 1 3 14v-3a4 4 0 0 1 4-4z\
+                 M8 9v3M6.5 10.5h3M16 10.5h.01"
+            }
+            Self::Lock => "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
+            Self::Play => "M8 5l11 7-11 7z",
             Self::RobloxPlus => {
                 return Drawing::Filled(
                     32.0,

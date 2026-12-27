@@ -188,6 +188,13 @@ impl Core {
         }
     }
 
+    /// Opens a menu below or above a control.
+    pub fn open_menu_for(&mut self, control: egui::Rect, menu: Menu<Action>) {
+        if !menu.is_empty() {
+            self.menu = Some((self.window, OpenMenu::for_control(menu, control)));
+        }
+    }
+
     pub fn menu_is_open(&self) -> bool {
         self.menu.is_some()
     }

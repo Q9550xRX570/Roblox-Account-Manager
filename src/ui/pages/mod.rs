@@ -9,10 +9,13 @@ pub mod multi_roblox;
 pub mod settings;
 pub mod setup;
 
-use egui::{Rect, Ui};
+use egui::{Align2, Rect, Ui};
 
 use super::app::Core;
+use super::fonts::Font;
 use super::icons::Icon;
+use super::style::style;
+use super::text;
 use super::widgets::clipped;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -66,6 +69,15 @@ impl Page {
             Self::Console => Icon::Terminal,
             Self::Setup => Icon::Shield,
         }
+    }
+}
+
+/// The name of a page above its contents. The modern interface shows it bigger in the
+/// frame of every page.
+fn heading(ui: &Ui, rect: Rect, name: &str) {
+    let s = style();
+    if !s.modern {
+        text::label(ui.painter(), rect, Align2::LEFT_CENTER, name, Font::bold(13.0), s.text);
     }
 }
 

@@ -1,12 +1,10 @@
 //! The messages of the program.
 
-use egui::{Align2, Rect, Ui, pos2};
+use egui::{Rect, Ui, pos2};
 
 use crate::features::diagnostics;
 use crate::ui::app::{Action, App, Core};
-use crate::ui::fonts::Font;
-use crate::ui::style::style;
-use crate::ui::text;
+use crate::ui::pages::heading;
 use crate::ui::widgets::{LogView, Menu, area, button};
 
 const MOST_LINES: usize = 3000;
@@ -28,10 +26,9 @@ impl ConsolePage {
     }
 
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
-        let s = style();
         let (left, right) = (rect.min.x + 10.0, rect.max.x - 10.0);
         let title = area(left, rect.min.y + 10.0, right - left, 17.0);
-        text::label(ui.painter(), title, Align2::LEFT_CENTER, "Console", Font::bold(13.0), s.text);
+        heading(ui, title, "Console");
 
         let bottom = rect.max.y - 10.0;
         let view = Rect::from_min_max(pos2(left, rect.min.y + 35.0), pos2(right, bottom - 40.0));

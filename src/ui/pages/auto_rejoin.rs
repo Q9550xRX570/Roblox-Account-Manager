@@ -6,6 +6,7 @@ use crate::features::auto_rejoin::{Config, State};
 use crate::ui::account_row::{AccountRow, ROW, SMALL};
 use crate::ui::app::{Action, App, Core};
 use crate::ui::fonts::Font;
+use crate::ui::pages::heading;
 use crate::ui::style::style;
 use crate::ui::text;
 use crate::ui::widgets::{ListBox, Menu, Selection, area, button, list_frame};
@@ -25,7 +26,7 @@ impl AutoRejoinPage {
         let s = style();
         let (left, right) = (rect.min.x + 10.0, rect.max.x - 10.0);
         let title = area(left, rect.min.y + 10.0, right - left, 17.0);
-        text::label(ui.painter(), title, Align2::LEFT_CENTER, "Auto-Rejoin", Font::bold(13.0), s.text);
+        heading(ui, title, "Auto-Rejoin");
         let hint = "Right-click for actions";
         text::label(ui.painter(), title, Align2::RIGHT_CENTER, hint, Font::regular(9.0), s.muted);
 

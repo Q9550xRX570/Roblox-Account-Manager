@@ -113,6 +113,8 @@ impl<A> MenuEntry<A> {
 pub struct OpenMenu<A> {
     menu: Menu<A>,
     at: Pos2,
+    /// Height of what opened the menu. The menu goes above it when there is no room below.
+    above: f32,
     /// The marked entry of every open level.
     path: Vec<usize>,
     /// The click that opened the menu does not count.
@@ -128,7 +130,12 @@ pub enum MenuResult<A> {
 
 impl<A> OpenMenu<A> {
     pub fn new(menu: Menu<A>, at: Pos2) -> Self {
-        Self { menu, at, path: Vec::new(), fresh: true, last_mouse: Pos2::ZERO }
+        Self { menu, at, above: 0.0, path: Vec::new(), fresh: true, last_mouse: Pos2::ZERO }
+    }
+
+    /// A menu that belongs to a control.
+    pub fn for_control(menu: Menu<A>, control: Rect) -> Self {
+        Self { above: control.height(), ..Self::new(menu, control.left_bottom()) }
     }
 
     /// Draws the menu and handles the mouse and the keyboard.
@@ -145,6 +152,9 @@ impl<A> OpenMenu<A> {
         let mut path = self.path.clone();
         for level in 0.. {
             let size = menu.size(ui);
+            if level == 0 && self.above > 0.0 && at.y + size.y > screen.max.y {
+                at.y -= self.above + size.y;
+            }
             // Submenus switch to the other side when there is no room.
             if let Some(parent) = levels.last()
                 && at.x + size.x > screen.max.x

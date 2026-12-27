@@ -1,0 +1,379 @@
+//! The accounts in the modern interface: cards, and the bar that starts them.
+
+use egui::{Align2, Color32, CursorIcon, Key, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+
+use super::{AccountsPage, Row};
+use crate::accounts::encryption::Method;
+use crate::features::activity::Usage;
+use crate::features::games::Game;
+use crate::ui::account_row::paint_avatar;
+use crate::ui::app::{Action, App, Core};
+use crate::ui::fonts::Font;
+use crate::ui::icons::Icon;
+use crate::ui::style::style;
+use crate::ui::text::{self, Elide};
+use crate::ui::widgets::{Field, Menu, SCROLL_BAR, SplitButton, area, button, clipped, combo_field, tip};
+
+const SIDE: f32 = 24.0;
+/// Room for the buttons of the window.
+const WINDOW_BUTTONS: f32 = 92.0;
+const NAME: Font = Font::semibold(13.0);
+const SMALL: Font = Font::regular(11.0);
+
+fn several(count: usize, one: &str) -> String {
+    if count == 1 { format!("1 {one}") } else { format!("{count} {one}s") }
+}
+
+impl AccountsPage {
+    /// The whole page, below its name.
+    pub(super) fn cards(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        let s = style();
+        let (left, right, top) = (rect.min.x + SIDE, rect.max.x - SIDE, rect.min.y);
+        let encryption = match core.store.encryption_method() {
+            Method::Hardware => "hardware encrypted",
+            Method::Password => "password encrypted",
+            Method::None => "not encrypted",
+        };
+        let about = format!("{}, {encryption}", several(core.store.accounts().len(), "account"));
+        let line = area(left, top + 50.0, right - left, 16.0);
+        text::label(ui.painter(), line, Align2::LEFT_CENTER, &about, SMALL, s.muted);
+
+        let search_right = rect.max.x - WINDOW_BUTTONS;
+        let field = Field::new("search", &mut self.search)
+            .placeholder("Search (Ctrl+F)")
+            .pill(Icon::Search)
+            .font(Font::regular(12.0))
+            .clear_button()
+            .focus(self.focus_search)
+            .select_all(self.focus_search);
+        self.focus_search = false;
+        let response = field.show(ui, area(search_right - 220.0, top + 10.0, 220.0, 32.0));
+        if response.has_focus() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+            self.search.clear();
+        }
+
+        let top = top + 78.0;
+        let mut end = right;
+        let mut place = |width: f32| {
+            end -= width + 8.0;
+            area(end + 8.0, top, width, 32.0)
+        };
+        let add = SplitButton { text: "Add Account", icon: Icon::Plus, primary: false, tip: "" };
+        let spot = place(138.0);
+        let pressed = add.show(ui, spot);
+        if pressed.clicked {
+            core.act(|app| app.add_account(String::new()));
+        }
+        if pressed.menu.is_some() {
+            core.open_menu_for(spot, Self::import_menu());
+        }
+        let small = |icon, tip| button("").icon(icon).tip(tip);
+        if small(Icon::Trash, "Remove the selected accounts").id("remove").show(ui, place(32.0)).clicked() {
+            core.act(App::ask_to_remove_accounts);
+        }
+        if small(Icon::Pencil, "Edit the note of the selected account").id("note").show(ui, place(32.0)).clicked() {
+            core.act(App::ask_for_note);
+        }
+        if small(Icon::Refresh, "Refresh the list").id("refresh").show(ui, place(32.0)).clicked() {
+            self.rows_key = None;
+            core.act(App::refresh_accounts);
+        }
+        self.group_tabs(core, ui, Rect::from_min_max(pos2(left, top), pos2(end - 4.0, top + 32.0)));
+
+        // The scroll bar has its place beside the cards.
+        let list = Rect::from_min_max(pos2(left, top + 46.0), pos2(right + SCROLL_BAR, rect.max.y - 10.0));
+        self.list(core, ui, list);
+    }
+
+    /// The selected accounts, the game and the button that starts it.
+    pub fn launch_bar(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        self.update_rows(core);
+        clipped(ui, "launch bar", rect, |ui| {
+            let inner = rect.shrink2(vec2(16.0, 0.0));
+            let middle = inner.center().y;
+            let mut end = inner.max.x;
+            let mut place = |width: f32| {
+                end -= width + 10.0;
+                area(end + 10.0, middle - 18.0, width, 36.0)
+            };
+            let join = place(118.0);
+            let server = place((inner.width() * 0.24).min(230.0));
+            let game = place((inner.width() * 0.21).min(190.0));
+            self.selected_accounts(core, ui, inner.with_max_x(end - 6.0));
+            self.game_field(core, ui, game);
+            self.server_field(core, ui, server);
+            self.watch_inputs(core);
+
+            let button = SplitButton { text: "Join", icon: Icon::Play, primary: true, tip: "" };
+            let pressed = button.show(ui, join);
+            if pressed.clicked {
+                core.act(App::join_place);
+            }
+            if pressed.menu.is_some() {
+                let mut menu = Self::join_menu();
+                menu.line();
+                menu.add("Launch Roblox Home", Box::new(App::launch_home));
+                menu.add("Launch Browser Home", Box::new(App::launch_browser_home));
+                core.open_menu_for(join, menu);
+            }
+        });
+    }
+
+    fn game_field(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        let field = Field::new("place", &mut self.place_id)
+            .placeholder("Place ID")
+            .pill(Icon::Game)
+            .font(Font::regular(12.0))
+            .reserve(38.0);
+        field.show(ui, rect);
+        let search = area(rect.max.x - 46.0, rect.center().y - 11.0, 22.0, 22.0);
+        let response = ui.interact(search, ui.scope_id().with("games"), Sense::click());
+        let s = style();
+        let color = if response.hovered() { s.text } else { s.muted };
+        Icon::Search.paint(ui.painter(), search.min + vec2(4.0, 4.0), 14.0, color);
+        tip(ui, &response, "Games Selector");
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if response.clicked() {
+            core.act(App::open_games_selector);
+        }
+        if combo_field(ui, "recent", rect.with_max_x(rect.max.x - 4.0)) {
+            self.update_recent(core);
+            core.open_menu_for(rect, recent_menu(&self.recent));
+        }
+    }
+
+    fn server_field(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        let field = Field::new("server", &mut self.private_server)
+            .placeholder("Private server (optional)")
+            .pill(Icon::Lock)
+            .font(Font::regular(12.0))
+            .reserve(16.0);
+        field.show(ui, rect);
+        if combo_field(ui, "server", rect.with_max_x(rect.max.x - 4.0)) {
+            let mut menu: Menu<Action> = Menu::default();
+            menu.add("Private Server Manager", Box::new(App::open_private_servers));
+            core.open_menu_for(rect, menu);
+        }
+    }
+
+    fn selected_accounts(&self, core: &Core, ui: &Ui, rect: Rect) {
+        const PICTURE: f32 = 38.0;
+        const STEP: f32 = 22.0;
+        let s = style();
+        let painter = ui.painter().with_clip_rect(ui.painter().clip_rect().intersect(rect));
+        let chosen: Vec<&Row> =
+            self.selected.iter().filter_map(|name| self.rows.iter().find(|row| row.name == *name)).collect();
+        let first = area(rect.min.x, rect.center().y - PICTURE / 2.0, PICTURE, PICTURE);
+        let pictures = chosen.len().min(3);
+        for (index, row) in chosen.iter().take(pictures).enumerate().rev() {
+            let picture = first.translate(vec2(index as f32 * STEP, 0.0));
+            if index > 0 || pictures > 1 {
+                painter.circle_filled(picture.center(), PICTURE / 2.0 + 2.0, s.solid_panel);
+            }
+            paint_avatar(core, &painter, picture, &row.user_id);
+        }
+        if chosen.is_empty() {
+            painter.circle_filled(first.center(), PICTURE / 2.0, s.select);
+            Icon::Accounts.paint(&painter, first.center() - vec2(8.0, 8.0), 16.0, s.muted);
+        }
+        let left = first.max.x + pictures.saturating_sub(1) as f32 * STEP + 12.0;
+        let title = match chosen.as_slice() {
+            [] => "No account selected".to_owned(),
+            [row] => row.name.clone(),
+            rows => format!("{} accounts selected", rows.len()),
+        };
+        let game = match (self.game_name.is_empty(), self.place_id.trim()) {
+            (false, _) => self.game_name.clone(),
+            (true, "") => "Choose a game to join".to_owned(),
+            (true, place) => format!("Place {place}"),
+        };
+        let middle = rect.center().y;
+        for (label, font, color, y) in [(title, NAME, s.text, middle - 17.0), (game, SMALL, s.muted, middle + 1.0)] {
+            let line = Rect::from_min_max(pos2(left, y), pos2(rect.max.x, y + 16.0));
+            text::elided(&painter, line, Align2::LEFT_CENTER, &label, font, color, Elide::Right);
+        }
+    }
+}
+
+/// Fills in a game that was joined before.
+fn recent_menu(games: &[Game]) -> Menu<Action> {
+    let mut menu: Menu<Action> = Menu::default();
+    let mut remove: Menu<Action> = Menu::default();
+    for game in games {
+        let name = if game.name.is_empty() { &game.place_id } else { &game.name };
+        let label = if game.private_server.is_empty() { name.clone() } else { format!("[P] {name}") };
+        let picked = game.clone();
+        let pick = move |app: &mut App| app.pages.accounts.set_game(&picked.place_id, &picked.private_server);
+        menu.add(label.clone(), Box::new(pick));
+        let removed = game.clone();
+        remove.add(label, Box::new(move |app: &mut App| app.delete_recent_game(&removed)));
+    }
+    if games.is_empty() {
+        menu.add("No recent games", Box::new(|_: &mut App| {})).enabled(false);
+    } else {
+        menu.line();
+        menu.sub("Remove from Recent Games", remove);
+    }
+    menu
+}
+
+pub(super) fn paint_card(core: &Core, ui: &Ui, rect: Rect, row: &Row, selected: bool, usage: Option<&Usage>) {
+    let s = style();
+    let response = ui.interact(rect, ui.scope_id().with(("card", &row.name)), Sense::hover());
+    let hovered = response.contains_pointer();
+    let (fill, line) = match (selected, hovered) {
+        (true, _) => (s.select, s.accent),
+        (false, true) => (s.raised, s.hover),
+        (false, false) => (s.input, s.line),
+    };
+    ui.painter().rect(rect, 12.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+    let painter = ui.painter().with_clip_rect(ui.painter().clip_rect().intersect(rect.shrink(1.0)));
+
+    let picture = area(rect.min.x + 11.0, rect.center().y - 19.0, 38.0, 38.0);
+    paint_avatar(core, &painter, picture, &row.user_id);
+    let light = match (usage, row.flagged) {
+        (Some(_), _) => Some(s.success),
+        (None, true) => Some(s.warning),
+        _ => None,
+    };
+    if let Some(color) = light {
+        let at = picture.max - vec2(5.0, 5.0);
+        painter.circle_filled(at, 7.0, s.solid_input);
+        painter.circle_filled(at, 5.0, color);
+    }
+
+    let (label, color): (String, Color32) = match usage {
+        Some(usage) => (format!("In game, {:.0} MB, {:.1}%", usage.ram_mb, usage.cpu_percent), s.success),
+        None if row.flagged => ("Cookie is not valid".into(), s.warning),
+        None if !row.note.is_empty() => (row.note.clone(), s.note),
+        None => (row.group.clone(), s.muted),
+    };
+    let badge = if row.plus { 20.0 } else { 0.0 };
+    let left = picture.max.x + 11.0;
+    let right = rect.max.x - 10.0;
+    // Without a second line the name is in the middle.
+    let top = rect.center().y - if label.is_empty() { 8.0 } else { 17.0 };
+    let line = Rect::from_min_max(pos2(left, top), pos2(right - badge, top + 16.0));
+    let shown = text::elided(&painter, line, Align2::LEFT_CENTER, &row.name, NAME, s.text, Elide::Right);
+    if row.plus {
+        Icon::RobloxPlus.paint(&painter, pos2(shown.max.x + 6.0, top + 1.0), 14.0, Color32::WHITE);
+    }
+    let line = Rect::from_min_max(pos2(left, top + 18.0), pos2(right, top + 34.0));
+    text::elided(&painter, line, Align2::LEFT_CENTER, &label, SMALL, color, Elide::Right);
+    tip(ui, &response, &core.cookie_status(&row.name, row.flagged));
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Event, Modifiers, PointerButton, Pos2};
+
+    use super::*;
+    use crate::ui::headless::{Stage, testing};
+    use crate::ui::pages::Page;
+    use crate::ui::style::Interface;
+    use crate::ui::window::WindowKey;
+
+    /// The middle of the first card, for a window that is 1000 x 620.
+    const FIRST: Pos2 = pos2(360.0, 163.0);
+    const NEXT: f32 = 244.0;
+
+    fn stage(folder: &std::path::Path) -> Stage {
+        let mut stage = testing::stage(folder);
+        stage.app.set_interface(Interface::Modern);
+        stage.app.open_page(Page::Accounts);
+        stage.settle();
+        stage
+    }
+
+    fn selected(stage: &mut Stage) -> Vec<String> {
+        stage.app.pages.accounts.selection(&stage.app.core)
+    }
+
+    fn key(stage: &mut Stage, key: Key) {
+        let event =
+            |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+        stage.frame(WindowKey::Main, &[event(true)]);
+        stage.frame(WindowKey::Main, &[event(false)]);
+        stage.settle();
+    }
+
+    fn drag(stage: &mut Stage, from: Pos2, to: Pos2) {
+        let button = |pos, pressed| {
+            let button = PointerButton::Primary;
+            Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE }
+        };
+        stage.frame(WindowKey::Main, &[Event::PointerMoved(from)]);
+        stage.frame(WindowKey::Main, &[button(from, true)]);
+        for at in [from + vec2(20.0, 0.0), to] {
+            stage.frame(WindowKey::Main, &[Event::PointerMoved(at)]);
+        }
+        stage.frame(WindowKey::Main, &[button(to, false)]);
+        stage.settle();
+    }
+
+    #[test]
+    fn cards_are_selected_with_the_mouse_and_the_keyboard() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = stage(folder.path());
+        assert_eq!(selected(&mut stage), ["A"]);
+        stage.click(FIRST + vec2(NEXT, 0.0));
+        assert_eq!(selected(&mut stage), ["B"]);
+        key(&mut stage, Key::ArrowRight);
+        assert_eq!(selected(&mut stage), ["C"]);
+        // There is no other row.
+        for (pressed, name) in [(Key::ArrowUp, "C"), (Key::ArrowLeft, "B"), (Key::Home, "A"), (Key::End, "C")] {
+            key(&mut stage, pressed);
+            assert_eq!(selected(&mut stage), [name], "{pressed:?}");
+        }
+        // The other pages keep the selection for the bar.
+        stage.click((100.0, 120.0));
+        assert_eq!(stage.app.main.page(), Page::AutoRejoin);
+        assert_eq!(selected(&mut stage), ["C"]);
+    }
+
+    #[test]
+    fn cards_can_be_moved() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = stage(folder.path());
+        drag(&mut stage, FIRST, FIRST + vec2(2.0 * NEXT + 80.0, 0.0));
+        let names = |stage: &Stage| -> Vec<String> {
+            stage.app.core.store.accounts().into_iter().map(|account| account.username).collect()
+        };
+        assert!(stage.wait(|app| app.core.store.accounts()[0].username == "B"));
+        assert_eq!(names(&stage), ["B", "C", "A"]);
+    }
+
+    #[test]
+    fn only_the_head_moves_the_window() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = stage(folder.path());
+        let mut moves = |from: Pos2| {
+            drag(&mut stage, from, from + vec2(30.0, 60.0));
+            let commands = std::mem::take(&mut stage.windows.get_mut(&WindowKey::Main).unwrap().commands);
+            commands.contains(&egui::ViewportCommand::StartDrag)
+        };
+        for from in [pos2(500.0, 30.0), pos2(150.0, 30.0), pos2(500.0, 3.0)] {
+            assert!(moves(from), "{from}");
+        }
+        // Cards, the room below them, the menu and the bar.
+        for from in [FIRST, pos2(500.0, 450.0), pos2(100.0, 200.0), pos2(300.0, 578.0)] {
+            assert!(!moves(from), "{from}");
+        }
+    }
+
+    #[test]
+    fn a_game_is_picked_from_the_recent_ones() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = stage(folder.path());
+        stage.app.core.recent.add("123", "Some Game", "code", 10).unwrap();
+        stage.click((594.0, 578.0));
+        assert!(stage.app.core.menu_is_open());
+        // Above the bar: one game, a line and the menu that removes games.
+        stage.click((460.0, 560.0 - 3.0 - 23.0 - 5.0 - 12.0));
+        assert!(!stage.app.core.menu_is_open());
+        assert_eq!(stage.app.pages.accounts.place_id, "123");
+        assert_eq!(stage.app.pages.accounts.private_server, "code");
+    }
+}

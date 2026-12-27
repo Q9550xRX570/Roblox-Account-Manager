@@ -5,11 +5,39 @@ use std::rc::Rc;
 
 use egui::Color32;
 
+use crate::core::Settings;
 use crate::theme::{Palette, Rgb, Role, Theme};
 
 impl From<Rgb> for Color32 {
     fn from(color: Rgb) -> Self {
         Self::from_rgb(color.0, color.1, color.2)
+    }
+}
+
+/// The user can choose between two arrangements of the main window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Interface {
+    /// Title bar, menu, list and the actions next to it.
+    #[default]
+    Classic,
+    /// Round panels, accounts as cards and a bar at the bottom that starts them.
+    Modern,
+}
+
+impl Interface {
+    pub const SETTING: &str = "interface";
+    pub const ALL: [Self; 2] = [Self::Classic, Self::Modern];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Classic => "Classic",
+            Self::Modern => "Modern",
+        }
+    }
+
+    pub fn load(settings: &Settings) -> Self {
+        let name = settings.text(Self::SETTING);
+        Self::ALL.into_iter().find(|interface| interface.name() == name).unwrap_or_default()
     }
 }
 
@@ -54,11 +82,13 @@ pub struct Style {
 
     /// Background media is shown behind the interface.
     pub media: bool,
+    /// The interface with round corners and account cards, see [`Interface`].
+    pub modern: bool,
     pub palette: Palette,
 }
 
 impl Style {
-    pub fn new(palette: &Palette, media: bool) -> Self {
+    pub fn new(palette: &Palette, media: bool, interface: Interface) -> Self {
         let solid = |role: Role| Color32::from(palette[role]);
         let surface = |role: Role, alpha: u8| {
             let Rgb(r, g, b) = palette[role];
@@ -97,13 +127,19 @@ impl Style {
             solid_input: solid(Role::Input),
             solid_bg: solid(Role::Bg),
             media,
+            modern: interface == Interface::Modern,
             palette: *palette,
         }
+    }
+
+    /// Radius of the corners of something this high.
+    pub fn corner(&self, height: f32) -> f32 {
+        if self.modern { (height * 0.28).clamp(0.0, 10.0) } else { 0.0 }
     }
 }
 
 thread_local! {
-    static CURRENT: RefCell<Rc<Style>> = RefCell::new(Rc::new(Style::new(&Theme::default().colors, false)));
+    static CURRENT: RefCell<Rc<Style>> = RefCell::new(Rc::new(Style::new(&Theme::default().colors, false, Interface::Classic)));
 }
 
 /// The active colors. The interface runs on one thread.

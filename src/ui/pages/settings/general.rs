@@ -5,6 +5,7 @@ use crate::features::shortcuts::Place;
 use crate::say;
 use crate::ui::actions::tray;
 use crate::ui::app::{App, Core};
+use crate::ui::style::Interface;
 
 /// A shortcut that is on or off.
 #[derive(Clone, Copy, Default)]
@@ -35,6 +36,17 @@ impl General {
     }
 
     pub fn show(&mut self, form: &mut Form) {
+        form.section("INTERFACE");
+        let current = form.core.appearance.interface();
+        for (interface, hint) in [
+            (Interface::Classic, "The account list with its actions next to it."),
+            (Interface::Modern, "Round panels, accounts as cards and a bar at the bottom that starts them."),
+        ] {
+            if form.option(interface.name(), interface == current, hint) {
+                form.core.act(move |app| app.set_interface(interface));
+            }
+        }
+
         form.section("WINDOW");
         let hint = "Keep this window above all other windows.\nUseful when managing accounts alongside other apps.";
         if let Some(on) = form.setting("enable_topmost", false, "Always on Top", hint) {

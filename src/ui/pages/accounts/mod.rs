@@ -1,16 +1,21 @@
 //! The account list and everything that can be started from it.
 
+mod cells;
+mod modern;
+
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
 use egui::{Align2, Color32, CursorIcon, Key, PointerButton, Pos2, Rect, Sense, Ui, pos2, vec2};
 
+use cells::Cells;
+
 use crate::accounts::encryption::Method;
 use crate::accounts::list;
 use crate::features::games::Game;
 use crate::features::activity::Usage;
-use crate::ui::account_row::{AccountRow, ROW, SMALL, paint_avatar};
+use crate::ui::account_row::{AccountRow, SMALL, paint_avatar};
 use crate::ui::app::{Action, App, Core};
 use crate::ui::fonts::Font;
 use crate::ui::icons::Icon;
@@ -19,8 +24,8 @@ use crate::ui::pictures;
 use crate::ui::style::style;
 use crate::ui::text;
 use crate::ui::widgets::{
-    Field, Look, Menu, Scroll, SplitButton, area, button, clipped, combo_field, list_frame, pointer_over, strip,
-    tip,
+    Field, Look, Menu, SCROLL_BAR, Scroll, SplitButton, area, button, clipped, combo_field, list_frame, pointer_over,
+    strip, tip,
 };
 
 const RIGHT_PANEL: f32 = 208.0;
@@ -33,6 +38,8 @@ struct Row {
     name: String,
     note: String,
     user_id: String,
+    /// The name of its group, or nothing.
+    group: String,
     plus: bool,
     flagged: bool,
 }
@@ -143,6 +150,7 @@ impl AccountsPage {
                 name: account.username.clone(),
                 note: account.note.clone(),
                 user_id: account.user_id.clone(),
+                group: assignments.get(&account.username).cloned().unwrap_or_default(),
                 plus: account.roblox_plus == Some(true),
                 flagged: account.cookie_valid == Some(false),
             })
@@ -168,6 +176,9 @@ impl AccountsPage {
 
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
         self.update_rows(core);
+        if style().modern {
+            return self.cards(core, ui, rect);
+        }
         let split = rect.max.x - RIGHT_PANEL;
         self.center(core, ui, Rect::from_min_max(rect.min, pos2(split, rect.max.y)));
         self.right(core, ui, Rect::from_min_max(pos2(split, rect.min.y), rect.max));
@@ -201,6 +212,7 @@ impl AccountsPage {
         self.group_tabs(core, ui, area(left, top + 77.0, width, 30.0));
         let bottom = rect.max.y - 10.0 - 36.0;
         let list = Rect::from_min_max(pos2(left, top + 115.0), pos2(left + width, bottom - 8.0));
+        let list = list_frame(ui, list);
         self.list(core, ui, list);
 
         let add = SplitButton { text: "Add Account", icon: Icon::Plus, primary: false, tip: "" };
@@ -209,11 +221,7 @@ impl AccountsPage {
             core.act(|app| app.add_account(String::new()));
         }
         if let Some(at) = pressed.menu {
-            let mut menu: Menu<Action> = Menu::default();
-            menu.add("Import Cookie", Box::new(App::ask_for_cookies));
-            menu.add("Import User:Pass", Box::new(App::ask_for_passwords));
-            menu.add("Javascript", Box::new(App::ask_for_javascript));
-            core.open_menu(at, menu);
+            core.open_menu(at, Self::import_menu());
         }
         let remove = button("Remove").icon(Icon::Trash).font(Font::regular(12.0));
         if remove.show(ui, area(left + width - 86.0, bottom, 86.0, 36.0)).clicked() {
@@ -221,24 +229,44 @@ impl AccountsPage {
         }
     }
 
+    /// Other ways to add accounts.
+    fn import_menu() -> Menu<Action> {
+        let mut menu: Menu<Action> = Menu::default();
+        menu.add("Import Cookie", Box::new(App::ask_for_cookies));
+        menu.add("Import User:Pass", Box::new(App::ask_for_passwords));
+        menu.add("Javascript", Box::new(App::ask_for_javascript));
+        menu
+    }
+
+    /// Other ways to join a game.
+    fn join_menu() -> Menu<Action> {
+        let mut menu: Menu<Action> = Menu::default();
+        menu.add("Join User", Box::new(App::ask_for_user_to_join));
+        menu.add("Job ID", Box::new(App::ask_for_job_id));
+        menu.add("Small Server", Box::new(App::join_small_server));
+        menu
+    }
+
     fn group_tabs(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
         let mut tabs: Vec<(Option<&str>, f32)> = Vec::new();
-        let font = Font::regular(10.0);
+        let modern = style().modern;
+        let (font, height) = if modern { (Font::regular(11.0), 28.0) } else { (Font::regular(10.0), 22.0) };
+        let padding = if modern { 12.0 } else { 8.0 };
         let names = std::iter::once(None).chain(self.group_names.iter().map(|name| Some(name.as_str())));
         for name in names {
-            tabs.push((name, button(name.unwrap_or("All")).font(font).width(ui.painter())));
+            tabs.push((name, button(name.unwrap_or("All")).font(font).padding(padding).width(ui.painter())));
         }
-        let length = tabs.iter().map(|(_, width)| width + 4.0).sum::<f32>() + 24.0;
+        let length = tabs.iter().map(|(_, width)| width + 4.0).sum::<f32>() + height + 2.0;
         let mut picked = None;
         let mut menu_for = None;
-        strip(ui, "groups", rect, vec2(length, 22.0), |ui, corner| {
+        strip(ui, "groups", rect, vec2(length, height), |ui, corner| {
             let mut x = corner.x;
             for (name, width) in &tabs {
                 let tab = button(name.unwrap_or("All"))
                     .id(("group", name))
                     .look(Look::GroupTab(self.group.as_deref() == *name))
                     .font(font);
-                let response = tab.show(ui, area(x, corner.y, *width, 22.0));
+                let response = tab.show(ui, area(x, corner.y, *width, height));
                 if response.clicked() {
                     picked = Some(name.map(str::to_owned));
                 }
@@ -250,7 +278,7 @@ impl AccountsPage {
                 x += width + 4.0;
             }
             let add = button("+").look(Look::GroupTab(false)).font(font).padding(0.0).tip("Create new group");
-            if add.show(ui, area(x, corner.y, 24.0, 22.0)).clicked() {
+            if add.show(ui, area(x, corner.y, height + 2.0, height)).clicked() {
                 core.act(App::ask_for_new_group);
             }
         });
@@ -268,8 +296,8 @@ impl AccountsPage {
         }
     }
 
-    fn list(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
-        let inner = list_frame(ui, rect);
+    /// The accounts, as cards in the modern interface.
+    fn list(&mut self, core: &mut Core, ui: &mut Ui, inner: Rect) {
         let rows = self.rows.clone();
         let s = style();
         if rows.is_empty() {
@@ -286,17 +314,20 @@ impl AccountsPage {
         }
         let id = ui.scope_id().with("account list");
         let response = ui.interact(inner, id, Sense::click());
-        let mut scroll = Scroll::vertical(ui, "accounts", inner, rows.len() as f32 * ROW);
-        if let Some(row) = self.reveal.take() {
-            scroll.reveal(row as f32 * ROW, ROW);
+        let cards = Cells::cards(inner.width() - SCROLL_BAR, rows.len());
+        let length = if s.modern { cards.height() } else { Cells::list(0.0, rows.len()).height() };
+        let mut scroll = Scroll::vertical(ui, "accounts", inner, length);
+        let cells = if s.modern { cards } else { Cells::list(scroll.view.width(), rows.len()) };
+        if let Some(index) = self.reveal.take() {
+            let (top, height) = cells.row(index);
+            scroll.reveal(top, height);
         }
-        let origin = scroll.origin();
-        let row_at = |y: f32| (((y - origin.y) / ROW).floor().max(0.0) as usize).min(rows.len());
-        self.keys(core, ui, id);
-        self.mouse(core, ui, &rows, &scroll, &row_at, id);
+        let cells = cells.at(scroll.origin());
+        self.keys(core, ui, id, cells.columns);
+        self.mouse(core, ui, &rows, &scroll, &cells, id);
         if response.secondary_clicked()
             && let Some(at) = response.interact_pointer_pos()
-            && let Some(row) = rows.get(row_at(at.y))
+            && let Some(row) = cells.hit(at).map(|index| &rows[index])
             && scroll.view.contains(at)
         {
             ui.memory_mut(|memory| memory.request_focus(id));
@@ -308,17 +339,21 @@ impl AccountsPage {
 
         let activity = core.settings.flag("presence_indicator", false);
         clipped(ui, "accounts", scroll.view, |ui| {
-            let first = row_at(scroll.view.min.y);
+            let first = cells.nearest(scroll.view.min);
             for (index, row) in rows.iter().enumerate().skip(first) {
-                let place = area(origin.x, origin.y + index as f32 * ROW, scroll.view.width(), ROW);
+                let place = cells.place(index);
                 if place.min.y > scroll.view.max.y {
                     break;
                 }
                 let selected = self.selected.contains(&row.name);
                 let usage = activity.then(|| self.activity.get(&row.name)).flatten();
-                paint_row(core, ui, place, row, selected, usage);
+                if s.modern {
+                    modern::paint_card(core, ui, place, row, selected, usage);
+                } else {
+                    paint_row(core, ui, place, row, selected, usage);
+                }
             }
-            self.drop_mark(ui, &scroll, rows.len());
+            self.drop_mark(ui, &cells);
         });
         scroll.finish(ui);
     }
@@ -350,13 +385,14 @@ impl AccountsPage {
         self.sort_selection();
     }
 
-    fn keys(&mut self, core: &Core, ui: &Ui, id: egui::Id) {
+    fn keys(&mut self, core: &Core, ui: &Ui, id: egui::Id, columns: usize) {
         if !ui.memory(|memory| memory.has_focus(id)) || core.menu_is_open() {
             return;
         }
         let several = core.settings.flag("enable_multi_select", false);
         ui.memory_mut(|memory| {
-            let filter = egui::EventFilter { vertical_arrows: true, ..Default::default() };
+            let filter =
+                egui::EventFilter { vertical_arrows: true, horizontal_arrows: columns > 1, ..Default::default() };
             memory.set_focus_lock_filter(id, filter);
         });
         let last = self.rows.len().saturating_sub(1);
@@ -367,14 +403,19 @@ impl AccountsPage {
             .unwrap_or(0);
         let (target, shift, all) = ui.input(|input| {
             let pressed = |key| input.key_pressed(key);
+            let up = |rows: usize| current - rows.min(current / columns) * columns;
             let target = if pressed(Key::ArrowDown) {
-                Some(current + 1)
+                Some(current + columns)
             } else if pressed(Key::ArrowUp) {
+                Some(up(1))
+            } else if pressed(Key::ArrowRight) && columns > 1 {
+                Some(current + 1)
+            } else if pressed(Key::ArrowLeft) && columns > 1 {
                 Some(current.saturating_sub(1))
             } else if pressed(Key::PageDown) {
-                Some(current + 10)
+                Some(current + 10 * columns)
             } else if pressed(Key::PageUp) {
-                Some(current.saturating_sub(10))
+                Some(up(10))
             } else if pressed(Key::Home) {
                 Some(0)
             } else if pressed(Key::End) {
@@ -405,7 +446,7 @@ impl AccountsPage {
         ui: &Ui,
         rows: &[Row],
         scroll: &Scroll,
-        row_at: &impl Fn(f32) -> usize,
+        cells: &Cells,
         id: egui::Id,
     ) {
         const HOLD: f64 = 0.2;
@@ -423,7 +464,7 @@ impl AccountsPage {
         let Some(pointer) = pointer else { return };
         if pressed && pointer_over(ui, scroll.view) && !core.menu_is_open() {
             ui.memory_mut(|memory| memory.request_focus(id));
-            let Some(row) = rows.get(row_at(pointer.y)) else {
+            let Some(row) = cells.hit(pointer).map(|index| &rows[index]) else {
                 if several && !modifiers.command && !modifiers.shift {
                     self.selected.clear();
                 }
@@ -466,20 +507,20 @@ impl AccountsPage {
         if !down {
             let Some(press) = self.press.take() else { return };
             if press.dragging && moved > SLOP {
-                self.drop(core, rows, insert_position(rows.len(), pointer.y - scroll.origin().y));
+                self.drop(core, rows, cells.drop_at(pointer).0);
             } else if press.on_selection && !press.selecting {
                 self.select_only(&press.name);
             }
             return;
         }
         if press.sweeping {
-            let name = rows[row_at(pointer.y).min(rows.len() - 1)].name.clone();
+            let name = rows[cells.nearest(pointer).min(rows.len() - 1)].name.clone();
             if several {
                 self.select_range(&name);
             } else {
                 self.select_only(&name);
             }
-            self.scroll_at_edge(ui, pointer, scroll, row_at, rows.len());
+            self.scroll_at_edge(ui, pointer, scroll, cells, rows.len());
             return;
         }
         if press.dragging {
@@ -491,7 +532,7 @@ impl AccountsPage {
             drag_note(ui, &label, Font::semibold(12.0), |painter, slot| {
                 paint_avatar(core, painter, slot, user_id.as_deref().unwrap_or(""));
             });
-            self.scroll_at_edge(ui, pointer, scroll, row_at, rows.len());
+            self.scroll_at_edge(ui, pointer, scroll, cells, rows.len());
             ui.ctx().request_repaint();
         }
     }
@@ -501,14 +542,14 @@ impl AccountsPage {
         ui: &Ui,
         pointer: Pos2,
         scroll: &Scroll,
-        row_at: &impl Fn(f32) -> usize,
+        cells: &Cells,
         rows: usize,
     ) {
         const EDGE: f32 = 12.0;
         if pointer.y < scroll.view.min.y + EDGE {
-            self.reveal = Some(row_at(scroll.view.min.y).saturating_sub(1));
+            self.reveal = Some(cells.nearest(scroll.view.min).saturating_sub(cells.columns));
         } else if pointer.y > scroll.view.max.y - EDGE {
-            self.reveal = Some((row_at(scroll.view.max.y) + 1).min(rows - 1));
+            self.reveal = Some((cells.nearest(scroll.view.left_bottom()) + cells.columns).min(rows - 1));
         } else {
             return;
         }
@@ -516,17 +557,12 @@ impl AccountsPage {
     }
 
     /// The line that shows where moved accounts go.
-    fn drop_mark(&self, ui: &Ui, scroll: &Scroll, rows: usize) {
+    fn drop_mark(&self, ui: &Ui, cells: &Cells) {
         let Some(pointer) = ui.input(|input| input.pointer.latest_pos()) else { return };
         if !self.press.as_ref().is_some_and(|press| press.dragging) {
             return;
         }
-        let target = insert_position(rows, pointer.y - scroll.origin().y);
-        let mut y = scroll.origin().y + target as f32 * ROW - 1.0;
-        if target == rows {
-            y -= 1.0;
-        }
-        ui.painter().rect_filled(area(scroll.view.min.x, y, scroll.view.width(), 2.0), 0.0, style().accent);
+        ui.painter().rect_filled(cells.drop_at(pointer).1, 0.0, style().accent);
     }
 
     fn drop(&mut self, core: &mut Core, rows: &[Row], target: usize) {
@@ -630,11 +666,7 @@ impl AccountsPage {
             core.act(App::join_place);
         }
         if let Some(at) = pressed.menu {
-            let mut menu: Menu<Action> = Menu::default();
-            menu.add("Join User", Box::new(App::ask_for_user_to_join));
-            menu.add("Job ID", Box::new(App::ask_for_job_id));
-            menu.add("Small Server", Box::new(App::join_small_server));
-            core.open_menu(at, menu);
+            core.open_menu(at, Self::join_menu());
         }
 
         muted(ui, at(243.0, 26.0), "Recent games");
@@ -707,7 +739,7 @@ impl AccountsPage {
         self.private_server = private_server.to_owned();
     }
 
-    fn recent_games(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+    fn update_recent(&mut self, core: &Core) {
         let limit = core.settings.integer("max_recent_games", 10, 5..=50);
         let key = (core.recent.version(), limit);
         if self.recent_key != Some(key) {
@@ -715,6 +747,10 @@ impl AccountsPage {
             self.recent = core.recent.list(limit as usize);
             self.recent_selected = None;
         }
+    }
+
+    fn recent_games(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        self.update_recent(core);
         let inner = list_frame(ui, rect);
         let s = style();
         let games = std::mem::take(&mut self.recent);
@@ -768,10 +804,6 @@ impl Copied {
             Self::Cookie => "cookie",
         }
     }
-}
-
-fn insert_position(rows: usize, y: f32) -> usize {
-    ((y / ROW).round().max(0.0) as usize).min(rows)
 }
 
 fn paint_row(core: &Core, ui: &Ui, rect: Rect, row: &Row, selected: bool, usage: Option<&Usage>) {

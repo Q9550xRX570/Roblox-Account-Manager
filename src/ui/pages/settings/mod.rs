@@ -94,7 +94,9 @@ impl SettingsPage {
         let line = area(rect.max.x - 1.0, rect.min.y, 1.0, rect.height());
         ui.painter().rect_filled(line, 0.0, s.line);
         let title = area(rect.min.x + 12.0, rect.min.y + 10.0, rect.width(), 12.0);
-        text::spaced(ui.painter(), title, "Settings", Font::bold(9.0), s.muted);
+        if !s.modern {
+            text::spaced(ui.painter(), title, "Settings", Font::bold(9.0), s.muted);
+        }
         for (index, section) in Section::ALL.into_iter().enumerate() {
             let checked = section == self.section;
             let place = area(rect.min.x, rect.min.y + 30.0 + index as f32 * 36.0, rect.width(), 34.0);

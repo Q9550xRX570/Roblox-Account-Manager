@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::app::Tasks;
 use super::background::Player;
-use super::style::{Style, set_style};
+use super::style::{Interface, Style, set_style};
 use crate::core::{Failure, Settings};
 use crate::say;
 use crate::theme::{Library, Theme, ThemeError};
@@ -13,6 +13,7 @@ use crate::theme::{Library, Theme, ThemeError};
 pub struct Appearance {
     pub library: Arc<Library>,
     theme: Theme,
+    interface: Interface,
     pub background: Player,
     /// The background of the theme could not be shown.
     failed: bool,
@@ -22,6 +23,7 @@ pub struct Appearance {
 
 impl Appearance {
     pub fn new(data_dir: &Path, settings: Settings, tasks: &Tasks) -> Self {
+        let interface = Interface::load(&settings);
         let library = Arc::new(Library::new(data_dir, settings));
         let (pictures, failures) = (tasks.clone(), tasks.clone());
         let background = Player::new(
@@ -29,7 +31,7 @@ impl Appearance {
             move |path, text| failures.post(move |app| app.background_failed(&path, text)),
         );
         let theme = library.startup();
-        let mut appearance = Self { library, theme, background, failed: false, chosen: false };
+        let mut appearance = Self { library, theme, interface, background, failed: false, chosen: false };
         appearance.background.show(&appearance.theme.background);
         appearance.update_style();
         appearance
@@ -45,7 +47,16 @@ impl Appearance {
     }
 
     fn update_style(&self) {
-        set_style(Style::new(&self.theme.colors, self.has_media()));
+        set_style(Style::new(&self.theme.colors, self.has_media(), self.interface));
+    }
+
+    pub fn interface(&self) -> Interface {
+        self.interface
+    }
+
+    pub fn set_interface(&mut self, interface: Interface) {
+        self.interface = interface;
+        self.update_style();
     }
 
     /// Shows a theme without remembering it.
