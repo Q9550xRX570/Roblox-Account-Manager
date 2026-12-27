@@ -157,7 +157,8 @@ impl Library {
         if fs::metadata(&path)?.len() > LARGEST_DOCUMENT || is_link(&path) {
             return Err(ThemeError::new("The saved theme manifest is linked or too large.").into());
         }
-        let mut theme = Theme::from_json(&serde_json::from_slice(&fs::read(&path)?)?)?;
+        let document = atomic::read(&path)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        let mut theme = Theme::from_json(&serde_json::from_slice(&document)?)?;
         if theme.id != id {
             let text = "The theme ID does not match its folder. Keep the file for recovery.";
             return Err(ThemeError::new(text).into());
@@ -381,6 +382,13 @@ impl Library {
         }
     }
 
+    /// The colors of the chosen theme before the program has started. Changes nothing.
+    pub fn first_colors(&self) -> Palette {
+        let active = self.settings.text(ACTIVE);
+        let theme = if active.is_empty() { None } else { self.load(&active).ok() };
+        theme.unwrap_or_default().colors
+    }
+
     /// The theme the program starts with.
     pub fn startup(&self) -> Theme {
         let _files = self.lock();
@@ -394,8 +402,13 @@ impl Library {
             }
         }
         let active = self.settings.get(ACTIVE).unwrap_or_else(|| DEFAULT_ID.into());
-        self.read(active.as_str().unwrap_or_default()).unwrap_or_else(|error| {
+        let active = active.as_str().unwrap_or_default();
+        self.read(active).unwrap_or_else(|error| {
             self.add_issue(format!("The selected theme is unavailable; Default is active: {error}"));
+            // Another program can have the file open right now. Then the choice is still right.
+            if self.folder(active).is_ok_and(|folder| atomic::read(&folder.join(DOCUMENT)).is_err()) {
+                return Theme::default();
+            }
             if let Err(error) = self.select(DEFAULT_ID) {
                 self.add_issue(error.0);
             }
@@ -743,6 +756,26 @@ mod tests {
         assert!(issues[0].starts_with("The selected theme is unavailable; Default is active"), "{issues:?}");
         assert!(issues[1].starts_with(&format!("Theme {} is unavailable", saved.id)), "{issues:?}");
         assert!(place.document(&saved.id).exists());
+    }
+
+    #[test]
+    fn a_theme_that_cannot_be_read_now_stays_chosen() {
+        let place = place();
+        let saved = place.library.save(&place.draft(false), None).unwrap();
+        let values = json!({ACTIVE: saved.id, MIGRATED: 1}).as_object().unwrap().clone();
+        place.settings.replace(values).unwrap();
+        assert_eq!(place.library.first_colors(), saved.colors);
+        // Reading a folder fails like reading a file that another program has open.
+        let document = place.document(&saved.id);
+        let content = fs::read(&document).unwrap();
+        fs::remove_file(&document).unwrap();
+        fs::create_dir(&document).unwrap();
+        assert_eq!(place.library.startup(), Theme::default());
+        assert_eq!(place.library.first_colors(), Theme::default().colors);
+        assert_eq!(place.settings.text(ACTIVE), saved.id);
+        fs::remove_dir(&document).unwrap();
+        fs::write(&document, content).unwrap();
+        assert_eq!(place.library.startup().id, saved.id);
     }
 
     fn with_old_settings(values: Value) -> Place {
