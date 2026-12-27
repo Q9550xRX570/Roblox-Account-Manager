@@ -2,8 +2,8 @@
 
 use std::ops::RangeInclusive;
 
-use egui::text::{CCursor, CCursorRange, LayoutJob};
-use egui::{Align2, AsIdSalt, Color32, IdSalt, Key, Rect, Response, Sense, TextEdit, TextFormat, Ui, pos2, vec2};
+use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
+use egui::{Align2, AsIdSalt, IdSalt, Key, Rect, Response, Sense, TextEdit, Ui, pos2, vec2};
 
 use super::scroll::{Scroll, clipped, pointer_over};
 use super::{area, framed, tip};
@@ -151,6 +151,7 @@ impl<'a> Field<'a> {
         } else {
             &mut *self.text
         };
+        let view = View::new(ui, id, content, self.secret, self.font, inner);
         let edit = TextEdit::singleline(content)
             .id(id)
             .font(self.font.id())
@@ -161,11 +162,12 @@ impl<'a> Field<'a> {
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
             .align(Align2::LEFT_CENTER)
-            .desired_width(inner.width())
-            .min_size(inner.size());
+            .desired_width(view.rect.width())
+            .min_size(view.rect.size());
         // The whole field takes clicks, not only the text.
         let around = ui.interact(rect, id.with("around"), Sense::click());
-        let response = clipped(ui, self.salt, inner, |ui| ui.put(inner, edit));
+        let response = clipped(ui, self.salt, inner, |ui| ui.put(view.rect, edit));
+        view.follow_cursor(ui, id, content, self.secret, self.font, inner);
         if self.focus || around.clicked() {
             response.request_focus();
         }
@@ -191,6 +193,52 @@ impl<'a> Field<'a> {
         tip(ui, &around.union(response.clone()), self.tip);
         edit_menu(ui, &response, self.enabled, self.read_only, self.secret);
         response
+    }
+}
+
+/// Which part of a long text is visible.
+struct View {
+    /// Place of the whole text, with the parts that are cut off.
+    rect: Rect,
+    offset: f32,
+}
+
+/// Width of the text as it is painted.
+fn painted_width(ui: &Ui, text: &str, secret: bool, font: Font) -> f32 {
+    if secret {
+        text::width(ui.painter(), &"\u{2022}".repeat(text.chars().count()), font)
+    } else {
+        text::width(ui.painter(), text, font)
+    }
+}
+
+impl View {
+    fn new(ui: &Ui, id: egui::Id, text: &str, secret: bool, font: Font, inner: Rect) -> Self {
+        let width = (painted_width(ui, text, secret, font).ceil() + 2.0).max(inner.width());
+        let most = width - inner.width();
+        let known: Option<(f32, usize)> = ui.data(|data| data.get_temp(id.with("view")));
+        // A text that was not typed is shown from its end, where the cursor would be.
+        let offset = known.filter(|(_, length)| *length == text.len()).map_or(most, |(offset, _)| offset.min(most));
+        let rect = Rect::from_min_size(inner.min - vec2(offset, 0.0), vec2(width, inner.height()));
+        Self { rect, offset }
+    }
+
+    /// Moves the text so that the cursor stays visible.
+    fn follow_cursor(&self, ui: &Ui, id: egui::Id, text: &str, secret: bool, font: Font, inner: Rect) {
+        let mut offset = self.offset;
+        let cursor = ui
+            .memory(|memory| memory.has_focus(id))
+            .then(|| TextEdit::load_state(ui.ctx(), id)?.cursor.char_range())
+            .flatten();
+        if let Some(cursor) = cursor {
+            let before: String = text.chars().take(cursor.primary.index.0).collect();
+            let x = painted_width(ui, &before, secret, font);
+            offset = offset.clamp((x + 2.0 - inner.width()).max(0.0), x);
+        }
+        if offset != self.offset {
+            ui.ctx().request_repaint();
+        }
+        ui.data_mut(|data| data.insert_temp(id.with("view"), (offset, text.len())));
     }
 }
 
@@ -221,15 +269,19 @@ fn edit_menu(ui: &Ui, response: &Response, enabled: bool, read_only: bool, secre
     let state = TextEdit::load_state(ui.ctx(), response.id).unwrap_or_default();
     let selected = state.cursor.char_range().is_some_and(|range| !range.is_empty());
     let mut menu = Menu::default();
-    menu.add("Undo", Edit::Undo).enabled(!read_only);
-    menu.add("Redo", Edit::Redo).enabled(!read_only);
+    if !read_only {
+        menu.add("Undo", Edit::Undo).shortcut("Ctrl+Z");
+        menu.add("Redo", Edit::Redo).shortcut("Ctrl+Y");
+        menu.line();
+        menu.add("Cut", Edit::Cut).shortcut("Ctrl+X").enabled(selected && !secret);
+    }
+    menu.add("Copy", Edit::Copy).shortcut("Ctrl+C").enabled(selected && !secret);
+    if !read_only {
+        menu.add("Paste", Edit::Paste).shortcut("Ctrl+V");
+        menu.add("Delete", Edit::Delete).enabled(selected);
+    }
     menu.line();
-    menu.add("Cut", Edit::Cut).enabled(selected && !read_only && !secret);
-    menu.add("Copy", Edit::Copy).enabled(selected && !secret);
-    menu.add("Paste", Edit::Paste).enabled(!read_only);
-    menu.add("Delete", Edit::Delete).enabled(selected && !read_only);
-    menu.line();
-    menu.add("Select All", Edit::SelectAll);
+    menu.add("Select All", Edit::SelectAll).shortcut("Ctrl+A");
     let open_slot = slot.with("open");
     let open = ui
         .data(|data| data.get_temp::<Shared<OpenMenu<Edit>>>(open_slot))
@@ -351,10 +403,21 @@ impl<'a> TextArea<'a> {
         } else {
             &mut *self.text
         };
+        let mut layout = |ui: &Ui, text: &dyn egui::TextBuffer, width: f32| {
+            let format = TextFormat {
+                font_id: self.font.id(),
+                color: s.text,
+                line_height: Some(self.font.line_height()),
+                ..Default::default()
+            };
+            let mut job = LayoutJob::single_section(text.as_str().to_owned(), format);
+            job.wrap.max_width = width;
+            ui.painter().layout_job(job)
+        };
         let edit = TextEdit::multiline(content)
             .id(id)
             .font(self.font.id())
-            .text_color(s.text)
+            .layouter(&mut layout)
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
             .desired_width(width)
@@ -516,9 +579,4 @@ impl<'a> NumberField<'a> {
         }
         *value != before
     }
-}
-
-/// A piece of text with one color, for rich labels.
-pub fn colored(job: &mut LayoutJob, text: &str, font: Font, color: Color32) {
-    job.append(text, 0.0, TextFormat { font_id: font.id(), color, ..Default::default() });
 }

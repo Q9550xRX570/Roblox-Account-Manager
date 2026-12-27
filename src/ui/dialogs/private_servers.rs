@@ -9,7 +9,7 @@ use crate::ui::app::{App, Core};
 use crate::ui::fonts::Font;
 use crate::ui::style::style;
 use crate::ui::text::{self, Elide};
-use crate::ui::widgets::{FIELD_FONT, Field, Rows, area, combo, framed, tip};
+use crate::ui::widgets::{FIELD_FONT, Field, Rows, area, combo, tip};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Use {
@@ -179,22 +179,18 @@ impl PrivateServers {
     fn table(&mut self, ui: &mut Ui, rect: Rect) {
         const HEADER: f32 = 25.0;
         let s = style();
-        framed(ui.painter(), rect, s.panel, s.line);
-        let inner = rect.shrink(2.0);
-        let status = 60.0;
-        let game = ((inner.width() - status) / 2.0).floor();
+        let inner = rect.shrink(1.0);
+        ui.painter().rect_filled(inner, 3.0, s.input);
+        let third = (inner.width() / 3.0).floor();
         let columns = [
-            (inner.min.x, game),
-            (inner.min.x + game, inner.width() - status - game),
-            (inner.max.x - status, status),
+            (inner.min.x, third),
+            (inner.min.x + third, third),
+            (inner.min.x + 2.0 * third, inner.width() - 2.0 * third),
         ];
         let header = area(inner.min.x, inner.min.y, inner.width(), HEADER);
-        ui.painter().rect_filled(header, 0.0, s.input);
         for ((x, width), name) in columns.into_iter().zip(["Game", "Server Name", "Status"]) {
-            let cell = area(x + 6.0, header.min.y, width - 8.0, HEADER);
+            let cell = area(x + 5.0, header.min.y, width - 8.0, HEADER);
             text::label(ui.painter(), cell, Align2::LEFT_CENTER, name, FIELD_FONT, s.text);
-            let line = area(x + width - 1.0, header.min.y, 1.0, HEADER);
-            ui.painter().rect_filled(line, 0.0, s.line);
         }
         let list = Rect::from_min_max(pos2(inner.min.x, header.max.y), inner.max);
         let servers = &self.servers;
@@ -210,7 +206,7 @@ impl PrivateServers {
             }
             let state = if server.active { "Active" } else { "Inactive" };
             for ((x, width), value) in columns.into_iter().zip([&server.game, &server.name, state]) {
-                let cell = area(x + 6.0, row.min.y, width - 10.0, row.height());
+                let cell = area(x + 5.0, row.min.y, width - 10.0, row.height());
                 let elide = Elide::Right;
                 text::elided(ui.painter(), cell, Align2::LEFT_CENTER, value, FIELD_FONT, s.text, elide);
             }

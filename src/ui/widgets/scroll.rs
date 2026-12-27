@@ -78,6 +78,11 @@ impl Scroll {
         self.state.target = None;
     }
 
+    pub fn move_by(&mut self, distance: f32) {
+        self.state.offset = (self.state.offset + distance).clamp(0.0, self.limit());
+        self.state.target = None;
+    }
+
     pub fn at_end(&self) -> bool {
         self.state.offset >= self.limit() - 1.0
     }

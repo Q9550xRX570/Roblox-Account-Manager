@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::files::FileRequest;
-use super::process::Identity;
+use super::process::Running;
 
 pub mod machine;
 
@@ -41,10 +41,22 @@ pub fn choose_file(_request: &FileRequest, _owner: isize) -> Option<PathBuf> {
     None
 }
 
-pub fn processes(_names: &[&str]) -> Vec<Identity> {
+pub fn processes(_names: &[&str]) -> Vec<Running> {
     Vec::new()
 }
 
 pub fn kill_process(_pid: u32) -> Result<(), String> {
     Err("Not available on this system.".into())
+}
+
+pub fn command_line(_pid: u32) -> Option<String> {
+    None
+}
+
+pub fn description(_pid: u32) -> Option<String> {
+    None
+}
+
+pub fn trim_memory(_pid: u32) -> bool {
+    false
 }

@@ -17,6 +17,8 @@ use skrifa::outline::{
 };
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 
+use super::fonts::PaintedFont;
+
 /// How the display wants text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Smoothing {
@@ -41,6 +43,8 @@ pub struct Bitmap {
 
 struct Face {
     data: egui::FontData,
+    /// How far the letters lean to the right, per pixel of height.
+    slant: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -67,12 +71,12 @@ pub struct GlyphPainter {
 const MAX_CACHED: usize = 6000;
 
 impl GlyphPainter {
-    pub fn new(fonts: Vec<(FontFamily, egui::FontData)>, smoothing: Smoothing, gamma: f32) -> Self {
+    pub fn new(fonts: Vec<PaintedFont>, smoothing: Smoothing, gamma: f32) -> Self {
         let mut faces = Vec::new();
         let mut families = HashMap::new();
-        for (family, data) in fonts {
-            families.insert(family, faces.len() as u16);
-            faces.push(Face { data });
+        for font in fonts {
+            families.insert(font.family, faces.len() as u16);
+            faces.push(Face { data: font.data, slant: if font.slanted { 0.2 } else { 0.0 } });
         }
         let to_linear = std::array::from_fn(|n| (n as f32 / 255.0).powf(gamma));
         let from_linear = (0..=4096u32)
@@ -123,7 +127,7 @@ impl GlyphPainter {
 
     fn rasterize(&mut self, face: u16, glyph: GlyphId, size: f32, shift: f32) -> Bitmap {
         let empty = Bitmap { left: 0, top: 0, width: 0, height: 0, coverage: Vec::new() };
-        let data = &self.faces[face as usize].data;
+        let Face { data, slant } = &self.faces[face as usize];
         let Ok(font) = FontRef::from_index(data.bytes(), data.index) else { return empty };
         let outlines = font.outline_glyphs();
         let Some(outline) = outlines.get(glyph) else { return empty };
@@ -155,6 +159,7 @@ impl GlyphPainter {
                 return empty;
             }
         }
+        path.lean(*slant);
         path.rasterize(shift, self.smoothing)
     }
 
@@ -233,6 +238,16 @@ impl OutlinePen for Path {
 }
 
 impl Path {
+    fn lean(&mut self, slant: f32) {
+        self.close();
+        for (a, b) in &mut self.lines {
+            a[0] -= a[1] * slant;
+            b[0] -= b[1] * slant;
+        }
+        self.start = [0.0; 2];
+        self.at = [0.0; 2];
+    }
+
     fn rasterize(mut self, shift: f32, smoothing: Smoothing) -> Bitmap {
         self.close();
         let mut min = [f32::MAX; 2];

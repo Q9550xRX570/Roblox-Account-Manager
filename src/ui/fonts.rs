@@ -81,9 +81,10 @@ impl Font {
         FontId::new(self.size, self.weight.family())
     }
 
-    /// Whole pixels above the baseline, from the metrics of Segoe UI.
+    /// Whole pixels above the baseline, from the metrics of Segoe UI and Consolas.
     pub fn ascent(self) -> f32 {
-        (self.size * 2210.0 / 2048.0).round()
+        let units = if self.weight == Weight::Mono { 1884.0 } else { 2210.0 };
+        (self.size * units / 2048.0).round()
     }
 
     pub fn descent(self) -> f32 {
@@ -103,23 +104,24 @@ fn system_fonts_dir() -> Option<PathBuf> {
     Some(PathBuf::from(root).join("Fonts"))
 }
 
-fn load(dir: Option<&Path>, weight: Weight) -> FontData {
+/// The font file, and whether it is the one of the system.
+fn load(dir: Option<&Path>, weight: Weight) -> (FontData, bool) {
     if let Some(dir) = dir
         && let Ok(bytes) = std::fs::read(dir.join(weight.system_file()))
         && skrifa::FontRef::new(&bytes).is_ok()
     {
-        return FontData::from_owned(bytes);
+        return (FontData::from_owned(bytes), true);
     }
     if weight == Weight::Mono && !cfg!(windows) {
         for path in ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"] {
             if let Ok(bytes) = std::fs::read(path) {
-                return FontData::from_owned(bytes);
+                return (FontData::from_owned(bytes), true);
             }
         }
     }
     let mut bytes = weight.built_in().to_vec();
     use_segoe_line_height(&mut bytes);
-    FontData::from_owned(bytes)
+    (FontData::from_owned(bytes), false)
 }
 
 /// Selawik has the letter widths of Segoe UI but tighter lines. Give it the same line
@@ -138,17 +140,29 @@ fn use_segoe_line_height(font: &mut [u8]) {
     }
 }
 
-/// Fonts for egui, and the same fonts for [`super::glyphs::GlyphPainter`].
-pub fn load_all() -> (FontDefinitions, Vec<(FontFamily, FontData)>) {
+/// A font of the interface for [`super::glyphs::GlyphPainter`].
+pub struct PaintedFont {
+    pub family: FontFamily,
+    pub data: FontData,
+    /// The letters are upright in the file and have to be slanted.
+    pub slanted: bool,
+}
+
+/// Fonts for egui, and the same fonts for the painter.
+pub fn load_all() -> (FontDefinitions, Vec<PaintedFont>) {
     let dir = system_fonts_dir();
     let mut definitions = FontDefinitions::empty();
     let mut painted = Vec::new();
     for weight in Weight::ALL {
-        let data = load(dir.as_deref(), weight);
+        let (data, from_system) = load(dir.as_deref(), weight);
         let name = weight.system_file().to_owned();
         definitions.font_data.insert(name.clone(), Arc::new(data.clone()));
         definitions.families.insert(weight.family(), vec![name]);
-        painted.push((weight.family(), data));
+        painted.push(PaintedFont {
+            family: weight.family(),
+            data,
+            slanted: weight == Weight::Italic && !from_system,
+        });
     }
     (definitions, painted)
 }

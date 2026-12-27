@@ -28,6 +28,7 @@ pub struct MenuEntry<A> {
     checked: Option<bool>,
     kind: Kind<A>,
     tip: String,
+    shortcut: &'static str,
 }
 
 impl<A> MenuEntry<A> {
@@ -45,6 +46,12 @@ impl<A> MenuEntry<A> {
         self.tip = tip.to_owned();
         self
     }
+
+    /// Shows the keys that do the same.
+    pub fn shortcut(&mut self, keys: &'static str) -> &mut Self {
+        self.shortcut = keys;
+        self
+    }
 }
 
 /// The entries of a menu. `A` is what happens when one is picked.
@@ -60,7 +67,7 @@ impl<A> Default for Menu<A> {
 
 impl<A> Menu<A> {
     fn push(&mut self, text: String, kind: Kind<A>) -> &mut MenuEntry<A> {
-        self.entries.push(MenuEntry { text, enabled: true, checked: None, kind, tip: String::new() });
+        self.entries.push(MenuEntry { text, enabled: true, checked: None, kind, tip: String::new(), shortcut: "" });
         self.entries.last_mut().expect("just added")
     }
 
@@ -81,9 +88,14 @@ impl<A> Menu<A> {
     }
 
     fn size(&self, ui: &Ui) -> Vec2 {
-        let texts = self.entries.iter().map(|entry| text::width(ui.painter(), &entry.text, FONT).ceil());
+        let widest = |get: fn(&MenuEntry<A>) -> &str| {
+            let widths = self.entries.iter().map(|entry| text::width(ui.painter(), get(entry), FONT).ceil());
+            widths.fold(0.0, f32::max)
+        };
+        let shortcut = widest(|entry| entry.shortcut);
+        let room = if shortcut > 0.0 { shortcut + 20.0 } else { 0.0 };
         let height: f32 = self.entries.iter().map(MenuEntry::height).sum();
-        vec2(texts.fold(0.0, f32::max) + 34.0 + self.indent(), height + 6.0)
+        vec2(widest(|entry| &entry.text) + room + 34.0 + self.indent(), height + 6.0)
     }
 
     fn indent(&self) -> f32 {
@@ -291,6 +303,10 @@ fn paint<A>(ui: &Ui, menu: &Menu<A>, rect: Rect, marked: Option<usize>, tops: &m
         let color = if entry.enabled { s.text } else { s.muted };
         let label = Rect::from_min_max(pos2(row.min.x + 12.0 + indent, row.min.y), row.max);
         text::label(painter, label, Align2::LEFT_CENTER, &entry.text, FONT, color);
+        if !entry.shortcut.is_empty() {
+            let right = Rect::from_min_max(row.min, pos2(row.max.x - 20.0, row.max.y));
+            text::label(painter, right, Align2::RIGHT_CENTER, entry.shortcut, FONT, color);
+        }
         if entry.checked == Some(true) {
             let at = pos2(row.min.x + 14.0, row.center().y);
             let mark = vec![at + vec2(-4.0, 0.0), at + vec2(-1.5, 2.5), at + vec2(3.5, -3.0)];

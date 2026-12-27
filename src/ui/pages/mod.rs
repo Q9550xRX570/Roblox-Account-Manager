@@ -1,6 +1,7 @@
 //! The pages of the main window.
 
 pub mod accounts;
+pub mod console;
 
 use egui::{Rect, Ui};
 
@@ -64,16 +65,18 @@ impl Page {
 
 pub struct Pages {
     pub accounts: accounts::AccountsPage,
+    pub console: console::ConsolePage,
 }
 
 impl Pages {
     pub fn new(core: &Core) -> Self {
-        Self { accounts: accounts::AccountsPage::new(core) }
+        Self { accounts: accounts::AccountsPage::new(core), console: console::ConsolePage::new() }
     }
 
     pub fn show(&mut self, page: Page, core: &mut Core, ui: &mut Ui, rect: Rect) {
         clipped(ui, page, rect, |ui| match page {
             Page::Accounts => self.accounts.show(core, ui, rect),
+            Page::Console => self.console.show(core, ui, rect),
             _ => {}
         });
     }

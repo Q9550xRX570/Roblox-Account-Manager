@@ -24,9 +24,19 @@ impl Identity {
     }
 }
 
+/// A program at one moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Running {
+    pub identity: Identity,
+    /// Used memory in bytes.
+    pub memory: u64,
+    /// Processor time since the start, in units of 100 nanoseconds.
+    pub time: u64,
+}
+
 /// The running Roblox clients by their process ID.
 pub fn roblox_clients() -> BTreeMap<u32, Identity> {
-    processes(&[CLIENT]).into_iter().map(|identity| (identity.pid, identity)).collect()
+    processes(&[CLIENT]).into_iter().map(|running| (running.identity.pid, running.identity)).collect()
 }
 
 pub fn roblox_is_running() -> bool {

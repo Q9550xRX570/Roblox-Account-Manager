@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::save_failed;
 use crate::accounts::list;
-use crate::core::{Failure, Outcome};
+use crate::core::Outcome;
 use crate::features::cookies::{self, Status};
 use crate::features::creator::CreatorOptions;
 use crate::features::headless;
@@ -304,9 +304,4 @@ fn describe_check(names: &[String], results: &[Status]) -> String {
         count(Status::Invalid),
         count(Status::Unknown)
     )
-}
-
-/// A failure while an account was added.
-pub fn add_failed(message: impl Into<String>) -> Failure {
-    Failure::new("ACCOUNT_ADD_FAILED", "Account Could Not Be Added", message)
 }

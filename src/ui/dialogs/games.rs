@@ -409,7 +409,7 @@ impl GamesSelector {
             (cell.min.x + 8.0, cell.min.y + 142.0)
         };
         let room = cell.max.x - 8.0 - x;
-        let most = if self.list_view { 2 } else { 2 };
+        let most = 2;
         let mut lines = wrap(ui.ctx(), &game.name, title, room);
         lines.truncate(most);
         paint_lines(ui, x, y, &lines, title, s.text);
@@ -499,7 +499,7 @@ impl Dialog for GamesSelector {
         check_box(ui, area(16.0, bottom + 8.0, 66.0, 15.0), "List View", &mut self.list_view, true, "");
         let selected = if self.favorites_tab { &self.selected_favorite } else { &self.selected };
         let ready = selected.is_some() && (self.favorites_tab || self.wanted.is_none());
-        let button = dialog_button("Apply to Field").font(Font::semibold(11.0)).look(Look::Choice(true)).enabled(ready);
+        let button = dialog_button("Apply to Field").font(Font::semibold(11.0)).look(Look::Primary).enabled(ready);
         let width = button.width(ui.painter());
         let right = window.max.x - 16.0;
         apply |= button.show(ui, area(right - width, bottom, width, 32.0)).clicked();

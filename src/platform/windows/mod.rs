@@ -1,0 +1,73 @@
+//! Windows. Every unsafe call of the program is in this folder.
+
+use std::io;
+use std::os::windows::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TASKMODAL, MessageBoxW, SW_SHOWNORMAL,
+};
+use windows::core::{HSTRING, PCWSTR, w};
+
+mod files;
+pub mod machine;
+mod processes;
+
+pub use files::choose_file;
+pub use processes::{command_line, description, kill_process, processes, trim_memory};
+
+/// Hides the console window of a program that has one.
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+fn version() -> (u32, u32, u32) {
+    let mut info =
+        OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32, ..Default::default() };
+    // SAFETY: `info` is valid and tells its size.
+    let _ = unsafe { windows::Wdk::System::SystemServices::RtlGetVersion(&mut info) };
+    (info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber)
+}
+
+/// For example `Windows-11-10.0.22631`.
+pub fn system_name() -> String {
+    let (major, minor, build) = version();
+    let name = if major == 10 && build >= 22000 { 11 } else { major };
+    format!("Windows-{name}-{major}.{minor}.{build}")
+}
+
+/// An error window that works before and after the interface does.
+pub fn native_error(title: &str, message: &str) {
+    let style = MB_OK | MB_ICONERROR | MB_TASKMODAL | MB_SETFOREGROUND;
+    // SAFETY: both texts live until the window is closed.
+    unsafe { MessageBoxW(None, &HSTRING::from(message), &HSTRING::from(title), style) };
+}
+
+/// Starts a program without waiting for it.
+pub fn start_program(program: &Path, arguments: &[&str]) -> io::Result<()> {
+    Command::new(program)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map(drop)
+}
+
+/// Opens a link, a file or a folder with the program that is registered for it.
+pub fn open_link(link: &str) -> io::Result<()> {
+    let link = HSTRING::from(link);
+    // SAFETY: the text lives until the call returns.
+    let result = unsafe { ShellExecuteW(None, w!("open"), &link, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    // Values up to 32 are errors.
+    let code = result.0 as isize;
+    if code > 32 { Ok(()) } else { Err(io::Error::from_raw_os_error(code as i32)) }
+}
+
+/// The window the user works with.
+pub fn active_window() -> isize {
+    // SAFETY: has no requirements.
+    unsafe { GetForegroundWindow() }.0 as isize
+}

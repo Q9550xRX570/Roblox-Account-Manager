@@ -5,6 +5,7 @@ mod button;
 mod choice;
 mod field;
 mod list;
+mod log;
 pub mod motion;
 mod popup;
 mod scroll;
@@ -13,6 +14,7 @@ pub use button::{Button, Look, SplitButton, button};
 pub use choice::{check_box, radio, slider};
 pub use field::{FIELD_FONT, Field, NumberField, TextArea};
 pub use list::{Rows, list_frame};
+pub use log::LogView;
 pub use popup::{Menu, MenuEntry, MenuResult, OpenMenu, combo, combo_field, tip};
 pub use scroll::{SCROLL_BAR, Scroll, clipped, pointer_over};
 

@@ -141,6 +141,13 @@ impl Core {
         self.request(self.window, WindowRequest::Copy(text));
     }
 
+    /// Opens a web page in the browser of the system.
+    pub fn open_link(&mut self, link: &str) {
+        if let Err(error) = crate::platform::open_link(link) {
+            say!("[ERROR] Could not open {link}: {error}");
+        }
+    }
+
     /// Opens a menu in the window that is drawn now.
     pub fn open_menu(&mut self, at: egui::Pos2, menu: Menu<Action>) {
         if !menu.is_empty() {
@@ -214,6 +221,9 @@ impl App {
         let (sender, receiver) = channel();
         let settings = Settings::new(data_dir);
         let store = Arc::new(store);
+        let tasks = Tasks { sender, wake: Arc::new(wake) };
+        let console = tasks.clone();
+        diagnostics::set_console_wakeup(move || console.refresh());
         let core = Core {
             launcher: Arc::new(LaunchService::new(store.clone(), settings.clone())),
             cookies: Arc::new(CookieChecker::new(store.clone(), settings.clone())),
@@ -226,7 +236,7 @@ impl App {
             recent: Arc::new(RecentGames::open(data_dir)),
             favorites: Arc::new(Favorites::open(data_dir)),
             settings,
-            tasks: Tasks { sender, wake: Arc::new(wake) },
+            tasks,
             dialogs: Dialogs::default(),
             actions: Vec::new(),
             timers: Vec::new(),
@@ -325,6 +335,7 @@ impl Shell for App {
     fn tick(&mut self, now: Instant) -> Option<Instant> {
         diagnostics::pulse();
         self.run_jobs();
+        self.pages.console.update();
         self.run_timers(now)
     }
 

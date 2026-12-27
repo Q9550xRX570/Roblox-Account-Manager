@@ -683,7 +683,7 @@ impl AccountsPage {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
         if logo.clicked() {
-            crate::platform::open_link("https://discord.gg/SZaZU8zwZA");
+            core.open_link("https://discord.gg/SZaZU8zwZA");
         }
         self.recent_games(core, ui, at(277.0, 90.0 - (missing - 8.0).max(0.0)));
 

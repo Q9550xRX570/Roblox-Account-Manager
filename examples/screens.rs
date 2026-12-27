@@ -12,14 +12,22 @@ use std::time::Instant;
 
 use egui::{Event, Modifiers, PointerButton, Pos2, pos2};
 use ram::accounts::store::AccountStore;
+use ram::core::Failure;
 use ram::ui::app::App;
+use ram::ui::dialogs::{
+    AccountCreator, Choice, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
+    PrivateServers,
+};
 use ram::ui::headless::Headless;
 use ram::ui::host::Shell;
+use ram::ui::pages::Page;
 use ram::ui::raster::Backdrop;
 use ram::ui::window::WindowKey;
 
 struct Stage {
     app: App,
+    /// Only for measuring text.
+    ctx: egui::Context,
     windows: HashMap<WindowKey, Headless>,
     scale: f32,
     folder: PathBuf,
@@ -29,14 +37,14 @@ impl Stage {
     fn new(data_dir: &Path, folder: &Path, scale: f32) -> Self {
         let store = AccountStore::open(data_dir, None).expect("the data folder can be opened");
         let app = App::new(data_dir, store, || {});
-        Self { app, windows: HashMap::new(), scale, folder: folder.to_owned() }
+        let (ctx, _) = ram::ui::new_context();
+        Self { app, ctx, windows: HashMap::new(), scale, folder: folder.to_owned() }
     }
 
     /// Draws every window once. The events go to one of them.
     fn frame(&mut self, target: Option<WindowKey>, events: &[Event]) {
         self.app.tick(Instant::now());
-        let (ctx, _) = ram::ui::new_context();
-        let specs = self.app.windows(&ctx);
+        let specs = self.app.windows(&self.ctx);
         self.windows.retain(|key, _| specs.iter().any(|spec| spec.key == *key));
         for spec in specs {
             let window = self.windows.entry(spec.key).or_insert_with(|| Headless::new(spec.size, self.scale));
@@ -88,6 +96,16 @@ impl Stage {
         dialogs.max().map_or(WindowKey::Main, WindowKey::Dialog)
     }
 
+    fn dialog_picture(&mut self, name: &str, open: impl FnOnce(&mut App) + 'static) {
+        self.app.core.act(open);
+        self.app.run_actions();
+        self.settle();
+        let dialog = self.dialog();
+        self.save(dialog, name);
+        self.app.news(dialog, ram::ui::window::WindowNews::CloseRequested);
+        self.settle();
+    }
+
     fn save(&self, window: WindowKey, name: &str) {
         let path = self.folder.join(format!("{name}.png"));
         match self.windows.get(&window) {
@@ -106,8 +124,75 @@ fn main() {
     let mut stage = Stage::new(&data_dir, &folder, scale);
     stage.settle();
     stage.save(WindowKey::Main, "accounts");
+    menus(&mut stage);
+    dialogs(&mut stage);
+    pages(&mut stage);
+}
 
-    stage.click(610.0, 292.0);
-    let _ = stage.dialog();
-    stage.leave(WindowKey::Main);
+fn pages(stage: &mut Stage) {
+    ram::say!("[INFO] UI ready");
+    ram::say!("[INFO] Cookie validation on startup is turned off.");
+    ram::say!("[WARNING] Chromium status check failed: CHROMIUM_STATUS_FAILED: ConnectionError: offline reference run");
+    ram::say!("[SUCCESS] Launched Account1");
+    ram::say!("[ERROR] Something did not work");
+    ram::say!("A line without a level");
+    for (name, page) in [("page5", Page::Console)] {
+        stage.app.open_page(page);
+        stage.settle();
+        stage.save(WindowKey::Main, name);
+    }
+}
+
+/// Opens the menus of the Accounts page.
+fn menus(stage: &mut Stage) {
+    let right = PointerButton::Secondary;
+    let left = PointerButton::Primary;
+    for (name, x, y, button) in [
+        ("m_account", 260.0, 192.0, right),
+        ("m_account_invalid", 260.0, 444.0, right),
+        ("m_recent", 480.0, 345.0, right),
+        ("m_group", 230.0, 120.0, right),
+        ("m_nav", 80.0, 106.0, right),
+        ("m_page", 80.0, 400.0, right),
+        ("m_split0", 298.0, 492.0, left),
+        ("m_split1", 618.0, 249.0, left),
+        ("m_split2", 618.0, 492.0, left),
+    ] {
+        stage.press(WindowKey::Main, pos2(x, y), button);
+        stage.save(WindowKey::Main, name);
+        stage.click(500.0, 20.0);
+    }
+}
+
+fn dialogs(stage: &mut Stage) {
+    stage.dialog_picture("import_cookie", |app| app.core.open(ImportCookies::default()));
+    stage.dialog_picture("add_js", |app| app.core.open(Javascript::default()));
+    stage.dialog_picture("import_userpass", |app| app.core.open(ImportPasswords::default()));
+    stage.dialog_picture("edit_note", |app| {
+        app.core.open(Note::new("Edit note for 'Account1'", "Main".into(), |_, _| {}));
+    });
+    stage.dialog_picture("creator_basic", |app| app.core.open(AccountCreator::default()));
+    stage.dialog_picture("private_servers", |app| {
+        let dialog = PrivateServers::new(&app.core, Some("Account1"));
+        app.core.open(dialog);
+    });
+    stage.dialog_picture("games_grid", |app| {
+        let dialog = GamesSelector::new(&mut app.core);
+        app.core.open(dialog);
+    });
+    stage.dialog_picture("e_info", |app| app.core.open(Message::information("Account Creator", "Created 2/2 account(s).")));
+    stage.dialog_picture("e_error", |app| app.core.open(Message::error("Error", "Something did not work.")));
+    stage.dialog_picture("e_operation", |app| {
+        let failure = Failure::new("COOKIE_INVALID", "Cookie Is Invalid", "Roblox did not accept the cookie.")
+            .detail("Roblox answered with 401.")
+            .retryable();
+        app.core.open(Message::failure(&failure));
+    });
+    stage.dialog_picture("i_newgroup", |app| {
+        app.core.open(Input::new("New Group", "Group name:", "", |_, _| {}));
+    });
+    stage.dialog_picture("i_switchenc", |app| {
+        let options = vec!["Hardware".to_owned(), "Password".to_owned(), "None".to_owned()];
+        app.core.open(Choice::new("Switch Encryption", "Encryption method:", options, 0, |_, _| {}));
+    });
 }
