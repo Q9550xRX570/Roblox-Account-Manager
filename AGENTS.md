@@ -53,6 +53,7 @@ in the README). The port is the finished first step, now the user builds their o
 | `cargo build --locked --target x86_64-pc-windows-gnu` | Windows program for Wine |
 | `tools/pictures.sh <folder> [scale] [part]...` | Pictures of all windows, without a screen |
 | `tools/compare.py <before> <after>` | Which pictures have changed |
+| `tools/previews.sh` | Pictures of both interfaces for the first start, stored in `assets/interface` |
 | `tools/sheet.py <output> <columns> <picture>...` | Several pictures in one |
 | `tools/wine.sh <exe> <folder> [settings] < steps` | Clicks through the Windows program with Wine |
 | `tools/demo.py <folder>` | Data folder with invented accounts |

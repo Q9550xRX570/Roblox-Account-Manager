@@ -6,8 +6,9 @@
 //!
 //! Without the names of parts everything is drawn.
 
+use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use egui::{Event, Modifiers, PointerButton, Vec2, pos2, vec2};
 use ram::accounts::store::AccountStore;
@@ -19,12 +20,14 @@ use ram::ui::dialogs::{
     Choice, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
     PrivateServers, Update,
 };
-use ram::ui::headless::Stage;
+use ram::ui::headless::{Headless, Stage};
 use ram::ui::host::Shell;
 use ram::ui::pages::Page;
 use ram::ui::pages::settings::Section;
+use ram::ui::raster::Backdrop;
 use ram::ui::recorder::KeyInput;
-use ram::ui::style::Interface;
+use ram::ui::style::{Interface, style};
+use ram::ui::unlock::{PASSWORD, Unlock};
 use ram::ui::window::{WindowKey, WindowNews};
 
 struct Pictures {
@@ -112,8 +115,13 @@ fn main() {
         ("misc", misc),
         ("developer", developer),
         ("modern", modern),
+        ("modern_dialogs", modern_dialogs),
+        ("previews", previews),
+        ("setup", setup),
     ] {
-        if parts.is_empty() || parts.iter().any(|part| part == name) {
+        // The pictures the program contains are only made when they are asked for.
+        let is_extra = matches!(name, "previews" | "setup");
+        if parts.is_empty() && !is_extra || parts.iter().any(|part| part == name) {
             draw(&mut stage);
         }
     }
@@ -378,6 +386,86 @@ fn modern(stage: &mut Pictures) {
     stage.app.core.save_setting("narrow_menu", false);
     stage.app.set_interface(Interface::Classic);
     stage.settle();
+}
+
+/// The small windows in the modern interface.
+fn modern_dialogs(stage: &mut Pictures) {
+    stage.app.set_interface(Interface::Modern);
+    stage.settle();
+    dialogs(stage);
+    stage.dialog_picture("autohide_add", App::ask_for_auto_hide);
+    stage.dialog_picture("t_d_color", |app| {
+        let color = ram::theme::Rgb(0xFA, 0x45, 0x70);
+        app.core.open(ram::ui::dialogs::ColorPicker::new("Choose Accent", color, |_, _| {}));
+    });
+    stage.dialog_picture("q_wipe", App::ask_to_wipe);
+    stage.app.set_interface(Interface::Classic);
+    stage.settle();
+}
+
+/// The pictures of the interfaces the user can choose from, see `tools/previews.sh`.
+fn previews(stage: &mut Pictures) {
+    for (interface, size) in [(Interface::Classic, vec2(836.0, 520.0)), (Interface::Modern, vec2(900.0, 560.0))] {
+        stage.app.set_interface(interface);
+        stage.app.news(WindowKey::Main, WindowNews::Resized(size));
+        stage.settle();
+        stage.save(WindowKey::Main, &interface.name().to_lowercase());
+    }
+}
+
+/// The first start, with an empty data folder, and the password window.
+fn setup(pictures: &mut Pictures) {
+    for interface in Interface::ALL {
+        let data_dir = tempfile::tempdir().unwrap();
+        let store = AccountStore::open(data_dir.path(), None).expect("the data folder can be opened");
+        let mut app = App::new(data_dir.path(), store.into(), || {});
+        app.core.appearance.set_interface(interface);
+        let stage = Stage::new(app, pictures.scale);
+        let mut stage = Pictures { stage, scale: pictures.scale, folder: pictures.folder.clone() };
+        let name = interface.name().to_lowercase();
+        stage.settle();
+        stage.save(WindowKey::Main, &format!("{name}_1_interface"));
+        stage.app.choose_interface(interface);
+        stage.settle();
+        stage.save(WindowKey::Main, &format!("{name}_2_encryption"));
+        // Continue, the password is the first choice.
+        let right = stage.windows[&WindowKey::Main].image().dimensions();
+        let corner = vec2(right.0 as f32, right.1 as f32) / stage.scale;
+        stage.click(corner.to_pos2() - vec2(90.0, 50.0));
+        stage.save(WindowKey::Main, &format!("{name}_3_password"));
+        password_pictures(&stage, &name, data_dir.path());
+    }
+}
+
+/// The password window, a wrong answer and the window about a forgotten password.
+fn password_pictures(pictures: &Pictures, name: &str, data_dir: &Path) {
+    let mut unlock = Unlock::new(data_dir.to_owned(), || {});
+    let mut windows: HashMap<WindowKey, Headless> = HashMap::new();
+    let (ctx, _) = ram::ui::new_context();
+    let mut draw = |unlock: &mut Unlock, key: WindowKey, events: Vec<Event>| {
+        for events in events.into_iter().map(|event| vec![event]).chain([Vec::new(), Vec::new()]) {
+            for spec in unlock.windows(&ctx) {
+                let window = windows.entry(spec.key).or_insert_with(|| Headless::new(spec.size, pictures.scale));
+                window.resize(spec.size);
+                window.run(if spec.key == key { events.clone() } else { Vec::new() }, |ui| unlock.show(spec.key, ui));
+                window.skip_time(1.0);
+                window.paint(Backdrop::Color(style().solid_bg));
+            }
+        }
+        // The size of the newest window, for the next click.
+        unlock.windows(&ctx).last().map(|spec| spec.size).unwrap_or_default()
+    };
+    let click = |pos| {
+        let button =
+            |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        vec![Event::PointerMoved(pos), button(true), button(false)]
+    };
+    let question = WindowKey::Dialog(2);
+    let mut size = draw(&mut unlock, PASSWORD, Vec::new());
+    size.y -= 40.0;
+    draw(&mut unlock, PASSWORD, click(pos2(60.0, if name == "modern" { size.y } else { 98.0 })));
+    windows[&PASSWORD].image().save(pictures.folder.join(format!("{name}_password.png"))).unwrap();
+    windows[&question].image().save(pictures.folder.join(format!("{name}_forgot.png"))).unwrap();
 }
 
 fn developer(stage: &mut Pictures) {

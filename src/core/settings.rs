@@ -95,6 +95,11 @@ impl Settings {
         Ok(())
     }
 
+    /// Whether the saved values are known. Not when the file is there but cannot be read right now.
+    pub fn is_readable(&self) -> bool {
+        !self.fresh().unreadable
+    }
+
     pub fn load(&self) -> Map<String, Value> {
         self.fresh().values.clone()
     }
@@ -208,6 +213,7 @@ mod tests {
         fs::create_dir(&path).unwrap();
         let settings = Settings::new(folder.path());
         assert_eq!(settings.get("a"), None);
+        assert!(!settings.is_readable());
         assert!(settings.save("a", 1).is_err());
         fs::remove_dir(&path).unwrap();
         fs::write(&path, r#"{"a": 2, "b": 3}"#).unwrap();

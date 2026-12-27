@@ -2,7 +2,8 @@
 
 python3 tools/demo.py <folder> [width height] [more settings as JSON]
 
-Width and height are the size of the classic window. The modern one has `modern_window_size`.
+A setting with the value null is left out: {"interface": null} asks for the interface like the first start. Width and
+height are the size of the classic window. The modern one has `modern_window_size`.
 """
 
 import colorsys
@@ -70,15 +71,18 @@ def main():
     assignments = {name: group for group, names in GROUPS.items() for name in names}
     save("groups.json", {"groups": list(GROUPS), "assignments": assignments})
     save("recent_games.json", [{"place_id": i, "name": name, "private_server": server} for i, name, server in GAMES])
-    save("ui_settings.json", {
+    settings = {
         "active_theme": "builtin:default",
         "theme_migration_version": 1,
         "main_window_size": [width, height],
         "enable_multi_select": True,
         "last_place_id": GAMES[0][0],
         "presence_indicator": True,
+        # Without it the program asks for it first.
+        "interface": "Classic",
         **more,
-    })
+    }
+    save("ui_settings.json", {key: value for key, value in settings.items() if value is not None})
 
 
 main()

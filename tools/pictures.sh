@@ -3,14 +3,14 @@
 #
 # tools/pictures.sh <output folder> [scale] [part]...
 #
-# Parts are the ones of examples/screens.rs, `modern` has the modern interface. They run at the same time, each has
-# its own folder below the output folder. Compare two runs with tools/compare.py.
+# Parts are the ones of examples/screens.rs, `modern` and `modern_dialogs` have the modern interface. They run at the
+# same time, each has its own folder below the output folder. Compare two runs with tools/compare.py.
 set -e
 cd "$(dirname "$0")/.."
 output=${1:?an output folder}
 scale=${2:-1}
 parts=("${@:3}")
-[ ${#parts[@]} -gt 0 ] || parts=(accounts dialogs pages general roblox themes misc developer modern)
+[ ${#parts[@]} -gt 0 ] || parts=(accounts dialogs pages general roblox themes misc developer modern modern_dialogs)
 
 cargo build --quiet --locked --example screens
 running=()

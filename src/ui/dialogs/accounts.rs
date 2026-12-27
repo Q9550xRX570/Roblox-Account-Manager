@@ -5,17 +5,26 @@ use std::path::Path;
 
 use egui::{Align2, Ui, Vec2, vec2};
 
-use super::{ButtonRow, Dialog, Message};
+use super::{ButtonRow, Dialog, Message, modern, side_button};
 use crate::platform::files::FileRequest;
 use crate::say;
 use crate::ui::app::{App, Core};
 use crate::ui::fonts::Font;
+use crate::ui::pages::form::font;
+use crate::ui::pages::modern::with_scroll_bar;
 use crate::ui::style::style;
 use crate::ui::text;
-use crate::ui::widgets::{Field, Scroll, TextArea, area, button, clipped};
+use crate::ui::widgets::{Field, SCROLL_BAR, Scroll, TextArea, area, clipped};
 
 const LABEL: Font = Font::regular(11.0);
 const CODE: Font = Font::mono(11.0);
+
+// Explanations in the modern interface.
+const COOKIES: &str = "Paste one or more .ROBLOSECURITY cookies. The accounts they belong to are added.";
+const JAVASCRIPT: &str =
+    "A browser opens for the login. You can paste Javascript here that runs when the page has loaded.";
+const NOTE: &str = "The note is shown next to the name of the account.";
+const PASSWORDS: &str = "One account in each row, or a .txt file with lines like Username:Password.";
 
 fn label(ui: &Ui, rect: egui::Rect, text: &str) {
     text::label(ui.painter(), rect, Align2::LEFT_CENTER, text, LABEL, style().text);
@@ -32,18 +41,26 @@ impl Dialog for ImportCookies {
         "Import Cookie".into()
     }
 
-    fn size(&self, _ctx: &egui::Context) -> Vec2 {
+    fn size(&self, ctx: &egui::Context) -> Vec2 {
+        if style().modern {
+            return modern::size(440.0, modern::about_height(ctx, COOKIES, 440.0) + 96.0);
+        }
         vec2(480.0, 200.0)
     }
 
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
-        label(ui, area(16.0, 16.0, 448.0, 18.0), "Import Account from Cookie");
-        label(ui, area(16.0, 44.0, 448.0, 18.0), "Paste one or more .ROBLOSECURITY cookie(s) below:");
+        let place = if style().modern {
+            modern::about(ui, modern::body(ui), COOKIES)
+        } else {
+            label(ui, area(16.0, 16.0, 448.0, 18.0), "Import Account from Cookie");
+            label(ui, area(16.0, 44.0, 448.0, 18.0), "Paste one or more .ROBLOSECURITY cookie(s) below:");
+            area(16.0, 72.0, 448.0, 70.0)
+        };
         TextArea::new("cookies", &mut self.text)
             .placeholder("_|WARNING:-Cookie1 _|WARNING:-Cookie2")
             .font(CODE)
             .focus(!self.opened)
-            .show(ui, area(16.0, 72.0, 448.0, 70.0));
+            .show(ui, place);
         self.opened = true;
         match ButtonRow::wide(&["Import", "Cancel"]).show(ui, 464.0, 152.0) {
             Some(0) => {
@@ -71,19 +88,27 @@ impl Dialog for Javascript {
         "Add via Javascript".into()
     }
 
-    fn size(&self, _ctx: &egui::Context) -> Vec2 {
+    fn size(&self, ctx: &egui::Context) -> Vec2 {
+        if style().modern {
+            return modern::size(440.0, modern::about_height(ctx, JAVASCRIPT, 440.0) + 146.0);
+        }
         vec2(480.0, 260.0)
     }
 
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
-        label(ui, area(16.0, 16.0, 448.0, 15.0), "A browser will open for login.");
-        let hint = "Optionally paste Javascript to execute after the page loads:";
-        label(ui, area(16.0, 31.0, 448.0, 15.0), hint);
+        let place = if style().modern {
+            modern::about(ui, modern::body(ui), JAVASCRIPT)
+        } else {
+            label(ui, area(16.0, 16.0, 448.0, 15.0), "A browser will open for login.");
+            let hint = "Optionally paste Javascript to execute after the page loads:";
+            label(ui, area(16.0, 31.0, 448.0, 15.0), hint);
+            area(16.0, 56.0, 448.0, 146.0)
+        };
         TextArea::new("javascript", &mut self.text)
             .placeholder("// optional JS\nconsole.log('hello');")
             .font(CODE)
             .focus(!self.opened)
-            .show(ui, area(16.0, 56.0, 448.0, 146.0));
+            .show(ui, place);
         self.opened = true;
         match ButtonRow::wide(&["Open Browser", "Cancel"]).show(ui, 464.0, 212.0) {
             Some(0) => {
@@ -116,18 +141,27 @@ impl Dialog for Note {
         format!("Edit Note - {}", self.label)
     }
 
-    fn size(&self, _ctx: &egui::Context) -> Vec2 {
+    fn size(&self, ctx: &egui::Context) -> Vec2 {
+        if style().modern {
+            return modern::size(360.0, modern::about_height(ctx, NOTE, 360.0) + 36.0);
+        }
         vec2(380.0, 150.0)
     }
 
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
-        label(ui, area(16.0, 16.0, 348.0, 32.0), &format!("Note for {}:", self.label));
+        let place = if style().modern {
+            modern::about(ui, modern::body(ui), NOTE)
+        } else {
+            label(ui, area(16.0, 16.0, 348.0, 32.0), &format!("Note for {}:", self.label));
+            area(16.0, 58.0, 348.0, 34.0)
+        };
         Field::new("note", &mut self.note)
             .placeholder("Enter a note…")
+            .font(font())
             .focus(!self.opened)
-            .show(ui, area(16.0, 58.0, 348.0, 34.0));
+            .show(ui, place);
         self.opened = true;
-        if button("Clear").padding(12.0).show(ui, area(16.0, 102.0, 51.0, 32.0)).clicked() {
+        if side_button(ui, "Clear", area(16.0, 102.0, 51.0, 32.0)) {
             self.note.clear();
         }
         match ButtonRow::wide(&["Save", "Cancel"]).show(ui, 364.0, 102.0) {
@@ -186,25 +220,31 @@ impl Dialog for ImportPasswords {
     }
 
     fn size(&self, _ctx: &egui::Context) -> Vec2 {
-        vec2(460.0, 380.0)
+        if style().modern { modern::size(440.0, 286.0) } else { vec2(460.0, 380.0) }
     }
 
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
         const STEP: f32 = 40.0;
-        label(ui, area(16.0, 16.0, 428.0, 15.0), "Import Accounts from Username:Password");
-        text::label(
-            ui.painter(),
-            area(16.0, 41.0, 428.0, 14.0),
-            Align2::LEFT_CENTER,
-            "Enter one account per row, or import a .txt file of Username:Password lines.",
-            Font::regular(10.0),
-            style().muted,
-        );
-        let list = area(16.0, 65.0, 428.0, 257.0);
+        let modern = style().modern;
+        let list = if modern {
+            with_scroll_bar(modern::about(ui, modern::body(ui), PASSWORDS))
+        } else {
+            label(ui, area(16.0, 16.0, 428.0, 15.0), "Import Accounts from Username:Password");
+            text::label(
+                ui.painter(),
+                area(16.0, 41.0, 428.0, 14.0),
+                Align2::LEFT_CENTER,
+                "Enter one account per row, or import a .txt file of Username:Password lines.",
+                Font::regular(10.0),
+                style().muted,
+            );
+            area(16.0, 65.0, 428.0, 257.0)
+        };
         let scroll = Scroll::vertical(ui, "rows", list, self.rows.len() as f32 * STEP - 6.0);
         clipped(ui, "rows", scroll.view, |ui| {
             let origin = scroll.origin();
-            let width = (scroll.view.width() - 6.0) / 2.0;
+            let width = if modern { list.width() - SCROLL_BAR } else { scroll.view.width() };
+            let width = (width - 6.0) / 2.0;
             for (index, (name, password)) in self.rows.iter_mut().enumerate() {
                 let top = origin.y + index as f32 * STEP;
                 if top + 34.0 < list.min.y || top > list.max.y {
@@ -213,10 +253,12 @@ impl Dialog for ImportPasswords {
                 let focus = index == 0 && !self.opened;
                 Field::new(("name", index), name)
                     .placeholder("Username")
+                    .font(font())
                     .focus(focus)
                     .show(ui, area(origin.x, top, width.floor(), 34.0));
                 Field::new(("password", index), password)
                     .placeholder("Password")
+                    .font(font())
                     .secret(true)
                     .show(ui, area(origin.x + width.floor() + 6.0, top, width.ceil(), 34.0));
             }
@@ -233,7 +275,7 @@ impl Dialog for ImportPasswords {
             self.rows.pop();
         }
 
-        if button("Import from .txt").padding(12.0).show(ui, area(16.0, 332.0, 101.0, 32.0)).clicked() {
+        if side_button(ui, "Import from .txt", area(16.0, 332.0, 101.0, 32.0)) {
             let request = FileRequest::open("Import User:Pass File")
                 .filter("Text Files", &["txt"])
                 .filter("All Files", &["*"]);

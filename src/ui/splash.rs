@@ -56,6 +56,11 @@ impl Splash {
 
         let (s, painter, rect) = (style(), ui.painter(), ui.max_rect());
         painter.rect(rect, 0.0, s.solid_bg, egui::Stroke::new(1.0, s.line), egui::StrokeKind::Inside);
+        if s.modern {
+            // The panel of the other windows.
+            let panel = rect.shrink(6.0);
+            painter.rect(panel, 12.0, s.solid_panel, egui::Stroke::new(1.0, s.line), egui::StrokeKind::Inside);
+        }
         let icon = area(rect.min.x + 28.0, rect.min.y + 34.0, 44.0, 44.0);
         pictures::paint(painter, icon, "app", pictures::Shape::Square, pictures::app_icon);
         let line = |left: f32, top: f32, height: f32| {

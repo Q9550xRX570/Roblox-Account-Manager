@@ -4,13 +4,15 @@ use std::time::Duration;
 
 use egui::{Align2, Ui, Vec2, vec2};
 
-use super::Dialog;
+use super::{ButtonRow, Dialog, modern};
 use crate::core::APP_VERSION;
 use crate::features::updater::{self, Release};
 use crate::ui::app::{App, Core};
 use crate::ui::fonts::Font;
+use crate::ui::pages::form::font;
+use crate::ui::pages::modern::{NAME, SMALL, card};
 use crate::ui::style::style;
-use crate::ui::text;
+use crate::ui::text::{self, Elide};
 use crate::ui::widgets::{Look, TextArea, area, button, share};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -43,15 +45,94 @@ impl Update {
                 }
             });
         };
-        core.tasks.run("update", move || updater::update(&program, progress), |app, result| {
-            let done = result.is_ok();
-            if let Some(dialog) = app.core.dialogs.find::<Self>() {
-                dialog.state = result.map_or_else(State::Failed, |()| State::Done);
+        core.tasks.run(
+            "update",
+            move || updater::update(&program, progress),
+            |app, result| {
+                let done = result.is_ok();
+                if let Some(dialog) = app.core.dialogs.find::<Self>() {
+                    dialog.state = result.map_or_else(State::Failed, |()| State::Done);
+                }
+                if done {
+                    app.core.after(Duration::from_millis(1500), App::restart);
+                }
+            },
+        );
+    }
+}
+
+/// Why the user does not see the update again.
+const SKIP: &str = "Do not show this update again. A newer version will still be offered.";
+/// Width of the contents in the modern interface.
+const WIDTH: f32 = 440.0;
+
+impl Update {
+    /// What happens now, and how much of it is done.
+    fn progress(&self) -> (String, Option<f32>) {
+        match &self.state {
+            State::Offer => (String::new(), None),
+            State::Failed(problem) => (format!("Download failed: {problem}"), None),
+            State::Loading(part) => (format!("Downloading...  {part}%"), Some(f32::from(*part) / 100.0)),
+            State::Done => ("Downloaded. The app will close and install the update.".into(), Some(1.0)),
+        }
+    }
+
+    /// The modern interface.
+    fn show_modern(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
+        let s = style();
+        let body = modern::body(ui);
+        let versions = body.with_max_y(body.min.y + 62.0);
+        ui.painter().add(card(versions, false, false));
+        let latest = format!("Version {} is available", self.release.version);
+        let current = format!("You have version {APP_VERSION}");
+        for (words, font, color, y) in [(latest, NAME, s.text, -18.0), (current, SMALL, s.muted, 2.0)] {
+            let line = area(versions.min.x + 16.0, versions.center().y + y, versions.width() - 32.0, 16.0);
+            text::elided(ui.painter(), line, Align2::LEFT_CENTER, &words, font, color, Elide::Right);
+        }
+        let mut top = versions.max.y + 10.0;
+        if !self.release.notes.is_empty() {
+            let notes = TextArea::new("notes", &mut self.release.notes).font(font()).read_only();
+            notes.show(ui, area(body.min.x, top, body.width(), 170.0));
+            top += 180.0;
+        }
+        let (status, part) = self.progress();
+        let line = area(body.min.x, top, body.width(), 16.0);
+        let color = if matches!(self.state, State::Failed(_)) { s.error } else { s.muted };
+        text::elided(ui.painter(), line, Align2::LEFT_CENTER, &status, SMALL, color, Elide::Right);
+        let response = ui.interact(line, ui.scope_id().with("status"), egui::Sense::hover());
+        if text::width(ui.painter(), &status, SMALL) > line.width() {
+            crate::ui::widgets::tip(ui, &response, &status);
+        }
+        if let Some(part) = part {
+            let track = area(body.min.x, top + 22.0, body.width(), 4.0);
+            ui.painter().rect_filled(track, 2.0, s.line);
+            ui.painter().rect_filled(track.with_max_x(track.min.x + track.width() * part), 2.0, s.accent);
+        }
+
+        let ready = matches!(self.state, State::Offer | State::Failed(_));
+        let disabled: &[usize] = if ready { &[] } else { &[0, 1, 2, 3] };
+        let mut row = ButtonRow::wide(&["Download", "Skip This Version", "Ignore", "Manual Download"]);
+        row.aside = 1;
+        match row.default(None).disabled(disabled).show(ui, 0.0, 0.0) {
+            Some(0) => {
+                self.download(core);
+                true
             }
-            if done {
-                app.core.after(Duration::from_millis(1500), App::restart);
+            Some(index) => {
+                self.leave(core, [0, 1, 2, 0][index]);
+                false
             }
-        });
+            None => true,
+        }
+    }
+
+    /// The user does not want the download: opens the page of it, skips the version or does nothing.
+    fn leave(&self, core: &mut Core, choice: usize) {
+        match choice {
+            0 => core.open_link(&updater::releases_page()),
+            1 => core.save_setting("skipped_update_version", self.release.version.as_str()),
+            _ => {}
+        }
     }
 }
 
@@ -61,13 +142,21 @@ impl Dialog for Update {
     }
 
     fn size(&self, _: &egui::Context) -> Vec2 {
-        vec2(440.0, if self.release.notes.is_empty() { 290.0 } else { 420.0 })
+        let notes = !self.release.notes.is_empty();
+        if style().modern {
+            let status = if self.state == State::Offer { 0.0 } else { 36.0 };
+            return modern::size(WIDTH, 62.0 + if notes { 180.0 } else { 0.0 } + status);
+        }
+        vec2(440.0, if notes { 420.0 } else { 290.0 })
     }
 
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
         const LEFT: f32 = 24.0;
         const WIDTH: f32 = 392.0;
         let s = style();
+        if s.modern {
+            return self.show_modern(core, ui);
+        }
         let has_notes = !self.release.notes.is_empty();
         let label = |ui: &Ui, top: f32, height: f32, words: &str, font: Font, color| {
             text::label(ui.painter(), area(38.0, top, 364.0, height), Align2::LEFT_CENTER, words, font, color);
@@ -131,20 +220,14 @@ impl Dialog for Update {
         let mut left = LEFT;
         let mut pressed = None;
         for (index, width) in share(&hints, WIDTH - 16.0).into_iter().enumerate() {
-            let tip = if index == 1 {
-                "Do not show this update again. A newer version will still be offered."
-            } else {
-                ""
-            };
+            let tip = if index == 1 { SKIP } else { "" };
             if wide(captions[index], ui, area(left, bottom, width, 40.0), tip) {
                 pressed = Some(index);
             }
             left += width + 8.0;
         }
-        match pressed {
-            Some(0) => core.open_link(&updater::releases_page()),
-            Some(1) => core.save_setting("skipped_update_version", self.release.version.as_str()),
-            _ => {}
+        if let Some(choice) = pressed {
+            self.leave(core, choice);
         }
         pressed.is_none()
     }

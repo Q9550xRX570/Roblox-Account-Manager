@@ -5,6 +5,7 @@ use std::cell::Cell;
 use egui::epaint::RectShape;
 use egui::{Align2, Color32, Painter, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
+use crate::accounts::store::Account;
 use crate::ui::account_row::paint_avatar;
 use crate::ui::app::Core;
 use crate::ui::fonts::Font;
@@ -20,6 +21,8 @@ pub const SIDE: f32 = 24.0;
 pub const WINDOW_BUTTONS: f32 = 92.0;
 /// Height of an account in a list, with the room below its card.
 pub const ACCOUNT: f32 = 66.0;
+/// The same for a card with only one line.
+pub const ACCOUNT_LINE: f32 = 46.0;
 pub const NAME: Font = Font::semibold(13.0);
 pub const SMALL: Font = Font::regular(11.0);
 
@@ -176,6 +179,22 @@ impl AccountCard {
             text::elided(&self.painter, place, Align2::LEFT_CENTER, label, font, color, Elide::Right);
         }
     }
+}
+
+/// A lower card for windows in which accounts are chosen. The note is at its right end, in place
+/// of it a problem is shown.
+pub fn account_line(core: &Core, ui: &Ui, row: Rect, account: &Account, selected: bool, problem: Option<&str>) {
+    let s = style();
+    let rect = row.with_max_y(row.max.y - 6.0);
+    ui.painter().add(card(rect, selected, ui.rect_contains_pointer(rect)));
+    let painter = ui.painter().with_clip_rect(ui.painter().clip_rect().intersect(rect.shrink(1.0)));
+    paint_avatar(core, &painter, area(rect.min.x + 9.0, rect.center().y - 13.0, 26.0, 26.0), &account.user_id);
+    let room = Rect::from_min_max(pos2(rect.min.x + 45.0, rect.min.y), pos2(rect.max.x - 14.0, rect.max.y));
+    let name = Font::semibold(12.0);
+    let shown = text::elided(&painter, room, Align2::LEFT_CENTER, &account.username, name, s.text, Elide::Right);
+    let (label, color) = problem.map_or((account.note.as_str(), s.note), |problem| (problem, s.warning));
+    let rest = room.with_min_x((shown.max.x + 12.0).min(room.max.x));
+    text::elided(&painter, rest, Align2::RIGHT_CENTER, label, SMALL, color, Elide::Right);
 }
 
 #[cfg(test)]

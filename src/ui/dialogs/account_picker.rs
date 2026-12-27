@@ -2,15 +2,17 @@
 
 use std::collections::HashSet;
 
-use egui::{Rect, Ui, pos2, vec2};
+use egui::{Rect, Sense, Ui, vec2};
 
 use crate::accounts::store::Account;
 use crate::ui::account_row::{AccountRow, ROW, SMALL};
 use crate::ui::app::Core;
 use crate::ui::fonts::Font;
+use crate::ui::icons::Icon;
+use crate::ui::pages::modern::{self, ACCOUNT_LINE};
 use crate::ui::style::style;
 use crate::ui::text;
-use crate::ui::widgets::{ListBox, Look, Selection, area, button, list_frame, strip};
+use crate::ui::widgets::{ListBox, Look, Selection, area, button, list_frame, strip, tip};
 
 #[derive(Default)]
 pub struct AccountPicker {
@@ -64,18 +66,21 @@ impl AccountPicker {
 
     /// The tabs of the groups, 28 pixels high.
     pub fn show_tabs(&mut self, core: &Core, ui: &mut Ui, rect: Rect) {
-        let font = Font::regular(10.0);
+        let modern = style().modern;
+        let (font, height) = if modern { (Font::regular(11.0), 28.0) } else { (Font::regular(10.0), 24.0) };
+        let padding = if modern { 12.0 } else { 8.0 };
         let names = std::iter::once(None).chain(self.groups.iter().map(|name| Some(name.as_str())));
-        let tabs: Vec<(Option<&str>, f32)> =
-            names.map(|name| (name, button(name.unwrap_or("All")).font(font).width(ui.painter()))).collect();
+        let width = |name: Option<&str>| button(name.unwrap_or("All")).font(font).padding(padding).width(ui.painter());
+        let tabs: Vec<(Option<&str>, f32)> = names.map(|name| (name, width(name))).collect();
         let length = tabs.iter().map(|(_, width)| width + 4.0).sum::<f32>() - 4.0;
         let mut picked = None;
-        strip(ui, "groups", rect, vec2(length, 24.0), |ui, corner| {
+        strip(ui, "groups", rect, vec2(length, height), |ui, corner| {
             let mut x = corner.x;
             for (name, width) in &tabs {
-                let look = Look::TextTab(self.group.as_deref() == *name);
+                let open = self.group.as_deref() == *name;
+                let look = if modern { Look::GroupTab(open) } else { Look::TextTab(open) };
                 let tab = button(name.unwrap_or("All")).id(("group", name)).look(look).font(font);
-                if tab.show(ui, area(x, corner.y, *width, 24.0)).clicked() {
+                if tab.show(ui, area(x, corner.y, *width, height)).clicked() {
                     picked = Some(name.map(str::to_owned));
                 }
                 x += width + 4.0;
@@ -86,8 +91,32 @@ impl AccountPicker {
         }
     }
 
+    /// The list of the modern interface.
+    fn show_cards(&mut self, core: &Core, ui: &mut Ui, rect: Rect) -> bool {
+        if self.accounts.is_empty() {
+            modern::empty(ui, rect, Icon::Accounts, "No accounts", self.empty);
+            return false;
+        }
+        let list = ListBox { height: ACCOUNT_LINE, count: self.accounts.len(), selection: &mut self.selection };
+        let clicks = list.show(ui, "accounts", modern::with_scroll_bar(rect), |ui, index, row, selected| {
+            let account = &self.accounts[index];
+            let row = row.with_max_x(rect.max.x);
+            let current = core.store.get(&account.username);
+            let flagged = self.warns && current.is_some_and(|account| account.cookie_valid == Some(false));
+            modern::account_line(core, ui, row, account, selected, flagged.then_some("Cookie is not valid"));
+            if flagged {
+                let response = ui.interact(row, ui.scope_id().with(("card", index)), Sense::hover());
+                tip(ui, &response, &core.cookie_status(&account.username, true));
+            }
+        });
+        clicks.double.is_some()
+    }
+
     /// Returns whether an account was clicked twice.
     pub fn show_list(&mut self, core: &Core, ui: &mut Ui, rect: Rect) -> bool {
+        if style().modern {
+            return self.show_cards(core, ui, rect);
+        }
         let inner = list_frame(ui, rect);
         if self.accounts.is_empty() {
             let line = area(inner.min.x + 9.0, inner.min.y, inner.width() - 9.0, 22.0);
@@ -113,6 +142,7 @@ impl AccountPicker {
     /// Tabs with the list below them.
     pub fn show(&mut self, core: &Core, ui: &mut Ui, rect: Rect) -> bool {
         self.show_tabs(core, ui, area(rect.min.x, rect.min.y, rect.width(), 28.0));
-        self.show_list(core, ui, Rect::from_min_max(pos2(rect.min.x, rect.min.y + 36.0), rect.max))
+        let tabs = if style().modern { 38.0 } else { 36.0 };
+        self.show_list(core, ui, rect.with_min_y(rect.min.y + tabs))
     }
 }

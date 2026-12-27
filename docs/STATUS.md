@@ -5,13 +5,13 @@ Keep this short: remove what is finished and settled, the history is in git.
 ## Done
 
 - The features of the original, except the ones the user removed (see `AGENTS.md`).
-- Classic with a wider account list, and Modern with its own menu, bar and all pages except Setup.
+- Classic with a wider account list, and Modern with its own menu, bar, pages, dialogs, password window and Setup.
+- The interface is chosen at the first start with a picture of each one. People who already use the program are asked
+  once as well.
 - Own temporary name, icon and data folder. No connection to the original author in the program.
 
 ## Not finished
 
-- Modern: the dialogs, the password window and Setup still have the classic arrangement, only with round corners. The
-  user was asked whether they should follow.
 - No release is published. The updater looks at the releases of this repository, asset
   `RobloxAccountManager-v<version>.exe`, and needs a checksum.
 
@@ -23,12 +23,15 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Video backgrounds (`src/platform/windows/video.rs`) and showing the window again from the tray, by a person on real
   Windows. Wine can not play the test video, the test in that file runs in GitHub Actions.
 - Backgrounds with a picture or video together with Modern.
-- Pictures not compared with the original: password window, games list and favorites.
+- Modern dialogs on real Windows: they have no frame of Windows. Moving, closing and the keyboard work in Wine. Shadow,
+  corners and several monitors with different scales were not seen.
+- The games selector and the private servers with real contents, only invented ones were tried.
+- Pictures not compared with the original: password window, games list and favorites (Classic).
 
 ## Questions for the user
 
 - Final name and icon. "Kovan" was suggested, there was no answer yet.
-- Whether Modern becomes the default. Classic is the default now.
+- Which interface is marked when the first start asks. Classic is now.
 - A Discord link: `DISCORD` in `src/ui/pages/accounts/mod.rs`, only Classic has a place for it.
 - Which own features come first.
 

@@ -21,7 +21,7 @@ pub mod recorder;
 mod splash;
 pub mod style;
 pub mod text;
-mod unlock;
+pub mod unlock;
 pub mod widgets;
 pub mod window;
 

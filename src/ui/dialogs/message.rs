@@ -1,21 +1,26 @@
 //! Message boxes and small questions.
 
-use egui::{Align2, Color32, Key, Painter, Pos2, Shape, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, Key, Painter, Pos2, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
 
-use super::{ButtonRow, Dialog, paint_lines, text_width, wrap};
+use super::{ButtonRow, Dialog, modern, paint_lines, text_width, wrap};
 use crate::core::Failure;
 use crate::features::diagnostics;
 use crate::ui::app::{Action, App, Core};
 use crate::ui::fonts::Font;
+use crate::ui::pages::form::font;
+use crate::ui::pages::modern::{SMALL, card};
 use crate::ui::style::style;
 use crate::ui::text;
-use crate::ui::widgets::{FIELD_FONT, Field, TextArea, area, combo};
+use crate::ui::widgets::{FIELD_FONT, Field, TextArea, area, combo, radio};
 
 const FONT: Font = FIELD_FONT;
 const MARGIN: f32 = 11.0;
 const TEXT_LEFT: f32 = 62.0;
 /// Longer lines are wrapped.
 const WIDEST: f32 = 500.0;
+/// Size of the symbol in the modern interface, and where the text next to it starts.
+const SYMBOL: f32 = 40.0;
+const TEXT: f32 = SYMBOL + 14.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Symbol {
@@ -42,6 +47,10 @@ pub struct Message {
     default: usize,
     /// The button that means the same as closing the window.
     refusal: usize,
+    /// Has the color of the theme in the modern interface.
+    main: Option<usize>,
+    /// Deletes something.
+    danger: Option<usize>,
     show_details: bool,
     opened: bool,
 }
@@ -57,6 +66,8 @@ impl Message {
             buttons: vec![("OK".into(), Press::Close(None))],
             default: 0,
             refusal: 0,
+            main: Some(0),
+            danger: None,
             show_details: false,
             opened: false,
         }
@@ -83,6 +94,7 @@ impl Message {
         let mut message = Self::new(Symbol::Question, title, text);
         message.buttons = vec![("Yes".into(), Press::Close(Some(Box::new(yes)))), ("No".into(), Press::Close(None))];
         message.default = usize::from(!yes_is_default);
+        message.main = Some(message.default);
         message.refusal = 1;
         message
     }
@@ -91,6 +103,7 @@ impl Message {
     pub fn warn_and_ask(title: &str, text: impl Into<String>, yes: impl FnOnce(&mut App) + 'static) -> Self {
         let mut message = Self::question(title, text, false, yes);
         message.symbol = Symbol::Warning;
+        (message.main, message.danger) = (None, Some(0));
         message
     }
 
@@ -114,6 +127,7 @@ impl Message {
         message.buttons =
             vec![("Yes".into(), press(true)), ("No".into(), press(false)), ("Cancel".into(), Press::Close(None))];
         message.default = 1;
+        message.main = Some(1);
         message.refusal = 2;
         message
     }
@@ -133,6 +147,7 @@ impl Message {
         ];
         message.default = 2;
         message.refusal = 2;
+        message.danger = Some(1);
         message
     }
 
@@ -185,6 +200,9 @@ impl Message {
     }
 
     fn layout(&self, ctx: &egui::Context) -> Layout {
+        if style().modern {
+            return self.modern_layout(ctx);
+        }
         let natural = |text: &str| text.lines().map(|line| text_width(ctx, line, FONT)).fold(0.0, f32::max);
         let buttons: f32 =
             self.buttons.iter().map(|(label, _)| text_width(ctx, label, Font::regular(11.0)) + 18.0 + 6.0).sum();
@@ -203,6 +221,49 @@ impl Message {
         let details = if self.show_details { 6.0 + 100.0 } else { 0.0 };
         Layout { size: vec2(width, bottom + 41.0 + MARGIN + details), text, more, more_top, buttons_top: bottom + 9.0 }
     }
+
+    /// The same for the modern interface, inside of its frame.
+    fn modern_layout(&self, ctx: &egui::Context) -> Layout {
+        const NARROW: f32 = 290.0;
+        const WIDE: f32 = 420.0;
+        let natural = |text: &str| text.lines().map(|line| text_width(ctx, line, font())).fold(0.0, f32::max);
+        let buttons: f32 = self
+            .buttons
+            .iter()
+            .map(|(label, _)| (text_width(ctx, label, Font::bold(11.0)) + 32.0).max(76.0) + 8.0)
+            .sum();
+        let least = NARROW.max(buttons - 8.0).max(modern::title_width(ctx, &self.title).min(WIDE));
+        let width = (TEXT + natural(&self.text).max(natural(&self.more))).min(WIDE).max(least);
+        let wrapped = |text: &str| if text.is_empty() { Vec::new() } else { wrap(ctx, text, font(), width - TEXT) };
+        let (text, more) = (wrapped(&self.text), wrapped(&self.more));
+        let line = font().line_height();
+        let mut height = text.len() as f32 * line;
+        let more_top = height + 8.0;
+        if !more.is_empty() {
+            height = more_top + more.len() as f32 * line;
+        }
+        let height = height.max(SYMBOL);
+        let details = if self.show_details { 12.0 + 110.0 } else { 0.0 };
+        Layout { size: modern::size(width, height + details), text, more, more_top, buttons_top: height }
+    }
+
+    /// The symbol and the text.
+    fn show_contents(&mut self, ui: &mut Ui, layout: &Layout) {
+        let s = style();
+        if !s.modern {
+            paint_symbol(ui.painter(), pos2(MARGIN, MARGIN), self.symbol);
+            paint_lines(ui, TEXT_LEFT, MARGIN, &layout.text, FONT, s.text);
+            paint_lines(ui, TEXT_LEFT, layout.more_top, &layout.more, FONT, s.text);
+            return;
+        }
+        let body = modern::body(ui);
+        paint_modern_symbol(ui.painter(), body.min, self.symbol);
+        // A short text is next to the middle of the symbol.
+        let lines = if layout.more.is_empty() { layout.text.len() as f32 * font().line_height() } else { SYMBOL };
+        let top = body.min.y + ((SYMBOL - lines) / 2.0).max(0.0).round();
+        paint_lines(ui, body.min.x + TEXT, top, &layout.text, font(), s.text);
+        paint_lines(ui, body.min.x + TEXT, body.min.y + layout.more_top, &layout.more, font(), s.muted);
+    }
 }
 
 struct Layout {
@@ -210,6 +271,7 @@ struct Layout {
     text: Vec<String>,
     more: Vec<String>,
     more_top: f32,
+    /// The end of the text in the modern interface.
     buttons_top: f32,
 }
 
@@ -235,10 +297,7 @@ impl Dialog for Message {
 
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
         let layout = self.layout(ui.ctx());
-        let s = style();
-        paint_symbol(ui.painter(), pos2(MARGIN, MARGIN), self.symbol);
-        paint_lines(ui, TEXT_LEFT, MARGIN, &layout.text, FONT, s.text);
-        paint_lines(ui, TEXT_LEFT, layout.more_top, &layout.more, FONT, s.text);
+        self.show_contents(ui, &layout);
 
         let labels: Vec<&str> = self
             .buttons
@@ -249,6 +308,9 @@ impl Dialog for Message {
             })
             .collect();
         let mut row = ButtonRow::compact(&labels).default(Some(self.default));
+        (row.main, row.danger) = (self.main, self.danger);
+        // What does not close the message.
+        row.aside = self.buttons.iter().filter(|(_, press)| !matches!(press, Press::Close(_))).count();
         if !self.opened {
             row.focus = Some(self.default);
         }
@@ -263,9 +325,13 @@ impl Dialog for Message {
             }
         }
         if self.show_details {
-            let top = layout.buttons_top + 32.0 + 6.0;
-            let rect = area(MARGIN, top, layout.size.x - 2.0 * MARGIN, 100.0);
-            TextArea::new("details", &mut self.details).font(FONT).read_only().show(ui, rect);
+            let rect = if style().modern {
+                let body = modern::body(ui);
+                body.with_min_y(body.min.y + layout.buttons_top + 12.0)
+            } else {
+                area(MARGIN, layout.buttons_top + 32.0 + 6.0, layout.size.x - 2.0 * MARGIN, 100.0)
+            };
+            TextArea::new("details", &mut self.details).font(font()).read_only().show(ui, rect);
         }
         let Some(index) = pressed else { return true };
         match &mut self.buttons[index].1 {
@@ -297,7 +363,8 @@ impl Dialog for Message {
 }
 
 pub(crate) fn paint_warning(painter: &Painter, corner: Pos2) {
-    paint_symbol(painter, corner, Symbol::Warning);
+    let paint = if style().modern { paint_modern_symbol } else { paint_symbol };
+    paint(painter, corner, Symbol::Warning);
 }
 
 fn paint_symbol(painter: &Painter, corner: Pos2, symbol: Symbol) {
@@ -316,14 +383,31 @@ fn paint_symbol(painter: &Painter, corner: Pos2, symbol: Symbol) {
         _ => Color32::from_rgb(0x00, 0x78, 0xD4),
     };
     painter.circle_filled(center, 15.0, color);
-    let stroke = Stroke::new(2.6, Color32::WHITE);
+    paint_sign(painter, center, symbol, Color32::WHITE);
+}
+
+/// The sign in a circle that has its color.
+fn paint_modern_symbol(painter: &Painter, corner: Pos2, symbol: Symbol) {
+    let s = style();
+    let color = match symbol {
+        Symbol::Error => s.error,
+        Symbol::Warning => s.warning,
+        Symbol::Information | Symbol::Question => s.accent_text,
+    };
+    let center = corner + Vec2::splat(SYMBOL / 2.0);
+    painter.circle_filled(center, SYMBOL / 2.0, color.gamma_multiply(0.14));
+    paint_sign(painter, center, symbol, color);
+}
+
+fn paint_sign(painter: &Painter, center: Pos2, symbol: Symbol, color: Color32) {
+    let stroke = Stroke::new(2.6, color);
     match symbol {
         Symbol::Error => {
             painter.line_segment([center - vec2(5.5, 5.5), center + vec2(5.5, 5.5)], stroke);
             painter.line_segment([center + vec2(5.5, -5.5), center + vec2(-5.5, 5.5)], stroke);
         }
         Symbol::Information => {
-            painter.circle_filled(center - vec2(0.0, 7.0), 1.9, Color32::WHITE);
+            painter.circle_filled(center - vec2(0.0, 7.0), 1.9, color);
             painter.line_segment([center - vec2(0.0, 2.5), center + vec2(0.0, 8.0)], stroke);
         }
         Symbol::Question => {
@@ -334,9 +418,12 @@ fn paint_symbol(painter: &Painter, corner: Pos2, symbol: Symbol) {
             let mut line: Vec<Pos2> = arc.collect();
             line.push(center + vec2(0.0, 3.6));
             painter.add(Shape::line(line, stroke));
-            painter.circle_filled(center + vec2(0.0, 8.0), 1.8, Color32::WHITE);
+            painter.circle_filled(center + vec2(0.0, 8.0), 1.8, color);
         }
-        Symbol::Warning => {}
+        Symbol::Warning => {
+            painter.line_segment([center - vec2(0.0, 8.0), center + vec2(0.0, 2.5)], stroke);
+            painter.circle_filled(center + vec2(0.0, 7.0), 1.9, color);
+        }
     }
 }
 
@@ -352,7 +439,14 @@ pub struct Input {
 
 impl Input {
     pub fn new(title: &str, label: &str, text: &str, done: impl FnOnce(&mut App, String) + 'static) -> Self {
-        Self { title: title.into(), label: label.into(), text: text.into(), done: Some(Box::new(done)), opened: false, secret: false }
+        Self {
+            title: title.into(),
+            label: label.into(),
+            text: text.into(),
+            done: Some(Box::new(done)),
+            opened: false,
+            secret: false,
+        }
     }
 
     /// Hides the text, for passwords.
@@ -364,6 +458,17 @@ impl Input {
 
 /// Narrowest content of the small question windows.
 const NARROW: f32 = 178.0;
+/// The same in the modern interface.
+const NARROW_MODERN: f32 = 320.0;
+/// Height of an option there, with the room below it.
+const OPTION: f32 = 46.0;
+
+/// The line above a field.
+fn field_label(ui: &Ui, rect: egui::Rect, label: &str) {
+    let s = style();
+    let (font, color) = if s.modern { (SMALL, s.muted) } else { (FONT, s.text) };
+    text::label(ui.painter(), rect, Align2::LEFT_CENTER, label, font, color);
+}
 
 impl Dialog for Input {
     fn title(&self) -> String {
@@ -371,21 +476,24 @@ impl Dialog for Input {
     }
 
     fn size(&self, ctx: &egui::Context) -> Vec2 {
+        if style().modern {
+            let width = text_width(ctx, &self.label, SMALL).max(modern::title_width(ctx, &self.title));
+            return modern::size(width.max(NARROW_MODERN), 60.0);
+        }
         vec2(text_width(ctx, &self.label, FONT).max(NARROW) + 2.0 * MARGIN, 117.0)
     }
 
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
         let width = self.size(ui.ctx()).x - 2.0 * MARGIN;
-        text::label(
-            ui.painter(),
-            area(MARGIN, MARGIN, width, 17.0),
-            Align2::LEFT_CENTER,
-            &self.label,
-            FONT,
-            style().text,
-        );
-        let field = Field::new("text", &mut self.text).secret(self.secret).focus(!self.opened).select_all(!self.opened);
-        field.show(ui, area(MARGIN, 34.0, width, 34.0));
+        let (label, place) = if style().modern {
+            let body = modern::body(ui);
+            (body.with_max_y(body.min.y + 16.0), body.with_min_y(body.max.y - 36.0))
+        } else {
+            (area(MARGIN, MARGIN, width, 17.0), area(MARGIN, 34.0, width, 34.0))
+        };
+        field_label(ui, label, &self.label);
+        let field = Field::new("text", &mut self.text).font(font()).secret(self.secret);
+        field.focus(!self.opened).select_all(!self.opened).show(ui, place);
         self.opened = true;
         match ButtonRow::compact(&["OK", "Cancel"]).show(ui, MARGIN + width, 74.0) {
             Some(0) => {
@@ -424,6 +532,29 @@ impl Choice {
     fn label_height(&self) -> f32 {
         self.label.lines().count() as f32 * FONT.line_height()
     }
+
+    /// All options below each other, for the modern interface.
+    fn show_options(&mut self, ui: &mut Ui) {
+        let list = modern::about(ui, modern::body(ui), &self.label);
+        for (index, option) in self.options.iter().enumerate() {
+            let place = area(list.min.x, list.min.y + index as f32 * OPTION, list.width(), OPTION - 8.0);
+            let response = ui.interact(place, ui.scope_id().with(("option", index)), Sense::click());
+            let selected = index == self.selected;
+            ui.painter().add(card(place, selected, response.hovered()));
+            let picked = radio(ui, place.shrink2(vec2(12.0, 0.0)), option, selected, true, "");
+            if response.clicked() || picked {
+                self.selected = index;
+            }
+        }
+        // The arrow keys change the choice, like in a drop-down list.
+        let step = |key| ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
+        if step(Key::ArrowDown) {
+            self.selected = (self.selected + 1).min(self.options.len().saturating_sub(1));
+        }
+        if step(Key::ArrowUp) {
+            self.selected = self.selected.saturating_sub(1);
+        }
+    }
 }
 
 impl Dialog for Choice {
@@ -432,6 +563,11 @@ impl Dialog for Choice {
     }
 
     fn size(&self, ctx: &egui::Context) -> Vec2 {
+        if style().modern {
+            let width = modern::title_width(ctx, &self.title).max(NARROW_MODERN);
+            let label = modern::about_height(ctx, &self.label, width);
+            return modern::size(width, label + self.options.len() as f32 * OPTION - 8.0);
+        }
         let widest = self.label.lines().map(|line| text_width(ctx, line, FONT)).fold(NARROW, f32::max);
         // Room for the drop-down list, which stays inside of the window.
         let list = self.options.len() as f32 * 23.0;
@@ -440,12 +576,16 @@ impl Dialog for Choice {
 
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
         let width = self.size(ui.ctx()).x - 2.0 * MARGIN;
-        let lines: Vec<String> = self.label.lines().map(str::to_owned).collect();
-        paint_lines(ui, MARGIN, MARGIN, &lines, FONT, style().text);
         let top = MARGIN + self.label_height() + 6.0;
-        let field = area(MARGIN, top, width, 32.0);
-        if let Some(new) = combo(ui, "choice", field, &self.options, self.selected, FONT, true) {
-            self.selected = new;
+        if style().modern {
+            self.show_options(ui);
+        } else {
+            let lines: Vec<String> = self.label.lines().map(str::to_owned).collect();
+            paint_lines(ui, MARGIN, MARGIN, &lines, FONT, style().text);
+            let field = area(MARGIN, top, width, 32.0);
+            if let Some(new) = combo(ui, "choice", field, &self.options, self.selected, FONT, true) {
+                self.selected = new;
+            }
         }
         match ButtonRow::compact(&["OK", "Cancel"]).show(ui, MARGIN + width, top + 38.0) {
             Some(0) => {

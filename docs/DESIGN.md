@@ -44,9 +44,21 @@ The layout of Modern follows a music player, Mochy: a menu at the left, contents
 - An empty list says what belongs there and how to add it.
 - Pages can be opened in their own window (at least 480 x 360). There they have the frame of Windows.
 
+Dialogs, the password window and Setup:
+
+- Small windows have no frame of Windows: one panel with radius 12, a head of 58 with the title in bold and ×, 24 from
+  the sides, a foot of 72 with buttons of 34. The head moves the window, Escape closes it.
+- The main button is in the accent color at the right end, the others are gray at its left, and a dangerous one is red.
+  Buttons that do not close the window (copy, details) are at the left end.
+- Enter presses the main button. It is off until everything it needs is there.
+- Accounts, groups and servers to choose from are cards, never plain lists.
+- At the first start both interfaces are shown with a picture from `assets/interface`. `tools/previews.sh` makes them,
+  run it again when the account page of an interface has changed.
+
 Parts, all in `src/ui/pages/modern.rs`: `about` (line below the name, returns the room for the contents), `show_form`
 (cards with settings, scrolls), `FromRight` (buttons from the right end, `head` leaves room for the window buttons),
-`card`, `state`, `empty`, `AccountCard`. The frame is `src/ui/main_window/modern.rs`, the account cards and the bar are
+`card`, `state`, `empty`, `AccountCard`, `account_line` (a card to choose an account). Dialogs use `frame`, `body` and
+`foot` from `src/ui/dialogs/modern.rs`. The frame is `src/ui/main_window/modern.rs`, the account cards and the bar are
 `src/ui/pages/accounts/modern.rs`.
 
 ## Colors

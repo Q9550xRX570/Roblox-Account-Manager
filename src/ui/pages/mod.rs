@@ -4,9 +4,9 @@ pub mod accounts;
 pub mod anti_afk;
 pub mod auto_rejoin;
 pub mod console;
-mod form;
+pub(super) mod form;
 pub mod headless;
-mod modern;
+pub(super) mod modern;
 pub mod multi_roblox;
 pub mod settings;
 pub mod setup;
@@ -29,7 +29,7 @@ pub enum Page {
     Headless,
     Settings,
     Console,
-    /// Shown instead of all others until the encryption was chosen.
+    /// Shown instead of all others until the interface and the encryption were chosen.
     Setup,
 }
 
@@ -100,7 +100,7 @@ impl Pages {
             headless: headless::HeadlessPage::default(),
             settings: settings::SettingsPage::new(core),
             console: console::ConsolePage::new(),
-            setup: setup::SetupPage::default(),
+            setup: setup::SetupPage::new(core),
         }
     }
 

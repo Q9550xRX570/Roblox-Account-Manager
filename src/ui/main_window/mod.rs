@@ -10,7 +10,7 @@ use serde_json::json;
 use super::app::{Action, App, Core};
 use super::fonts::Font;
 use super::icons::{self, Icon};
-use super::pages::Page;
+use super::pages::{Page, setup};
 use super::pictures;
 use super::style::{Interface, style};
 use super::text;
@@ -93,7 +93,7 @@ fn saved_size(settings: &Settings, interface: Interface) -> Vec2 {
 impl MainWindow {
     pub fn new(core: &Core) -> Self {
         Self {
-            page: if core.store.config.is_setup_complete() { Page::Accounts } else { Page::Setup },
+            page: if setup::is_needed(core) { Page::Setup } else { Page::Accounts },
             opened_at: Some(f64::MIN),
             size: saved_size(&core.settings, core.appearance.interface()),
             visible: true,
@@ -244,7 +244,7 @@ impl App {
 
     fn title_bar(&mut self, ui: &mut Ui, rect: Rect) {
         let s = style();
-        let drag = ui.interact(rect, ui.scope_id().with("title bar"), Sense::drag());
+        let drag = ui.interact(rect, ui.scope_id().with("title bar"), Sense::DRAG);
         if drag.drag_started_by(PointerButton::Primary) {
             ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
         }
@@ -275,7 +275,7 @@ impl App {
 
     fn navigation(&mut self, ui: &mut Ui, rect: Rect) {
         let s = style();
-        let panel = ui.interact(rect, ui.scope_id().with("navigation"), Sense::click());
+        let panel = ui.interact(rect, ui.scope_id().with("navigation"), Sense::CLICK);
         ui.painter().rect_filled(rect, 0.0, s.panel);
         if panel.secondary_clicked() && self.main.page != Page::Setup {
             self.panel_menu(ui);

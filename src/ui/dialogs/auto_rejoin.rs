@@ -3,21 +3,46 @@
 use egui::{Align2, Color32, Key, Pos2, Rect, Ui, Vec2, pos2, vec2};
 
 use super::account_picker::AccountPicker;
-use super::{Dialog, Message, dialog_button};
+use super::{ButtonRow, Dialog, Message, dialog_button, modern};
 use crate::features::auto_rejoin::Config;
 use crate::ui::app::Core;
 use crate::ui::fonts::Font;
+use crate::ui::pages::form::{Form, font};
+use crate::ui::pages::modern::show_form;
 use crate::ui::style::style;
 use crate::ui::text;
-use crate::ui::widgets::{
-    Field, Look, NumberField, Scroll, area, button, check_box, clipped, combo,
-};
+use crate::ui::widgets::{Field, Look, NumberField, Scroll, area, button, check_box, clipped, combo, radio};
 
 const SMALL: Font = Font::regular(11.0);
 const HEADING: Font = Font::semibold(12.0);
 /// Room around the contents, and between the two halves.
 const MARGIN: f32 = 16.0;
 const TOP: f32 = 58.0;
+const ABOUT: &str = "These accounts join their game again when they lose the connection. \
+    Ctrl / Shift to select multiple accounts.";
+/// Room between the accounts and the answers in the modern interface.
+const BETWEEN: f32 = 18.0;
+
+/// The options that are turned on or off: name, state, whether it can be changed, explanation.
+fn checks(config: &mut Config) -> [(&'static str, &mut bool, bool, &'static str); 4] {
+    let presence = config.check_presence;
+    [
+        (
+            "Check account presence",
+            &mut config.check_presence,
+            true,
+            "Check whether the account is still online in Roblox before launching.",
+        ),
+        (
+            "Also check the joined game",
+            &mut config.check_place_id,
+            presence,
+            "Check whether the account is still in the game it last joined.",
+        ),
+        ("Check internet before launch", &mut config.check_internet, true, ""),
+        ("Temporary lock after repeated launches", &mut config.temp_lock, true, ""),
+    ]
+}
 
 pub struct RejoinSetup {
     /// `None` adds accounts, otherwise the one that is changed.
@@ -170,24 +195,69 @@ impl RejoinSetup {
         let retries = NumberField::new("retries", 1.0..=50.0).font(SMALL).arrows();
         retries.show(ui, right(numbers), &mut self.retries);
 
-        let presence = self.config.check_presence;
-        for (name, value, enabled, hint) in [
-            (
-                "Check account presence",
-                &mut self.config.check_presence,
-                true,
-                "Check whether the account is still online in Roblox before launching.",
-            ),
-            (
-                "Also check the joined game",
-                &mut self.config.check_place_id,
-                presence,
-                "Check whether the account is still in the game it last joined.",
-            ),
-            ("Check internet before launch", &mut self.config.check_internet, true, ""),
-            ("Temporary lock after repeated launches", &mut self.config.temp_lock, true, ""),
-        ] {
+        for (name, value, enabled, hint) in checks(&mut self.config) {
             check_box(ui, line(15.0, 10.0), name, value, enabled, hint);
+        }
+    }
+
+    /// The answers in the modern interface.
+    fn cards(&mut self, form: &mut Form) {
+        form.section("DESTINATION");
+        let row = form.row(24.0);
+        let middle = (row.min.x + row.width() / 2.0).floor();
+        let user = self.config.join_user;
+        for (rect, name, to_user) in
+            [(row.with_max_x(middle), "Join a place", false), (row.with_min_x(middle), "Join a user", true)]
+        {
+            if radio(form.ui, rect, name, user == to_user, true, "") {
+                self.config.join_user = to_user;
+            }
+        }
+        let mut field = |name: &str, placeholder: &str, value: &mut String, limit: usize, focus: bool| {
+            form.words(name, style().muted);
+            let row = form.row(34.0);
+            form.field(row, name, value, |field| field.placeholder(placeholder).limit(limit).focus(focus));
+        };
+        let config = &mut self.config;
+        if config.join_user {
+            let focus = std::mem::take(&mut self.focus_user);
+            field("Roblox username or user ID", "Username or user ID", &mut config.target_user, 20, focus);
+        } else {
+            field("Place ID", "e.g. 8562822414", &mut config.place_id, usize::MAX, false);
+            field("Private server link or code", "Optional", &mut config.private_server, usize::MAX, false);
+            field("Job ID", "Optional", &mut config.job_id, usize::MAX, false);
+        }
+
+        form.section("MONITORING");
+        let place = form.value_row("Check every", "", 80.0, 0.0);
+        let interval = NumberField::new("interval", 5.0..=300.0).step(5.0).suffix(" s").font(font()).underlined();
+        interval.show(form.ui, place, &mut self.interval);
+        let place = form.value_row("Maximum retries", "", 80.0, 0.0);
+        let retries = NumberField::new("retries", 1.0..=50.0).font(font()).underlined();
+        retries.show(form.ui, place, &mut self.retries);
+        for (name, value, enabled, hint) in checks(&mut self.config) {
+            if let Some(on) = form.check_box(name, *value, enabled, hint) {
+                *value = on;
+            }
+        }
+    }
+
+    fn show_modern(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
+        let mut body = modern::body(ui);
+        if let Some(accounts) = &mut self.accounts {
+            body = modern::about(ui, body, ABOUT);
+            let half = ((body.width() - BETWEEN) / 2.0).floor();
+            accounts.show(core, ui, body.with_max_x(body.min.x + half));
+            body.min.x += half + BETWEEN;
+        } else if let Some(account) = &self.account {
+            body = modern::about(ui, body, &format!("{account} joins its game again when it loses the connection."));
+        }
+        show_form(core, ui, body, |form| self.cards(form));
+        let label = if self.account.is_some() { "Save Changes" } else { "Add Account" };
+        match ButtonRow::wide(&[label, "Cancel"]).show(ui, 0.0, 0.0) {
+            Some(0) => self.finish(core),
+            Some(_) => false,
+            None => true,
         }
     }
 
@@ -205,7 +275,9 @@ impl Dialog for RejoinSetup {
     }
 
     fn size(&self, _ctx: &egui::Context) -> Vec2 {
-        vec2(if self.account.is_some() { 440.0 } else { 800.0 }, 600.0)
+        // Everything can be seen without scrolling in the modern interface.
+        let height = if style().modern { 666.0 } else { 600.0 };
+        vec2(if self.account.is_some() { 440.0 } else { 800.0 }, height)
     }
 
     fn min_size(&self) -> Option<Vec2> {
@@ -218,6 +290,9 @@ impl Dialog for RejoinSetup {
 
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
         let s = style();
+        if s.modern {
+            return self.show_modern(core, ui);
+        }
         let window = ui.max_rect();
         let (left, right) = (window.min.x + MARGIN, window.max.x - MARGIN);
         let title = area(left, window.min.y + 14.0, right - left, 30.0);

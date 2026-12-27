@@ -310,7 +310,7 @@ impl<S: Shell> Host<S> {
         if let Some(mut position) = position {
             // Keep the title bar of dialogs reachable.
             if let Some(monitor) = &monitor
-                && spec.framed
+                && (spec.framed || spec.owner.is_some())
             {
                 position.x = position.x.max(monitor.position().x);
                 position.y = position.y.max(monitor.position().y);
@@ -482,7 +482,11 @@ fn apply(open: &mut OpenWindow, spec: WindowSpec) {
     if open.spec.min_size != spec.min_size {
         window.set_min_inner_size(spec.min_size.map(|size| LogicalSize::new(size.x, size.y)));
     }
-    if open.spec.size != spec.size {
+    // The user changed the interface while a dialog is open.
+    if open.spec.framed != spec.framed {
+        window.set_decorations(spec.framed);
+    }
+    if open.spec.size != spec.size || open.spec.framed != spec.framed {
         let _ = window.request_inner_size(LogicalSize::new(spec.size.x, spec.size.y));
     }
     if open.spec.placement != spec.placement

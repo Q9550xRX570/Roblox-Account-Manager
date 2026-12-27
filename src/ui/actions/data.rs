@@ -9,7 +9,8 @@ use crate::platform::files::FileRequest;
 use crate::say;
 use crate::ui::app::App;
 use crate::ui::dialogs::{Choice, Input, Message};
-
+use crate::ui::pages::setup::SetupPage;
+use crate::ui::style::Interface;
 
 const ALL_FILES: (&str, &[&str]) = ("All files", &["*"]);
 const BACKUPS: (&str, &[&str]) = ("Account backup", &["rambak"]);
@@ -24,6 +25,16 @@ fn label(method: Method) -> &'static str {
 }
 
 impl App {
+    /// The first choice of the interface. The accounts come next when they are not protected yet.
+    pub fn choose_interface(&mut self, interface: Interface) {
+        self.set_interface(interface);
+        if self.core.store.config.is_setup_complete() {
+            self.finish_setup();
+        } else {
+            self.pages.setup.ask_for_encryption();
+        }
+    }
+
     /// The first choice of an encryption. Opens the other pages when it worked.
     pub fn set_up(&mut self, method: Method, password: Option<String>) {
         let result = self.core.store.switch_encryption(method, password.as_deref());
@@ -40,7 +51,7 @@ impl App {
         if let Err(error) = result {
             return self.core.show_error(&format!("Could Not Enable {name} Encryption"), error);
         }
-        self.pages.setup = Default::default();
+        self.pages.setup = SetupPage::new(&self.core);
         self.finish_setup();
         if method != Method::None {
             self.core.show_info(&format!("{name} Encryption Enabled"), text);

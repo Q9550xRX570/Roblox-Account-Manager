@@ -36,7 +36,7 @@ impl App {
         let inner = window.shrink(GAP);
         // Only the head moves the window. Anywhere else a drag can be meant for an account.
         let head = window.with_max_y(inner.min.y + HEAD);
-        let drag = ui.interact(head, ui.scope_id().with("head"), Sense::drag());
+        let drag = ui.interact(head, ui.scope_id().with("head"), Sense::DRAG);
         if drag.drag_started_by(PointerButton::Primary) {
             ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
         }
@@ -62,11 +62,7 @@ impl App {
     pub(super) fn modern_page(&self, page: Page, ui: &Ui, rect: Rect) -> Rect {
         let title = area(rect.min.x + 24.0, rect.min.y + 13.0, rect.width() - 48.0, 32.0);
         text::label(ui.painter(), title, Align2::LEFT_CENTER, page.name(), Font::bold(23.0), style().text);
-        if page == Page::Setup {
-            let corner = pos2(rect.min.x + 14.0, rect.min.y + HEAD);
-            return Rect::from_min_max(corner, pos2(rect.max.x - 14.0, rect.max.y - 6.0));
-        }
-        // The others use the room next to their name as well.
+        // The pages use the room next to their name as well.
         rect.shrink(1.0)
     }
 
@@ -89,7 +85,7 @@ impl App {
     fn side_menu(&mut self, ui: &mut Ui, rect: Rect, narrow: bool) {
         let s = style();
         panel(ui, rect);
-        let click = ui.interact(rect, ui.scope_id().with("navigation"), Sense::click());
+        let click = ui.interact(rect, ui.scope_id().with("navigation"), Sense::CLICK);
         if click.secondary_clicked() && self.main.page != Page::Setup {
             self.panel_menu(ui);
         }
