@@ -41,7 +41,6 @@ use crate::features::renamer::Renamer;
 use crate::features::roblox_plus::PlusChecker;
 use crate::features::roblox_settings::RobloxSettings;
 use crate::features::shortcuts::Shortcuts;
-use crate::features::websocket::WebSocketServer;
 use crate::platform::keys::GlobalShortcut;
 use crate::platform::tray::Tray;
 use crate::say;
@@ -123,7 +122,6 @@ pub struct Core {
     pub roblox_settings: Arc<RobloxSettings>,
     /// The keys that arrange the windows of Roblox, while they work.
     pub grid_keys: Option<GlobalShortcut>,
-    pub websocket: Arc<WebSocketServer>,
     /// The file of this program.
     pub program: PathBuf,
     pub recorder: Recorder,
@@ -284,17 +282,7 @@ impl App {
             owners.clone(),
             move || status.refresh(),
         ));
-        let accounts = tasks.clone();
-        let websocket = WebSocketServer::new(
-            store.clone(),
-            settings.clone(),
-            launcher.clone(),
-            auto_rejoin.clone(),
-            owners.clone(),
-            move || accounts.refresh(),
-        );
         let core = Core {
-            websocket: Arc::new(websocket),
             multi_roblox,
             headless,
             anti_afk,

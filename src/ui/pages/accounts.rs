@@ -212,7 +212,6 @@ impl AccountsPage {
             let mut menu: Menu<Action> = Menu::default();
             menu.add("Import Cookie", Box::new(App::ask_for_cookies));
             menu.add("Import User:Pass", Box::new(App::ask_for_passwords));
-            menu.add("Account Creator", Box::new(App::open_account_creator));
             menu.add("Javascript", Box::new(App::ask_for_javascript));
             core.open_menu(at, menu);
         }

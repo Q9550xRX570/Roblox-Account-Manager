@@ -262,16 +262,16 @@ mod tests {
         let mut stage = stage(folder.path(), Section::Roblox);
         let is_idle = |app: &App| app.pages.settings.roblox.editor.is_open() && !app.pages.settings.roblox.editor.busy;
         assert!(stage.wait(is_idle));
-        let (value, search, apply) = (at(200.0, 1161.0), at(100.0, 846.0), at(280.0, 1200.0));
+        let (value, search, apply) = (at(200.0, 963.0), at(100.0, 648.0), at(280.0, 1002.0));
 
         stage.click(apply);
         assert!(is_idle(&stage.app));
         stage.write(value, "144");
         stage.click(search);
         assert!(stage.app.pages.settings.roblox.editor.setting().unwrap().is_pending());
-        stage.click(at(100.0, 896.0 + 19.0 * 1.5));
+        stage.click(at(100.0, 698.0 + 19.0 * 1.5));
         assert_eq!(stage.app.pages.settings.roblox.editor.selected.as_deref(), Some("Fullscreen"));
-        stage.click(at(82.0, 1161.0));
+        stage.click(at(82.0, 963.0));
         stage.click(apply);
         assert!(stage.wait(is_idle));
         let changed = text.replace("60", "144").replace("true", "false");

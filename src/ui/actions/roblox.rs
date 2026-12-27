@@ -1,17 +1,13 @@
 //! What the Roblox section of the settings does.
 
-use std::cell::RefCell;
 use std::path::PathBuf;
 
 use crate::core::Outcome;
 use crate::features::grid;
-use crate::features::roblox_downloader::{self, Done, Order};
 use crate::features::roblox_settings::{RobloxSettings, State};
 use crate::roblox::launch;
 use crate::say;
 use crate::ui::app::App;
-
-const DOWNLOADER: &str = "Roblox Downloader";
 
 impl App {
     /// Starts or stops the renaming of windows as the settings say.
@@ -89,44 +85,6 @@ impl App {
                 if !failure.detail.is_empty() {
                     say!("[Window Grid] {}", failure.detail);
                 }
-            }
-        });
-    }
-
-    pub fn download_roblox(&mut self) {
-        if self.pages.settings.roblox.download.is_some() {
-            return;
-        }
-        let failed = |error: String| format!("Failed to download Roblox.\n\n{error}");
-        let order = match Order::load(&self.core.settings) {
-            Ok(order) => order,
-            Err(error) => return self.core.show_error(DOWNLOADER, failed(error)),
-        };
-        self.pages.settings.roblox.download = Some((0, String::new()));
-        let tasks = self.core.tasks.clone();
-        let work = move || {
-            let last = RefCell::new((0, String::new()));
-            roblox_downloader::download(order, |percent, task| {
-                let now = (percent, task.to_owned());
-                if last.replace(now.clone()) != now {
-                    tasks.post(move |app| app.pages.settings.roblox.download = Some(now));
-                }
-            })
-        };
-        self.core.tasks.run("roblox download", work, move |app, result| {
-            app.pages.settings.roblox.download = None;
-            match result {
-                Ok(Done::Downloaded(folder)) => {
-                    let text = format!("Roblox was downloaded successfully.\n\nLocation:\n{}", folder.display());
-                    app.core.show_info(DOWNLOADER, text);
-                }
-                Ok(Done::AlreadyThere(version)) => {
-                    let text = format!(
-                        "The latest Roblox version has already been downloaded.\n\n{version} is already downloaded."
-                    );
-                    app.core.show_info(DOWNLOADER, text);
-                }
-                Err(error) => app.core.show_error(DOWNLOADER, failed(error)),
             }
         });
     }

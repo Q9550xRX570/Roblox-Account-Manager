@@ -12,11 +12,10 @@ It is one program file without a runtime to install.
 - Launch one or many accounts into a game, a private server or a small server, or join a user
 - Games list, favorites and private servers
 - Auto-Rejoin, Anti-AFK with recorded keys, Multi Roblox and the Headless Manager
-- Window grid with a shortcut, window titles with account names, RAM limit, Roblox downloader
+- Window grid with a shortcut, window titles with account names, RAM limit
 - Editor for the settings of Roblox
 - Themes with an editor, pictures, GIFs and videos behind the interface, import and export
 - Encryption bound to the computer or to a password, backups with a password
-- WebSocket server for scripts
 
 ## What is missing
 

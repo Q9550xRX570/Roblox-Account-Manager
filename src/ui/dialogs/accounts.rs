@@ -5,17 +5,14 @@ use std::path::Path;
 
 use egui::{Align2, Ui, Vec2, vec2};
 
-use super::{ButtonRow, Dialog, Message, tab_bar};
-use crate::features::creator::{self, CreatorOptions};
+use super::{ButtonRow, Dialog, Message};
 use crate::platform::files::FileRequest;
 use crate::say;
 use crate::ui::app::{App, Core};
 use crate::ui::fonts::Font;
 use crate::ui::style::style;
 use crate::ui::text;
-use crate::ui::widgets::{
-    Field, NumberField, Scroll, TextArea, area, button, check_box, clipped, framed, tip,
-};
+use crate::ui::widgets::{Field, Scroll, TextArea, area, button, clipped};
 
 const LABEL: Font = Font::regular(11.0);
 const CODE: Font = Font::mono(11.0);
@@ -264,98 +261,6 @@ impl Dialog for ImportPasswords {
                     return true;
                 }
                 core.act(move |app| app.import_passwords(pairs));
-                false
-            }
-            Some(_) => false,
-            None => true,
-        }
-    }
-}
-
-pub struct AccountCreator {
-    amount: f64,
-    options: CreatorOptions,
-    advanced: bool,
-}
-
-impl Default for AccountCreator {
-    fn default() -> Self {
-        Self { amount: 1.0, options: CreatorOptions::default(), advanced: false }
-    }
-}
-
-impl AccountCreator {
-    fn basic(&mut self, ui: &mut Ui) {
-        let caption = area(29.0, 109.0, 101.0, 28.0);
-        label(ui, caption, "Amount of Accounts");
-        let hover = ui.interact(caption, ui.scope_id().with("amount label"), egui::Sense::hover());
-        tip(ui, &hover, "Create between 1 and 100 accounts.\nNo more than 5 browsers are open at the same time.");
-        NumberField::new("amount", 1.0..=creator::MOST_ACCOUNTS as f64)
-            .show(ui, area(441.0, 109.0, 70.0, 28.0), &mut self.amount);
-    }
-
-    fn details(&mut self, ui: &mut Ui) {
-        let s = style();
-        let hint =
-            "Optionally add your own prefix and set one password for every created account. Max 14 characters.";
-        let small = Font::regular(10.0);
-        text::label(ui.painter(), area(29.0, 109.0, 482.0, 14.0), Align2::LEFT_CENTER, hint, small, s.muted);
-        let check = area(29.0, 131.0, 482.0, 15.0);
-        check_box(ui, check, "Enable Custom Prefix", &mut self.options.custom_prefix, true, "");
-        label(ui, area(29.0, 154.0, 105.0, 34.0), "Custom Prefix");
-        Field::new("prefix", &mut self.options.prefix)
-            .placeholder("Example: alts_")
-            .limit(creator::LONGEST_PREFIX)
-            .enabled(self.options.custom_prefix)
-            .show(ui, area(142.0, 154.0, 369.0, 34.0));
-        label(ui, area(29.0, 196.0, 105.0, 34.0), "Set Password");
-        Field::new("password", &mut self.options.password)
-            .placeholder("Leave blank to generate a password for each account")
-            .secret(true)
-            .show(ui, area(142.0, 196.0, 369.0, 34.0));
-    }
-}
-
-impl Dialog for AccountCreator {
-    fn title(&self) -> String {
-        "Account Creator".into()
-    }
-
-    fn size(&self, _ctx: &egui::Context) -> Vec2 {
-        vec2(540.0, 331.0)
-    }
-
-    fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
-        let s = style();
-        let title = area(16.0, 16.0, 508.0, 17.0);
-        text::label(ui.painter(), title, Align2::LEFT_CENTER, "Create Roblox Accounts", Font::bold(13.0), s.text);
-        let warning = "The official signup page opens with a suggested name and password. You complete and \
-                       submit it yourself.";
-        text::label(
-            ui.painter(),
-            area(16.0, 43.0, 508.0, 14.0),
-            Align2::LEFT_CENTER,
-            warning,
-            Font::regular(10.0),
-            s.note,
-        );
-        framed(ui.painter(), area(16.0, 96.0, 508.0, 177.0), s.panel, s.line);
-        if let Some(tab) = tab_bar(ui, 16.0, 67.0, &["Basic", "Advanced"], usize::from(self.advanced)) {
-            self.advanced = tab == 1;
-        }
-        if self.advanced {
-            self.details(ui);
-        } else {
-            self.basic(ui);
-        }
-        match ButtonRow::wide(&["Create Accounts", "Cancel"]).show(ui, 524.0, 283.0) {
-            Some(0) => {
-                if let Err((title, text)) = self.options.check() {
-                    core.open(Message::error(title, text));
-                    return true;
-                }
-                let (amount, options) = (self.amount as usize, self.options.clone());
-                core.act(move |app| app.create_accounts(amount, options));
                 false
             }
             Some(_) => false,

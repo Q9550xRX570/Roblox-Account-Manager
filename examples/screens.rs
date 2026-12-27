@@ -16,7 +16,7 @@ use ram::features::auto_rejoin::Config;
 use ram::features::updater::Release;
 use ram::ui::app::App;
 use ram::ui::dialogs::{
-    AccountCreator, Choice, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
+    Choice, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
     PrivateServers, Update,
 };
 use ram::ui::headless::Stage;
@@ -136,16 +136,13 @@ fn roblox(stage: &mut Pictures) {
     stage.save(WindowKey::Main, "r_nothing");
     stage.write((400.0, 115.0), "sens");
     stage.save(WindowKey::Main, "r_search");
-    for key in ["rename_roblox_windows", "optimize_roblox_ram", "roblox_downloader_customizations"] {
+    for key in ["rename_roblox_windows", "optimize_roblox_ram"] {
         stage.app.core.save_setting(key, true);
     }
     stage.scroll((460.0, 60.0), 100.0);
     stage.save(WindowKey::Main, "r_on_top");
     stage.scroll((460.0, 60.0), -300.0 / 48.0);
     stage.save(WindowKey::Main, "r_on_mid");
-    stage.app.pages.settings.roblox.download = Some((43, "Downloading RobloxApp.zip".into()));
-    stage.scroll((460.0, 60.0), -200.0 / 48.0);
-    stage.save(WindowKey::Main, "r_download");
 }
 
 fn pages(stage: &mut Pictures) {
@@ -222,7 +219,6 @@ fn dialogs(stage: &mut Pictures) {
     stage.dialog_picture("edit_note", |app| {
         app.core.open(Note::new("Edit note for 'Account1'", "Main".into(), |_, _| {}));
     });
-    stage.dialog_picture("creator_basic", |app| app.core.open(AccountCreator::default()));
     stage.dialog_picture("private_servers", |app| {
         let dialog = PrivateServers::new(&app.core, Some("Account1"));
         app.core.open(dialog);
@@ -244,7 +240,7 @@ fn dialogs(stage: &mut Pictures) {
         app.core.open(Message::warning("No Selection", "Select at least one account from the list."));
     });
     stage.dialog_picture("e_info", |app| {
-        app.core.open(Message::information("Account Creator", "Created 2/2 account(s)."))
+        app.core.open(Message::information("Export Done", "Exported 2 account(s)."))
     });
     stage.dialog_picture("e_error", |app| app.core.open(Message::error("Error", "Something did not work.")));
     stage.dialog_picture("e_operation", |app| {

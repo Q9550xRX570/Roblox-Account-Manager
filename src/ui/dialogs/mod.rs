@@ -14,7 +14,7 @@ use std::any::Any;
 
 use egui::{Align2, Key, Rect, Sense, Ui, Vec2, pos2, vec2};
 
-pub use accounts::{AccountCreator, ImportCookies, ImportPasswords, Javascript, Note};
+pub use accounts::{ImportCookies, ImportPasswords, Javascript, Note};
 pub use auto_hide::AutoHide;
 pub use auto_rejoin::RejoinSetup;
 pub use color::ColorPicker;

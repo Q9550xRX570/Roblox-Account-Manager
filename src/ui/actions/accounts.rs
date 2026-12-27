@@ -7,11 +7,10 @@ use super::save_failed;
 use crate::accounts::list;
 use crate::core::Outcome;
 use crate::features::cookies::{self, Status};
-use crate::features::creator::CreatorOptions;
 use crate::platform::files::FileRequest;
 use crate::say;
 use crate::ui::app::{App, Core};
-use crate::ui::dialogs::{AccountCreator, ImportCookies, ImportPasswords, Input, Javascript, Note};
+use crate::ui::dialogs::{ImportCookies, ImportPasswords, Input, Javascript, Note};
 use crate::ui::pages::accounts::Copied;
 
 impl Core {
@@ -81,23 +80,6 @@ impl App {
 
     pub fn ask_for_javascript(&mut self) {
         self.core.open(Javascript::default());
-    }
-
-    pub fn open_account_creator(&mut self) {
-        self.core.open(AccountCreator::default());
-    }
-
-    pub fn create_accounts(&mut self, amount: usize, options: CreatorOptions) {
-        let browsers = self.core.browsers.clone();
-        self.core.tasks.run("account creator", move || browsers.create(amount, &options), |app, result| {
-            match result {
-                Ok(message) => {
-                    app.core.complete_accounts();
-                    app.core.show_info("Account Creator", message);
-                }
-                Err(failure) => app.core.show_failure(&failure),
-            }
-        });
     }
 
     pub fn refresh_accounts(&mut self) {

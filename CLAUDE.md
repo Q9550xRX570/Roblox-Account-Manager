@@ -17,14 +17,14 @@ The user writes in Turkish; answer in Turkish.
 
 ## State
 
-Every page and feature of the original is ported. Open:
+The features of the original are ported, except the removed ones below. Open:
 
 - Nothing was tried against real Roblox servers or with a real account.
 - Browser sign-in (`src/features/browser`) was only tested with headless Chromium: Chrome and Edge use the same
   protocol, Firefox uses WebDriver BiDi and is untested.
 - Video backgrounds (`src/platform/windows/video.rs`) and showing the window again from the tray are untested on real
   Windows. Wine can not play the test video; the test in that file runs in GitHub Actions.
-- Pictures not compared with the original yet: password window, Account Creator, games list and favorites.
+- Pictures not compared with the original yet: password window, games list and favorites.
 - No release is published. The updater looks at the releases of this repository, asset `RobloxAccountManager-v<version>.exe`.
 
 ## Working
@@ -46,8 +46,8 @@ Every page and feature of the original is ported. Open:
 
 ## Decisions that differ from the original on purpose
 
-- The Account Creator only suggests names and passwords. People sign up themselves: no invented birthdays, no hiding
-  of automation.
+- The user removed the Account Creator, the Roblox downloader and the WebSocket server. A different way for other
+  programs to control this one may come later. The Headless Manager stays.
 - "Wipe All Data" deletes only known files of the program.
 - No Selenium or ChromeDriver. The format of saved and encrypted files stays the one of the original. The data folder is
   `%LOCALAPPDATA%\RobloxAccountManager`, the folder of the original is not touched.

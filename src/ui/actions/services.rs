@@ -33,7 +33,6 @@ impl App {
             self.set_installer_fix(true);
         }
         self.apply_saved_roblox_settings();
-        self.core.websocket.update();
         self.check_chromium();
         if self.core.settings.flag(tray::SETTING, false) {
             self.set_tray(true);
@@ -45,7 +44,6 @@ impl App {
         self.tray = None;
         self.release_grid_keys();
         self.core.cookies.stop();
-        self.core.websocket.stop();
         self.core.browsers.stop();
         self.core.auto_rejoin.stop_all();
         // Both put windows back, Anti-AFK needs the Headless Manager for it.

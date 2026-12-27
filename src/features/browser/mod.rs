@@ -13,7 +13,6 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::cookies::new_record;
-use super::creator::{CreatorOptions, MOST_BROWSERS};
 use crate::accounts::store::AccountStore;
 use crate::core::{Failure, Outcome, Settings, Stop};
 use crate::roblox::api;
@@ -23,7 +22,8 @@ use session::{Problem, Session};
 
 const COOKIE: &str = ".ROBLOSECURITY";
 const LOGIN: &str = "https://www.roblox.com/login";
-const SIGN_UP: &str = "https://www.roblox.com/CreateAccount";
+/// Browsers that are open at the same time.
+const MOST_BROWSERS: usize = 5;
 /// How long somebody can take to sign in.
 const LOGIN_TIME: Duration = Duration::from_secs(300);
 
@@ -54,7 +54,6 @@ impl Drop for Open<'_> {
 
 /// One browser window in which somebody signs in.
 struct SignIn {
-    url: &'static str,
     script: String,
     /// Saved unless another one is typed.
     password: String,
@@ -114,24 +113,6 @@ fn login_script(username: &str, password: &str) -> String {
         }}
     }}
     attempt(20);"
-    )
-}
-
-/// Writes the suggestions into empty fields. Everything else is done by the person who signs up.
-fn suggestion_script(username: &str, password: &str) -> String {
-    let [username, password] = [username, password].map(|text| Value::from(text).to_string());
-    format!(
-        "{FILL}
-    var open = {{'signup-username': {username}, 'signup-password': {password}, 'signup-v2-password': {password}}};
-    setInterval(function() {{
-        for (var id in open) {{
-            var field = document.getElementById(id);
-            if (field) {{
-                if (!field.value) fill(field, open[id]);
-                delete open[id];
-            }}
-        }}
-    }}, 300);"
     )
 }
 
@@ -204,9 +185,9 @@ impl Browsers {
         let _open = Open::new(&self.open);
         let mut session = Self::start(browser)?;
         let _ = session.place(order.index, order.count);
-        say!("[INFO] Opening {} (instance {}/{})...", order.url, order.index + 1, order.count);
+        say!("[INFO] Opening {LOGIN} (instance {}/{})...", order.index + 1, order.count);
         let mut tries = 0;
-        while let Err(problem) = session.open(order.url) {
+        while let Err(problem) = session.open(LOGIN) {
             tries += 1;
             let Problem::Failed(detail) = problem else { return Err(closed()) };
             if tries == 3 {
@@ -279,7 +260,7 @@ impl Browsers {
     }
 
     pub fn add_account(&self, javascript: &str) -> Outcome<String> {
-        let order = SignIn { url: LOGIN, script: javascript.to_owned(), password: String::new(), index: 0, count: 1 };
+        let order = SignIn { script: javascript.to_owned(), password: String::new(), index: 0, count: 1 };
         self.sign_in(&self.find()?, order)
     }
 
@@ -294,7 +275,7 @@ impl Browsers {
         let order = |index: usize, slot, count| {
             let (username, password) = &pairs[index];
             let script = login_script(username, password);
-            SignIn { url: LOGIN, script, password: password.clone(), index: slot, count }
+            SignIn { script, password: password.clone(), index: slot, count }
         };
         let (names, failure) = self.sign_in_all(&browser, pairs.len(), slots as usize, order);
         if names.is_empty() {
@@ -305,29 +286,6 @@ impl Browsers {
         }
         let list: Vec<&str> = names.iter().map(String::as_str).collect();
         Ok(format!("Imported {}/{} account(s). {}", names.len(), pairs.len(), list.join(", ")))
-    }
-
-    /// Opens the page for new accounts with suggestions. People sign up themselves.
-    pub fn create(&self, amount: usize, options: &CreatorOptions) -> Outcome<String> {
-        let browser = self.find()?;
-        let order = |index: usize, slot: usize, count| {
-            say!("[Account Creator] Slot {} starting account {}/{amount}.", slot + 1, index + 1);
-            let (username, password) = (options.suggest_name(), options.suggest_password());
-            let script = suggestion_script(&username, &password);
-            SignIn { url: SIGN_UP, script, password, index: slot, count }
-        };
-        let (names, failure) = self.sign_in_all(&browser, amount, MOST_BROWSERS, order);
-        if names.is_empty() {
-            return Err(failure.unwrap_or_else(|| {
-                let text = "No accounts were created. Complete any CAPTCHA shown in the browser and try again if \
-                    the signup timed out.";
-                Failure::new("ACCOUNT_CREATION_FAILED", "Account Creator", text)
-            }));
-        }
-        let list: Vec<&str> = names.iter().take(10).map(String::as_str).collect();
-        let more = names.len().saturating_sub(10);
-        let more = if more > 0 { format!(", and {more} more") } else { String::new() };
-        Ok(format!("Created {}/{amount} account(s). {}{more}", names.len(), list.join(", ")))
     }
 
     /// Works through `amount` orders with up to `slots` browsers. Returns the names and the first problem.

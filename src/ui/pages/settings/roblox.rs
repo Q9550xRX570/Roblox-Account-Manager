@@ -2,13 +2,13 @@
 
 use super::form::{Form, Number};
 use super::roblox_editor::Editor;
-use crate::features::{grid, roblox_downloader};
+use crate::features::grid;
 use crate::platform::files::FileRequest;
 use crate::platform::keys::Shortcut;
 use crate::ui::app::{App, Core};
 use crate::ui::recorder::KeyInput;
 use crate::ui::text::text_width;
-use crate::ui::widgets::{FIELD_FONT, Look, area, button, radio_row};
+use crate::ui::widgets::{FIELD_FONT, area, radio_row};
 
 /// The name of the recording of keys for the window grid.
 const RECORDING: &str = "window grid";
@@ -16,9 +16,6 @@ const LAUNCHER: &str = "roblox_launcher";
 const LAUNCHER_PATH: &str = "custom_roblox_launcher_path";
 const RENAME: &str = "rename_roblox_windows";
 const MODE: &str = "rename_roblox_windows_mode";
-const CUSTOM_DOWNLOAD: &str = "roblox_downloader_customizations";
-const VERSION: &str = "roblox_downloader_version";
-const LOCATION: &str = "roblox_downloader_location";
 
 /// The names in the settings, on the page, and what they mean.
 const LAUNCHERS: [(&str, &str, &str); 6] = [
@@ -32,12 +29,6 @@ const LAUNCHERS: [(&str, &str, &str); 6] = [
 
 pub struct Roblox {
     pub launcher_path: String,
-    /// The version to download.
-    pub version: String,
-    /// Where it is downloaded to.
-    pub location: String,
-    /// How far the download is in percent, and what it does.
-    pub download: Option<(u8, String)>,
     /// The keys for the window grid are recorded.
     recording: bool,
     /// The key that was pressed and the whole combination. Used when the key is released.
@@ -55,12 +46,8 @@ fn keys_of(input: &KeyInput) -> Option<String> {
 
 impl Roblox {
     pub fn new(core: &Core) -> Self {
-        let text = |key: &str, default: String| Some(core.settings.text(key)).filter(|text| !text.is_empty()).unwrap_or(default);
         Self {
             launcher_path: core.settings.text(LAUNCHER_PATH),
-            version: text(VERSION, "LIVE".into()),
-            location: text(LOCATION, roblox_downloader::default_folder().to_string_lossy().into_owned()),
-            download: None,
             recording: false,
             pressed: None,
             editor: Editor::new(core),
@@ -99,7 +86,6 @@ impl Roblox {
             ..Number::default()
         });
 
-        self.downloader(form);
         self.editor.show(form);
     }
 
@@ -198,49 +184,6 @@ impl Roblox {
                 }
                 input.name != "esc"
             });
-        }
-    }
-
-    fn downloader(&mut self, form: &mut Form) {
-        form.section("ROBLOX DOWNLOADER");
-        form.about("Download a Windows Roblox Player deployment directly from Roblox.");
-        let idle = self.download.is_none();
-        let hint = "Enable a custom Roblox version hash and download location.\n\
-            When disabled, the latest LIVE version is downloaded to Roblox's default Versions folder.";
-        let custom = form.core.settings.flag(CUSTOM_DOWNLOAD, false);
-        if let Some(on) = form.check_box("Enable Customizations", custom, idle, hint) {
-            form.core.save_setting(CUSTOM_DOWNLOAD, on);
-        }
-        let enabled = custom && idle;
-        let hint = "Use LIVE for the latest WindowsPlayer version,\nor enter a specific version hash.";
-        let row = form.named_row("Version", hint);
-        form.text_setting(row, VERSION, &mut self.version, "LIVE", enabled);
-
-        let row = form.named_row("Location Path", "Folder that will contain the downloaded version folder.");
-        let browse = button("Browse Folder").width(form.ui.painter());
-        let (field, browse) = Form::split(row, browse);
-        let default = roblox_downloader::default_folder().to_string_lossy().into_owned();
-        form.text_setting(field, LOCATION, &mut self.location, &default, enabled);
-        if form.button_at(browse, "Browse Folder", |button| button.enabled(enabled)).clicked() {
-            let folder = if self.location.trim().is_empty() { &default } else { self.location.trim() };
-            let request = FileRequest::folder("Select Roblox Versions Folder").start_in(folder);
-            form.core.choose_file(request, |app, path| {
-                let path = path.to_string_lossy().into_owned();
-                app.core.save_setting(LOCATION, path.as_str());
-                app.pages.settings.roblox.location = path;
-            });
-        }
-
-        let row = form.row(32.0);
-        let button = |caption| button(caption).id("download roblox").look(Look::Normal).radius(0.0);
-        if let Some((percent, task)) = &self.download {
-            let caption = format!("{percent}%");
-            button(&caption).enabled(false).progress(f32::from(*percent) / 100.0).tip(task).show(form.ui, row);
-        } else {
-            let hint = "Download and extract the selected WindowsPlayer deployment.";
-            if button("Download Latest Roblox").tip(hint).show(form.ui, row).clicked() {
-                form.core.act(App::download_roblox);
-            }
         }
     }
 }
