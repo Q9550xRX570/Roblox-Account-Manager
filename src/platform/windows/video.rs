@@ -13,7 +13,7 @@ use windows::Win32::Media::MediaFoundation::{
     IMFAttributes, IMFMediaType, IMFSourceReader, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
     MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_SOURCE_READER_ALL_STREAMS,
     MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_ENDOFSTREAM,
-    MF_VERSION, MFMediaType_Video, MFVideoFormat_RGB32,
+    MF_SOURCE_READERF_ERROR, MF_VERSION, MFMediaType_Video, MFVideoFormat_RGB32,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
@@ -163,6 +163,10 @@ impl Video<'_> {
                 .map_err(text)?;
             if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
                 return Ok(None);
+            }
+            // There are no more pictures after it, asking for them would never end.
+            if flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
+                return Err("The file is damaged.".into());
             }
             // There can be gaps.
             let Some(sample) = sample else { continue };
