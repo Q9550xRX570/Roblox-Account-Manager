@@ -1,4 +1,5 @@
 //! Windows. Every unsafe call of the program is in this folder.
+#![cfg_attr(test, allow(dead_code))]
 
 use std::io;
 use std::os::windows::process::CommandExt;

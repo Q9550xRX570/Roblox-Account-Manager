@@ -28,6 +28,10 @@ pub enum Look {
     Close,
     /// Only the icon.
     Flat,
+    /// Only the text.
+    Plain,
+    /// Tab without a border.
+    TextTab(bool),
     /// One of several big options.
     Choice(bool),
     Danger,
@@ -67,6 +71,9 @@ impl Look {
             Self::Close if active => (s.danger_surface, none, s.on_danger),
             Self::Title | Self::Close => (none, none, s.muted),
             Self::Flat => (none, none, s.text),
+            Self::Plain => (none, none, if active { s.text } else { s.muted }),
+            Self::TextTab(true) => (if active { s.select } else { none }, none, s.text),
+            Self::TextTab(false) => (if active { s.select } else { none }, none, s.muted),
             Self::Choice(true) => (s.accent_deep, s.accent, s.text),
             Self::Choice(false) if active => (s.select, s.hover, s.text),
             Self::Choice(false) => (s.input, s.line, s.text),
@@ -198,7 +205,7 @@ impl<'a> Button<'a> {
         };
         painter.rect(rect, self.look.radius(), paint.fill, Stroke::new(1.0, line), StrokeKind::Inside);
         self.contents(painter, rect.shrink2(egui::vec2(self.padding + 1.0, 1.0)), &paint);
-        if self.enabled && self.look != Look::Flat {
+        if self.enabled && !matches!(self.look, Look::Flat | Look::Plain) {
             glow(ui, id, rect, response.hovered(), pressed);
         }
         if !self.tip.is_empty() {

@@ -1,10 +1,17 @@
-//! Running Roblox clients.
+//! Running programs.
 
 use std::collections::BTreeMap;
 use std::thread;
 use std::time::Duration;
 
-use super::{kill_process, processes};
+#[cfg(test)]
+pub use super::fake::{
+    command_line, description, kill_process, open_link, processes, start_program, trim_memory,
+};
+#[cfg(not(test))]
+pub use super::system::{
+    command_line, description, kill_process, open_link, processes, start_program, trim_memory,
+};
 use crate::core::{Failure, Outcome};
 
 pub const CLIENT: &str = "RobloxPlayerBeta.exe";

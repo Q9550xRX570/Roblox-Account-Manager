@@ -9,21 +9,21 @@ use egui::{Align2, Color32, CursorIcon, Key, PointerButton, Pos2, Rect, Sense, U
 use crate::accounts::encryption::Method;
 use crate::accounts::list;
 use crate::features::games::Game;
+use crate::features::activity::Usage;
+use crate::ui::account_row::{AccountRow, ROW, SMALL, paint_avatar};
 use crate::ui::app::{Action, App, Core};
-use crate::ui::fonts::{Font, Weight};
+use crate::ui::fonts::Font;
 use crate::ui::icons::Icon;
 use crate::ui::main_window::drag_note;
 use crate::ui::pictures;
-use crate::ui::style::{Style, style};
+use crate::ui::style::style;
 use crate::ui::text;
 use crate::ui::widgets::{
-    Field, Look, Menu, Scroll, SplitButton, area, button, clipped, combo_field, list_frame, pointer_over, tip,
+    Field, Look, Menu, Scroll, SplitButton, area, button, clipped, combo_field, list_frame, pointer_over, strip,
+    tip,
 };
 
 const RIGHT_PANEL: f32 = 228.0;
-const ROW: f32 = 28.0;
-const AVATAR: f32 = 22.0;
-const SMALL: Font = Font::regular(11.0);
 
 /// What a row of the list shows.
 #[derive(Clone, Debug)]
@@ -33,13 +33,6 @@ struct Row {
     user_id: String,
     plus: bool,
     flagged: bool,
-}
-
-/// Memory and processor time of an account's game.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Activity {
-    pub ram_mb: Option<f64>,
-    pub cpu_percent: Option<f64>,
 }
 
 struct Press {
@@ -87,7 +80,7 @@ pub struct AccountsPage {
     recent_selected: Option<usize>,
 
     /// Accounts that play right now.
-    pub activity: HashMap<String, Activity>,
+    pub activity: HashMap<String, Usage>,
 }
 
 impl AccountsPage {
@@ -235,32 +228,16 @@ impl AccountsPage {
             tabs.push((name, button(name.unwrap_or("All")).font(font).width(ui.painter())));
         }
         let length = tabs.iter().map(|(_, width)| width + 4.0).sum::<f32>() + 24.0;
-        let limit = (length - rect.width()).max(0.0);
-        let slot = ui.scope_id().with("group scroll");
-        let mut offset = ui.data(|data| data.get_temp::<f32>(slot)).unwrap_or(0.0).clamp(0.0, limit);
-        if pointer_over(ui, rect) {
-            offset -= ui.input(|input| {
-                let wheel = input.events.iter().filter_map(|event| match event {
-                    egui::Event::MouseWheel { delta, .. } => Some((delta.x + delta.y) * 40.0),
-                    _ => None,
-                });
-                wheel.sum::<f32>()
-            });
-            offset = offset.clamp(0.0, limit);
-        }
-        // The bar takes the lower part, without it the tabs are centered.
-        let top = if limit > 0.0 { rect.min.y } else { rect.min.y + 4.0 };
         let mut picked = None;
         let mut menu_for = None;
-        let view = Rect::from_min_max(rect.min, pos2(rect.max.x, rect.min.y + 30.0));
-        clipped(ui, "groups", view, |ui| {
-            let mut x = rect.min.x - offset.round();
+        strip(ui, "groups", rect, vec2(length, 22.0), |ui, corner| {
+            let mut x = corner.x;
             for (name, width) in &tabs {
                 let tab = button(name.unwrap_or("All"))
                     .id(("group", name))
                     .look(Look::GroupTab(self.group.as_deref() == *name))
                     .font(font);
-                let response = tab.show(ui, area(x, top, *width, 22.0));
+                let response = tab.show(ui, area(x, corner.y, *width, 22.0));
                 if response.clicked() {
                     picked = Some(name.map(str::to_owned));
                 }
@@ -272,20 +249,10 @@ impl AccountsPage {
                 x += width + 4.0;
             }
             let add = button("+").look(Look::GroupTab(false)).font(font).padding(0.0).tip("Create new group");
-            if add.show(ui, area(x, top, 24.0, 22.0)).clicked() {
+            if add.show(ui, area(x, corner.y, 24.0, 22.0)).clicked() {
                 core.act(App::ask_for_new_group);
             }
         });
-        if limit > 0.0 {
-            let size = rect.width() * rect.width() / length;
-            let room = rect.width() - size;
-            let bar = area(rect.min.x + room * offset / limit, rect.min.y + 24.0, size, 3.0);
-            let response = ui.interact(bar.expand2(vec2(0.0, 4.0)), slot.with("bar"), Sense::drag());
-            offset = (offset + response.drag_delta().x / room.max(1.0) * limit).clamp(0.0, limit);
-            let color = if response.hovered() || response.dragged() { 0xB4 } else { 0x97 };
-            ui.painter().rect_filled(bar, 1.5, Color32::from_gray(color));
-        }
-        ui.data_mut(|data| data.insert_temp(slot, offset));
         if let Some(group) = picked {
             self.group = group;
         }
@@ -348,7 +315,7 @@ impl AccountsPage {
                 }
                 let selected = self.selected.contains(&row.name);
                 let usage = activity.then(|| self.activity.get(&row.name)).flatten();
-                paint_row(core, ui, place, row, selected, usage, &s);
+                paint_row(core, ui, place, row, selected, usage);
             }
             self.drop_mark(ui, &scroll, rows.len());
         });
@@ -804,92 +771,27 @@ fn insert_position(rows: usize, y: f32) -> usize {
     ((y / ROW).round().max(0.0) as usize).min(rows)
 }
 
-fn paint_avatar(core: &Core, painter: &egui::Painter, rect: Rect, user_id: &str) {
-    let load = || pictures::decode(&core.avatars.read(user_id)?);
-    let key = ("avatar", user_id, core.avatars.version(user_id));
-    if user_id.is_empty() || !pictures::paint(painter, rect, key, pictures::Shape::Circle, load) {
-        painter.circle_filled(rect.center(), rect.width() / 2.0, style().select);
-    }
-}
-
-fn paint_row(
-    core: &Core,
-    ui: &mut Ui,
-    rect: Rect,
-    row: &Row,
-    selected: bool,
-    usage: Option<&Activity>,
-    s: &Style,
-) {
-    let painter = ui.painter();
-    if selected {
-        painter.rect_filled(rect, 0.0, s.select);
-    }
-    let right = rect.max.x - 6.0;
-    let painter = painter.with_clip_rect(
-        painter.clip_rect().intersect(Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y))),
-    );
-    // Accounts with a bad cookie are tinted, a little more behind their contents.
-    let tint = |area: Rect| {
-        if row.flagged {
-            painter.rect_filled(area, 0.0, Color32::from_rgba_unmultiplied(200, 50, 50, 15));
-        }
-    };
-    tint(Rect::from_min_max(pos2(rect.min.x + 6.0, rect.min.y), rect.max));
-    let avatar = area(rect.min.x + 10.0, rect.min.y + 3.0, AVATAR, AVATAR);
-    tint(avatar);
-    tint(avatar);
-    paint_avatar(core, &painter, avatar, &row.user_id);
-    let dot = |corner: Pos2, color: Color32| {
-        let painter = painter.with_clip_rect(painter.clip_rect().intersect(avatar));
-        painter.circle_filled(corner + vec2(4.0, 4.0), 4.0, s.solid_bg);
-        painter.circle_filled(corner + vec2(4.0, 4.0), 3.0, color);
-    };
+fn paint_row(core: &Core, ui: &Ui, rect: Rect, row: &Row, selected: bool, usage: Option<&Usage>) {
+    let line = AccountRow::new(core, ui, rect, &row.user_id, selected, row.flagged);
+    let s = &line.style;
     if usage.is_some() {
-        dot(avatar.min + vec2(15.0, 15.0), s.success);
+        line.dot(line.avatar.min + vec2(15.0, 15.0), s.success);
     }
-    if row.flagged {
-        dot(avatar.min, s.warning);
-    }
-
-    let x = std::cell::Cell::new(avatar.max.x + 6.0);
-    let put = |label: &str, font: Font, color: Color32, gap: f32| {
-        let left = x.get();
-        let width = text::width(&painter, label, font).ceil();
-        let end = (left + width).min(right).max(left);
-        let place = Rect::from_min_max(pos2(left, rect.min.y), pos2(end, rect.max.y));
-        tint(place);
-        let clip = painter.with_clip_rect(painter.clip_rect().intersect(place.expand2(vec2(1.0, 0.0))));
-        text::label(&clip, place, Align2::LEFT_CENTER, label, font, color);
-        x.set(left + width + gap);
-        place
-    };
-    let name = if row.flagged {
-        put(&row.name, Font { weight: Weight::Italic, size: 11.0 }, s.warning, 6.0)
-    } else {
-        put(&row.name, SMALL, s.text, 6.0)
-    };
+    let name = line.name(&row.name);
     if row.plus {
-        let badge = area(x.get(), rect.min.y + 6.0, 16.0, 16.0);
-        Icon::RobloxPlus.paint(&painter, badge.min + vec2(1.0, 1.0), 14.0, Color32::WHITE);
+        let badge = line.reserve(16.0, 6.0);
+        let badge = area(badge.min.x, badge.min.y + 6.0, 16.0, 16.0);
+        Icon::RobloxPlus.paint(line.painter(), badge.min + vec2(1.0, 1.0), 14.0, Color32::WHITE);
         let response = ui.interact(badge, ui.scope_id().with(("plus", &row.name)), Sense::hover());
         tip(ui, &response, "Roblox Plus");
-        x.set(badge.max.x + 6.0);
     }
-    if !row.note.is_empty() {
-        put("|", SMALL, s.muted, 6.0);
-        put(&row.note, Font::semibold(11.0), s.note, 6.0);
-    }
+    line.note(&row.note);
     if let Some(usage) = usage {
         let small = Font::regular(10.0);
-        let ram = usage.ram_mb.map_or_else(|| "N/A".into(), |ram| format!("{ram:.0} MB"));
-        let cpu = usage.cpu_percent.map_or_else(|| "N/A".into(), |cpu| format!("{cpu:.1}%"));
-        put("|", SMALL, s.muted, 4.0);
-        put(&ram, small, s.accent_text, 4.0);
-        put("|", SMALL, s.muted, 4.0);
-        put(&cpu, small, s.success, 4.0);
+        line.line(4.0);
+        line.put(&format!("{:.0} MB", usage.ram_mb), small, s.accent_text, 4.0);
+        line.line(4.0);
+        line.put(&format!("{:.1}%", usage.cpu_percent), small, s.success, 4.0);
     }
-    let lines = core.cookie_status(&row.name, row.flagged);
-    let response = ui.interact(name, ui.scope_id().with(("name", &row.name)), Sense::hover());
-    tip(ui, &response, &lines);
+    line.explain(ui, name, &row.name, &core.cookie_status(&row.name, row.flagged));
 }

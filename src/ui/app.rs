@@ -19,8 +19,11 @@ use super::widgets::{Menu, MenuResult, OpenMenu};
 use super::window::{WindowKey, WindowNews, WindowRequest, WindowSpec};
 use crate::accounts::store::AccountStore;
 use crate::core::{Failure, Settings};
+use crate::features::activity::ActivityMonitor;
+use crate::features::auto_rejoin::AutoRejoin;
 use crate::features::avatars::Avatars;
 use crate::features::browser::Browsers;
+use crate::features::clients::Owners;
 use crate::features::cookies::CookieChecker;
 use crate::features::diagnostics;
 use crate::features::games::{Favorites, RecentGames};
@@ -92,6 +95,9 @@ pub struct Core {
     pub avatars: Arc<Avatars>,
     pub plus: Arc<PlusChecker>,
     pub browsers: Arc<Browsers>,
+    pub owners: Arc<Owners>,
+    pub activity: Arc<ActivityMonitor>,
+    pub auto_rejoin: Arc<AutoRejoin>,
     pub tasks: Tasks,
     pub dialogs: Dialogs,
     actions: Vec<Action>,
@@ -224,8 +230,21 @@ impl App {
         let tasks = Tasks { sender, wake: Arc::new(wake) };
         let console = tasks.clone();
         diagnostics::set_console_wakeup(move || console.refresh());
+        let launcher = Arc::new(LaunchService::new(store.clone(), settings.clone()));
+        let owners = Arc::new(Owners::new(store.clone()));
+        let status = tasks.clone();
         let core = Core {
-            launcher: Arc::new(LaunchService::new(store.clone(), settings.clone())),
+            activity: Arc::new(ActivityMonitor::new(store.clone(), owners.clone())),
+            auto_rejoin: Arc::new(AutoRejoin::open(
+                data_dir,
+                store.clone(),
+                settings.clone(),
+                launcher.clone(),
+                owners.clone(),
+                move || status.refresh(),
+            )),
+            owners,
+            launcher,
             cookies: Arc::new(CookieChecker::new(store.clone(), settings.clone())),
             avatars: Arc::new(Avatars::new(data_dir, store.clone(), settings.clone())),
             plus: Arc::new(PlusChecker::new(store.clone())),

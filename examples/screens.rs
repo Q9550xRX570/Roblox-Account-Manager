@@ -13,6 +13,7 @@ use std::time::Instant;
 use egui::{Event, Modifiers, PointerButton, Pos2, pos2};
 use ram::accounts::store::AccountStore;
 use ram::core::Failure;
+use ram::features::auto_rejoin::Config;
 use ram::ui::app::App;
 use ram::ui::dialogs::{
     AccountCreator, Choice, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
@@ -82,11 +83,6 @@ impl Stage {
         self.press(WindowKey::Main, pos2(x, y), PointerButton::Primary);
     }
 
-    fn leave(&mut self, window: WindowKey) {
-        self.frame(Some(window), &[Event::PointerGone]);
-        self.settle();
-    }
-
     /// The newest dialog.
     fn dialog(&self) -> WindowKey {
         let dialogs = self.windows.keys().filter_map(|key| match key {
@@ -136,10 +132,15 @@ fn pages(stage: &mut Stage) {
     ram::say!("[SUCCESS] Launched Account1");
     ram::say!("[ERROR] Something did not work");
     ram::say!("A line without a level");
-    for (name, page) in [("page5", Page::Console)] {
+    for (name, page) in [("p_autorejoin_rows", Page::AutoRejoin), ("page5", Page::Console)] {
         stage.app.open_page(page);
         stage.settle();
         stage.save(WindowKey::Main, name);
+        if page == Page::AutoRejoin {
+            stage.press(WindowKey::Main, pos2(275.0, 84.0), PointerButton::Secondary);
+            stage.save(WindowKey::Main, "m_ar");
+            stage.click(500.0, 20.0);
+        }
     }
 }
 
@@ -165,6 +166,10 @@ fn menus(stage: &mut Stage) {
 }
 
 fn dialogs(stage: &mut Stage) {
+    for (account, place_id) in [("Account1", "10449761463"), ("Account3", "333")] {
+        let config = Config { place_id: place_id.into(), ..Config::default() };
+        stage.app.save_rejoin(&[account.into()], &config);
+    }
     stage.dialog_picture("import_cookie", |app| app.core.open(ImportCookies::default()));
     stage.dialog_picture("add_js", |app| app.core.open(Javascript::default()));
     stage.dialog_picture("import_userpass", |app| app.core.open(ImportPasswords::default()));
@@ -179,6 +184,11 @@ fn dialogs(stage: &mut Stage) {
     stage.dialog_picture("games_grid", |app| {
         let dialog = GamesSelector::new(&mut app.core);
         app.core.open(dialog);
+    });
+    stage.dialog_picture("ar_add", |app| app.ask_for_rejoin_accounts());
+    stage.dialog_picture("ar_edit", |app| app.ask_to_change_rejoin("Account1"));
+    stage.dialog_picture("e_warning", |app| {
+        app.core.open(Message::warning("No Selection", "Select at least one account from the list."));
     });
     stage.dialog_picture("e_info", |app| app.core.open(Message::information("Account Creator", "Created 2/2 account(s).")));
     stage.dialog_picture("e_error", |app| app.core.open(Message::error("Error", "Something did not work.")));

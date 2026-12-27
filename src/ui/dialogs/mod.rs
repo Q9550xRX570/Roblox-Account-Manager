@@ -1,6 +1,7 @@
 //! Windows that ask for something.
 
 mod accounts;
+mod auto_rejoin;
 mod games;
 mod message;
 mod private_servers;
@@ -10,6 +11,7 @@ use std::any::Any;
 use egui::{Align2, Key, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 pub use accounts::{AccountCreator, ImportCookies, ImportPasswords, Javascript, Note};
+pub use auto_rejoin::RejoinSetup;
 pub use games::GamesSelector;
 pub use message::{Choice, Input, Message};
 pub use private_servers::PrivateServers;
@@ -18,7 +20,7 @@ use super::app::Core;
 use super::fonts::Font;
 use super::style::style;
 use super::text;
-use super::widgets::{Button, FIELD_FONT, area, button};
+use super::widgets::{Button, FIELD_FONT, area, button, resize_handle};
 use super::window::{WindowKey, WindowSpec};
 
 pub trait Dialog: Any {
@@ -30,6 +32,11 @@ pub trait Dialog: Any {
     /// `Some` lets the user resize the window.
     fn min_size(&self) -> Option<Vec2> {
         None
+    }
+
+    /// Whether the corner that resizes the window is shown.
+    fn resize_handle(&self) -> bool {
+        false
     }
 
     /// Whether the other windows wait until it is closed.
@@ -157,6 +164,15 @@ impl Dialogs {
         let Some(mut content) = core.dialogs.take(id) else { return };
         ui.painter().rect_filled(ui.max_rect(), 0.0, style().bg);
         let mut keep = content.show(core, ui);
+        if content.resize_handle() {
+            let window = ui.max_rect();
+            let change = resize_handle(ui, window);
+            if change != Vec2::ZERO
+                && let Some(entry) = core.dialogs.entries.iter_mut().find(|entry| entry.id == id)
+            {
+                entry.size = Some((window.size() + change).max(content.min_size().unwrap_or_default()));
+            }
+        }
         if keep && !core.menu_is_open() && ui.input(|input| input.key_pressed(Key::Escape)) {
             keep = !content.dismiss(core);
         }

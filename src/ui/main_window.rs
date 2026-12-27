@@ -12,7 +12,7 @@ use super::pages::Page;
 use super::pictures;
 use super::style::style;
 use super::text;
-use super::widgets::{Look, Menu, area, button, framed, motion, pointer_over, tip};
+use super::widgets::{Look, Menu, area, button, motion, resize_handle};
 use super::window::{Placement, WindowKey, WindowNews, WindowRequest, WindowSpec};
 use crate::core::APP_VERSION;
 use crate::core::settings::Settings;
@@ -166,7 +166,10 @@ impl App {
                 self.show_page(page, ui, inside);
             }
         });
-        self.resize_handle(ui, rect);
+        let change = resize_handle(ui, rect);
+        if change != Vec2::ZERO {
+            self.main.size = (self.main.size + change).max(SMALLEST);
+        }
         if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
             self.pages.accounts.focus_search();
         }
@@ -421,39 +424,6 @@ impl App {
         if back.show(ui, area(left + first + 8.0, middle - 4.0, second, 32.0)).clicked() {
             self.core.act(move |app| app.reattach(page));
         }
-    }
-
-    fn resize_handle(&mut self, ui: &mut Ui, window: Rect) {
-        let rect = Rect::from_min_max(window.max - vec2(20.0, 20.0), window.max);
-        let response = ui.interact(rect, ui.scope_id().with("resize"), Sense::drag().union(Sense::focusable_noninteractive()));
-        let s = style();
-        if pointer_over(ui, rect) {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeNwSe);
-        }
-        if response.drag_started_by(PointerButton::Primary) {
-            let corner = egui::viewport::ResizeDirection::SouthEast;
-            ui.ctx().send_viewport_cmd(ViewportCommand::BeginResize(corner));
-        }
-        if response.has_focus() {
-            framed(ui.painter(), rect, egui::Color32::TRANSPARENT, s.accent);
-            let mut change = Vec2::ZERO;
-            ui.input(|input| {
-                for (key, by) in [
-                    (egui::Key::ArrowRight, vec2(10.0, 0.0)),
-                    (egui::Key::ArrowLeft, vec2(-10.0, 0.0)),
-                    (egui::Key::ArrowDown, vec2(0.0, 10.0)),
-                    (egui::Key::ArrowUp, vec2(0.0, -10.0)),
-                ] {
-                    if input.key_pressed(key) {
-                        change += by;
-                    }
-                }
-            });
-            self.main.size = (self.main.size + change).max(SMALLEST);
-        }
-        let color = if response.hovered() { s.text } else { s.muted };
-        Icon::Resize.paint(ui.painter(), rect.min + vec2(2.0, 2.0), icons::SIZE, color);
-        tip(ui, &response, "Drag to resize. Arrow keys resize when focused.");
     }
 
     pub(super) fn main_window_news(&mut self, key: WindowKey, news: WindowNews) {

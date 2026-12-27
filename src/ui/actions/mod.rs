@@ -1,7 +1,9 @@
 //! What the buttons and menus do.
 
 mod accounts;
+mod auto_rejoin;
 mod launching;
+mod services;
 
 use std::path::PathBuf;
 

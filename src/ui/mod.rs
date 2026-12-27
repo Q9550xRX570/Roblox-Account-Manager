@@ -1,5 +1,6 @@
 //! The interface.
 
+mod account_row;
 mod actions;
 pub mod app;
 pub mod dialogs;

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::core::json::integer;
+use crate::core::json::{integer, truthy};
 use crate::core::{Failure, Outcome};
 use crate::net::{NetError, Request};
 use crate::say;
@@ -73,11 +73,15 @@ pub fn csrf_token(cookie: &str) -> Option<String> {
 }
 
 pub fn user_id_of(username: &str) -> Option<u64> {
-    const TRIES: u32 = 3;
+    find_user_id(username, 3)
+}
+
+/// `tries` is how often the request is sent when it does not work.
+pub fn find_user_id(username: &str, tries: u32) -> Option<u64> {
     let payload = json!({"usernames": [username], "excludeBannedUsers": false});
-    for attempt in 0..TRIES {
-        let step = format!("(Attempt {}/{TRIES})", attempt + 1);
-        let last = attempt + 1 == TRIES;
+    for attempt in 0..tries {
+        let step = format!("(Attempt {}/{tries})", attempt + 1);
+        let last = attempt + 1 == tries;
         let backoff = Duration::from_secs(1 << attempt);
         wait_for_rate_limit();
         let reply = Request::post("https://users.roblox.com/v1/usernames/users").json(&payload).send();
@@ -143,8 +147,12 @@ pub fn username_of(user_id: u64) -> Option<String> {
 /// Where a user is right now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Presence {
+    /// On the website, in the app or in a game.
+    pub online: bool,
     pub in_game: bool,
     pub place_id: Option<i64>,
+    /// The first place of the game, a game can have several.
+    pub root_place_id: Option<i64>,
     /// The server, only visible when the user can be joined.
     pub game_id: Option<String>,
     pub last_location: String,
@@ -166,8 +174,10 @@ pub fn presence(user_id: u64, cookie: &str) -> Option<Presence> {
             let data = data["userPresences"].as_array()?.first()?;
             let in_game = data["userPresenceType"] == 2;
             Some(Presence {
+                online: truthy(&data["userPresenceType"]),
                 in_game,
                 place_id: in_game.then(|| integer(&data["placeId"])).flatten(),
+                root_place_id: in_game.then(|| integer(&data["rootPlaceId"])).flatten(),
                 game_id: data["gameId"].as_str().filter(|_| in_game).map(str::to_owned),
                 last_location: data["lastLocation"].as_str().unwrap_or("Unknown").to_owned(),
             })
@@ -436,11 +446,14 @@ mod tests {
             if request.url.contains("logout") {
                 return reply_with(403, "x-csrf-token", "t");
             }
-            reply(200, r#"{"userPresences": [{"userPresenceType": 2, "placeId": 5, "gameId": "g", "lastLocation": "X"}]}"#)
+            reply(200, r#"{"userPresences": [{"userPresenceType": 2, "placeId": 5, "rootPlaceId": 4,
+                "gameId": "g", "lastLocation": "X"}]}"#)
         });
         let expected = Presence {
+            online: true,
             in_game: true,
             place_id: Some(5),
+            root_place_id: Some(4),
             game_id: Some("g".into()),
             last_location: "X".into(),
         };

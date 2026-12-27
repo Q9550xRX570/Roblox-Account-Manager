@@ -10,7 +10,7 @@ use super::api;
 use crate::accounts::encryption::random_bytes;
 use crate::core::{Failure, Outcome, paths};
 use crate::features::diagnostics::redact;
-use crate::platform;
+use crate::platform::process;
 use crate::say;
 
 /// Which program opens the game.
@@ -163,7 +163,7 @@ pub fn launch(username: &str, cookie: &str, target: &Destination, launcher: &Lau
 }
 
 fn start(program: &Path, arguments: &[&str]) -> Outcome {
-    platform::start_program(program, arguments).map_err(|error| start_failure(&error, false))
+    process::start_program(program, arguments).map_err(|error| start_failure(&error, false))
 }
 
 fn start_failure(error: &io::Error, by_link: bool) -> Failure {
@@ -216,7 +216,7 @@ fn start_failure(error: &io::Error, by_link: bool) -> Failure {
 fn open(url: &str, launcher: &Launcher) -> Outcome {
     match launcher.kind.as_str() {
         "default" => {
-            platform::open_link(url).map_err(|error| start_failure(&error, true))?;
+            process::open_link(url).map_err(|error| start_failure(&error, true))?;
             say!("[SUCCESS] Roblox launched successfully!");
         }
         "custom" => {

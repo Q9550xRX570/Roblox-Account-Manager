@@ -21,6 +21,7 @@ const WIDEST: f32 = 500.0;
 enum Symbol {
     Information,
     Question,
+    Warning,
     Error,
 }
 
@@ -60,6 +61,10 @@ impl Message {
 
     pub fn information(title: &str, text: impl Into<String>) -> Self {
         Self::new(Symbol::Information, title, text)
+    }
+
+    pub fn warning(title: &str, text: impl Into<String>) -> Self {
+        Self::new(Symbol::Warning, title, text)
     }
 
     pub fn error(title: &str, text: impl Into<String>) -> Self {
@@ -244,6 +249,15 @@ impl Dialog for Message {
 
 fn paint_symbol(painter: &Painter, corner: Pos2, symbol: Symbol) {
     let center = corner + vec2(16.0, 16.0);
+    if symbol == Symbol::Warning {
+        let points = [vec2(16.0, 3.5), vec2(29.0, 27.0), vec2(3.0, 27.0)].map(|point| corner + point);
+        let yellow = Color32::from_rgb(0xFF, 0xC8, 0x3D);
+        painter.add(Shape::convex_polygon(points.to_vec(), yellow, Stroke::new(3.0, yellow)));
+        let dark = Color32::from_rgb(0x20, 0x1C, 0x10);
+        painter.line_segment([center + vec2(0.0, -4.0), center + vec2(0.0, 4.0)], Stroke::new(2.6, dark));
+        painter.circle_filled(center + vec2(0.0, 7.6), 1.7, dark);
+        return;
+    }
     let color = match symbol {
         Symbol::Error => Color32::from_rgb(0xD1, 0x34, 0x38),
         _ => Color32::from_rgb(0x00, 0x78, 0xD4),
@@ -269,6 +283,7 @@ fn paint_symbol(painter: &Painter, corner: Pos2, symbol: Symbol) {
             painter.add(Shape::line(line, stroke));
             painter.circle_filled(center + vec2(0.0, 8.0), 1.8, Color32::WHITE);
         }
+        Symbol::Warning => {}
     }
 }
 

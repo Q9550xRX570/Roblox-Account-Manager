@@ -1,4 +1,5 @@
 //! Stand-ins for systems other than Windows.
+#![cfg_attr(test, allow(dead_code))]
 
 use std::io;
 use std::path::{Path, PathBuf};

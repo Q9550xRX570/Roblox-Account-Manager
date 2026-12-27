@@ -142,7 +142,7 @@ impl<'a> Field<'a> {
         let color = if self.enabled { s.text } else { s.muted };
         if self.text.is_empty() && !self.placeholder.is_empty() {
             let painter = ui.painter().with_clip_rect(inner.intersect(ui.clip_rect()));
-            text::label(&painter, inner, Align2::LEFT_CENTER, self.placeholder, self.font, s.muted);
+            text::label(&painter, inner, Align2::LEFT_CENTER, self.placeholder, self.font, s.text.gamma_multiply(0.5));
         }
         let mut shown;
         let content: &mut String = if self.read_only {
@@ -393,7 +393,7 @@ impl<'a> TextArea<'a> {
         if self.text.is_empty() && !self.placeholder.is_empty() {
             for (index, line) in self.placeholder.lines().enumerate() {
                 let row = area(origin.x, origin.y + index as f32 * self.font.line_height(), width, 0.0);
-                text::label(ui.painter(), row, Align2::LEFT_TOP, line, self.font, s.muted);
+                text::label(ui.painter(), row, Align2::LEFT_TOP, line, self.font, s.text.gamma_multiply(0.5));
             }
         }
         let mut shown;
@@ -447,6 +447,7 @@ pub struct NumberField<'a> {
     font: Font,
     enabled: bool,
     tip: &'a str,
+    arrows: bool,
 }
 
 impl<'a> NumberField<'a> {
@@ -460,7 +461,14 @@ impl<'a> NumberField<'a> {
             font: FIELD_FONT,
             enabled: true,
             tip: "",
+            arrows: false,
         }
+    }
+
+    /// With a full border and buttons that change the number.
+    pub fn arrows(mut self) -> Self {
+        self.arrows = true;
+        self
     }
 
     pub fn step(mut self, step: f64) -> Self {
@@ -544,15 +552,30 @@ impl<'a> NumberField<'a> {
             .filter(|_| focused)
             .unwrap_or_else(|| self.format(*value));
 
-        ui.painter().rect_filled(rect, 4.0, s.input);
-        ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.0, s.line), egui::StrokeKind::Inside);
-        let line = if focused { s.accent } else { s.muted.gamma_multiply(0.75) };
-        let width = if focused { 2.0 } else { 1.0 };
-        ui.painter().rect_filled(area(rect.min.x + 1.0, rect.max.y - width, rect.width() - 2.0, width), 0.0, line);
-
-        let field = Field::new(self.salt, &mut typed).font(self.font).enabled(self.enabled).bare().tip(self.tip);
+        let mut field = Field::new(self.salt, &mut typed).font(self.font).enabled(self.enabled).bare().tip(self.tip);
         let id_of_field = ui.scope_id().with(field.salt);
+        if self.arrows {
+            framed(ui.painter(), rect, s.input, if focused { s.accent } else { s.line });
+            field = field.indent(14.0).reserve(24.0);
+        } else {
+            ui.painter().rect_filled(rect, 4.0, s.input);
+            ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.0, s.line), egui::StrokeKind::Inside);
+            let line = if focused { s.accent } else { s.muted.gamma_multiply(0.75) };
+            let width = if focused { 2.0 } else { 1.0 };
+            let bottom = area(rect.min.x + 1.0, rect.max.y - width, rect.width() - 2.0, width);
+            ui.painter().rect_filled(bottom, 0.0, line);
+        }
         let response = field.show(ui, rect);
+        if self.arrows {
+            let clicks = arrow_buttons(ui, id, rect, self.enabled);
+            if clicks != 0.0 {
+                let current = self.parse(&typed).unwrap_or(*value);
+                *value = (current + clicks * self.step).clamp(*self.range.start(), *self.range.end());
+                typed = self.format(*value);
+                ui.data_mut(|data| data.insert_temp(slot, typed.clone()));
+                response.request_focus();
+            }
+        }
         if response.gained_focus() {
             // Everything but the unit is selected, so typing replaces the number.
             let mut state = TextEdit::load_state(ui.ctx(), id_of_field).unwrap_or_default();
@@ -579,4 +602,40 @@ impl<'a> NumberField<'a> {
         }
         *value != before
     }
+}
+
+/// Draws the buttons at the right end of a number field. Holding one repeats its step.
+fn arrow_buttons(ui: &Ui, id: egui::Id, rect: Rect, enabled: bool) -> f64 {
+    const WAIT: f64 = 0.5;
+    const REPEAT: f64 = 0.06;
+    let s = style();
+    let mut steps = 0.0;
+    for (index, change, x) in [(0, 1.0, rect.max.x - 30.0), (1, -1.0, rect.max.x - 17.0)] {
+        let button = area(x, rect.min.y + 4.0, 12.0, rect.height() - 8.0);
+        let id = id.with(("arrow", index));
+        let response = ui.interact(button, id, if enabled { Sense::click_and_drag() } else { Sense::hover() });
+        let color = if !enabled {
+            s.line
+        } else if response.hovered() {
+            s.text
+        } else {
+            s.muted
+        };
+        let (center, way) = (button.center(), change as f32);
+        let points = [vec2(-3.0, 1.5 * way), vec2(0.0, -1.5 * way), vec2(3.0, 1.5 * way)].map(|point| center + point);
+        ui.painter().add(egui::Shape::line(points.to_vec(), egui::Stroke::new(1.1, color)));
+        if !enabled || !response.is_pointer_button_down_on() {
+            ui.data_mut(|data| data.remove_temp::<f64>(id));
+            continue;
+        }
+        let now = ui.input(|input| input.time);
+        let next = ui.data(|data| data.get_temp::<f64>(id));
+        if next.is_none_or(|next| now >= next) {
+            steps += change;
+            let next = now + if next.is_none() { WAIT } else { REPEAT };
+            ui.data_mut(|data| data.insert_temp(id, next));
+        }
+        ui.ctx().request_repaint();
+    }
+    steps
 }

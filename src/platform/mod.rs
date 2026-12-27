@@ -1,15 +1,12 @@
 //! Everything that talks to the operating system directly. The program is made for
 //! Windows, other systems get enough to develop and test on.
 
+#[cfg(test)]
+pub mod fake;
 pub mod files;
 pub mod process;
 
-#[cfg(windows)]
-mod windows;
-#[cfg(windows)]
-pub use windows::*;
-
-#[cfg(not(windows))]
-mod other;
-#[cfg(not(windows))]
-pub use other::*;
+#[cfg_attr(windows, path = "windows/mod.rs")]
+#[cfg_attr(not(windows), path = "other/mod.rs")]
+mod system;
+pub use system::{active_window, choose_file, machine, native_error, open_link, system_name};

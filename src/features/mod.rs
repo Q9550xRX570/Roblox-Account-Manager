@@ -1,8 +1,11 @@
 //! What the program can do besides starting Roblox.
 
+pub mod activity;
+pub mod auto_rejoin;
 pub mod avatars;
 pub mod browser;
 pub mod categories;
+pub mod clients;
 pub mod cookies;
 pub mod creator;
 pub mod diagnostics;
