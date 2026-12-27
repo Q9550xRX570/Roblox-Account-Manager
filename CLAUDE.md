@@ -1,7 +1,18 @@
 # Notes for agents and new sessions
 
-Native Rust port of evanovar/RobloxAccountManager 2.7.5 (Python/PySide6, GPL-3.0). The goal is the same
-interface, features and file formats, but faster. New features come later. The user writes in Turkish; answer in Turkish.
+## Goal
+
+This is the user's own application, not just a port. It started from evanovar/RobloxAccountManager 2.7.5
+(Python/PySide6, GPL-3.0): the same interface on a faster native Rust base, and on top of that the user wants to build
+their own product with their own features. The port is the finished first step.
+
+- Keep the look of the interface. New features should fit into it.
+- The original is a starting point, not a limit. Matching it further is not a goal by itself.
+- Still open, ask the user: name, icon, version number, links (Discord, donations) and which features come first.
+  The program still shows the name and links of Evanovar.
+- The license stays GPL-3.0 and the credit to evanovar stays, also under a new name.
+
+The user writes in Turkish; answer in Turkish.
 
 ## State
 
