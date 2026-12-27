@@ -3,8 +3,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -18,11 +17,18 @@ use crate::say;
 
 const DAY: u64 = 86_400;
 
+#[derive(Default)]
+struct Work {
+    running: bool,
+    /// An account was added in the meantime.
+    again: bool,
+}
+
 pub struct Avatars {
     folder: PathBuf,
     store: Arc<AccountStore>,
     settings: Settings,
-    busy: AtomicBool,
+    work: Mutex<Work>,
     /// How often a picture was replaced since the start.
     versions: Mutex<HashMap<String, u32>>,
 }
@@ -63,7 +69,7 @@ impl Avatars {
             folder: data_dir.join("avatar_cache"),
             store,
             settings,
-            busy: AtomicBool::new(false),
+            work: Mutex::default(),
             versions: Mutex::default(),
         }
     }
@@ -87,18 +93,40 @@ impl Avatars {
         self.settings.integer("avatar_cache_days", 7, 0..=365) as u64
     }
 
+    fn work(&self) -> MutexGuard<'_, Work> {
+        self.work.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Whether the work can begin. When it is running already, it is done once more afterwards.
+    fn begin(&self) -> bool {
+        let mut work = self.work();
+        work.again = work.running;
+        !std::mem::replace(&mut work.running, true)
+    }
+
+    /// Whether the work has to be done once more.
+    fn go_on(&self) -> bool {
+        let mut work = self.work();
+        work.running = std::mem::take(&mut work.again);
+        work.running
+    }
+
     /// Downloads missing and old pictures in the background. `ready` runs after each one.
     pub fn sync(self: &Arc<Self>, ready: impl Fn() + Send + Sync + 'static) {
-        if self.busy.swap(true, Ordering::AcqRel) {
+        if !self.begin() {
             return;
         }
         let avatars = self.clone();
         let work = move || {
-            avatars.run(&ready);
-            avatars.busy.store(false, Ordering::Release);
+            loop {
+                avatars.run(&ready);
+                if !avatars.go_on() {
+                    return;
+                }
+            }
         };
         if thread::Builder::new().name("avatars".into()).spawn(work).is_err() {
-            self.busy.store(false, Ordering::Release);
+            *self.work() = Work::default();
         }
     }
 
@@ -233,5 +261,17 @@ mod tests {
         assert!(avatars.download("12", "https://tr.rbxcdn.com/a"));
         assert_eq!((avatars.version("12"), avatars.read("12").unwrap()), (1, b"picture".to_vec()));
         assert!(avatars.read("../12").is_none());
+    }
+
+    #[test]
+    fn accounts_added_during_a_download_are_not_forgotten() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Arc::new(AccountStore::open(folder.path(), None).unwrap());
+        let avatars = Avatars::new(folder.path(), store, Settings::new(folder.path()));
+        assert!(avatars.begin());
+        assert!(!avatars.begin() && !avatars.begin());
+        assert!(avatars.go_on());
+        assert!(!avatars.go_on());
+        assert!(avatars.begin());
     }
 }

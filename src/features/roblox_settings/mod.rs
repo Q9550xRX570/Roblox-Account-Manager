@@ -108,18 +108,26 @@ impl RobloxSettings {
         if custom.trim().is_empty() { self.default_path.clone() } else { custom.into() }
     }
 
+    fn read_saved(&self) -> std::io::Result<Option<Profile>> {
+        let Some(bytes) = atomic::read(&self.profile)? else { return Ok(None) };
+        let Ok(Value::Object(profile)) = serde_json::from_slice(&bytes) else { return Ok(None) };
+        Ok(profile.get("settings").is_some_and(Value::is_object).then_some(profile))
+    }
+
     fn saved(&self) -> Option<Profile> {
-        let bytes = atomic::read(&self.profile).ok()??;
-        let Ok(Value::Object(profile)) = serde_json::from_slice(&bytes) else { return None };
-        profile.get("settings").is_some_and(Value::is_object).then_some(profile)
+        self.read_saved().ok().flatten()
     }
 
     fn save(&self, profile: &Profile) -> Outcome {
-        if self.saved().as_ref() == Some(profile) {
-            return Ok(());
-        }
-        let value = Value::Object(profile.clone());
-        atomic::write_json(&self.profile, &value, ".RobloxSettings.json.", false).map_err(|error| {
+        // A file that cannot be read right now still holds the values of the user.
+        let written = self.read_saved().and_then(|saved| {
+            if saved.as_ref() == Some(profile) {
+                return Ok(());
+            }
+            let value = Value::Object(profile.clone());
+            atomic::write_json(&self.profile, &value, ".RobloxSettings.json.", false)
+        });
+        written.map_err(|error| {
             Failure::new(
                 "ROBLOX_PROFILE_WRITE_FAILED",
                 "Roblox Settings Profile Could Not Be Saved",

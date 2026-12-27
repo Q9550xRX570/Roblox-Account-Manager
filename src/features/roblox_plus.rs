@@ -18,6 +18,8 @@ const RETRY_AFTER: Duration = Duration::from_secs(60);
 #[derive(Default)]
 struct State {
     running: bool,
+    /// An account was added in the meantime.
+    again: bool,
     /// The first check asks for every account, later ones only for new accounts.
     checked_all: bool,
     failed_at: Option<Instant>,
@@ -70,9 +72,13 @@ impl PlusChecker {
     }
 
     /// Asks Roblox in the background. `done` runs when something changed.
-    pub fn sync(self: &Arc<Self>, done: impl FnOnce() + Send + 'static) {
+    pub fn sync(self: &Arc<Self>, done: impl Fn() + Send + 'static) {
         let mut state = self.state();
-        if state.running || state.failed_at.is_some_and(|at| at.elapsed() < RETRY_AFTER) {
+        if state.running {
+            state.again = true;
+            return;
+        }
+        if state.failed_at.is_some_and(|at| at.elapsed() < RETRY_AFTER) {
             return;
         }
         let only_new = state.checked_all;
@@ -98,9 +104,13 @@ impl PlusChecker {
             } else {
                 state.checked_all = true;
             }
+            let again = std::mem::take(&mut state.again);
             drop(state);
             if changed {
                 done();
+            }
+            if again {
+                checker.sync(done);
             }
         };
         if thread::Builder::new().name("roblox-plus".into()).spawn(work).is_err() {
