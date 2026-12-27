@@ -1,10 +1,12 @@
 //! Browser, encryption and the saved data.
 
+use egui::Align2;
+
 use super::form::{Form, GAP};
 use crate::core::paths::Locations;
 use crate::features::chromium;
 use crate::ui::app::{App, Core};
-use crate::ui::widgets::{Look, area};
+use crate::ui::widgets::{FIELD_FONT, Look, area, button};
 
 const BROWSERS: [(&str, &str, &str); 4] = [
     ("chrome", "Google Chrome", "Use Google Chrome. Google Chrome must be installed."),
@@ -51,7 +53,7 @@ impl Misc {
         if let Some((percent, task)) = &self.download {
             let caption = if task.is_empty() { format!("{percent}%") } else { task.clone() };
             let part = f32::from(*percent) / 100.0;
-            crate::ui::widgets::button(&caption).enabled(false).progress(part).show(form.ui, row);
+            button(&caption).enabled(false).progress(part).show(form.ui, row);
         } else {
             let caption = if self.installed { "Reinstall Chromium" } else { "Download Chromium" };
             let hint = self.chromium.as_ref().map_or_else(
@@ -75,7 +77,9 @@ impl Misc {
         }
 
         form.section("DATA");
-        form.words("Data Folder", crate::ui::style::style().text);
+        let row = form.row(17.0);
+        let color = crate::ui::style::style().text;
+        crate::ui::text::label(form.ui.painter(), row, Align2::LEFT_CENTER, "Data Folder", FIELD_FONT, color);
         let row = form.row(34.0);
         let mut folder = form.core.data_dir.display().to_string();
         let hint = folder.clone();

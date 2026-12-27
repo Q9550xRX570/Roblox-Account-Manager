@@ -1,10 +1,11 @@
 //! What is only useful for people who write scripts.
 
-use super::form::{Form, Number};
+use super::form::{Form, INDENT, Number};
 use crate::core::Failure;
 use crate::features::websocket::{PORT, WebSocketServer};
 use crate::ui::app::Core;
 use crate::ui::fonts::Font;
+use crate::ui::widgets::check_box;
 
 const DOCUMENTATION: &str = "https://www.evanovarram.com/documentation/developer";
 
@@ -48,6 +49,7 @@ impl Developer {
             caption: "Port",
             default: PORT as f64,
             range: 1024.0..=65535.0,
+            indent: INDENT,
             ..Number::default()
         });
         if port.is_some() {
@@ -58,7 +60,10 @@ impl Developer {
         }
         let enabled = developer && form.core.settings.flag("websocket_enabled", false);
         let required = form.core.settings.flag("websocket_require_password", false);
-        if let Some(on) = form.check_box("Require Password", required, enabled, "") {
+        let row = form.inner_row(15.0);
+        let mut on = required;
+        check_box(form.ui, row, "Require Password", &mut on, enabled, "");
+        if on != required {
             form.core.save_setting("websocket_require_password", on);
             self.focus = on && self.saved.is_empty();
         }
