@@ -15,6 +15,7 @@ It is one program file without a runtime to install.
 - Window grid with a shortcut, window titles with account names, RAM limit
 - Editor for the settings of Roblox
 - Themes with an editor, pictures, GIFs and videos behind the interface, import and export
+- Two interfaces: Classic, and Modern with account cards and a bar that starts them
 - Encryption bound to the computer or to a password, backups with a password
 
 ## What is missing
@@ -49,6 +50,9 @@ The program is `target/release/roblox-account-manager.exe`. `cargo test --lib` r
 | `src/platform` | Windows itself, with stand-ins for other systems |
 | `src/theme` | Colors and saved themes |
 | `src/ui` | Windows, pages and dialogs |
+| `tools` | Invented accounts, pictures of the interface, trying the program with Wine |
+
+[Architecture](docs/ARCHITECTURE.md) and [design](docs/DESIGN.md) explain how it works.
 
 ## License and credits
 
