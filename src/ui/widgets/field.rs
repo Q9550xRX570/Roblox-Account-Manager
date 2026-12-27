@@ -5,8 +5,9 @@ use std::ops::RangeInclusive;
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use egui::{Align2, AsIdSalt, Color32, IdSalt, Key, Rect, Response, Sense, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
 
-use super::scroll::{Scroll, clipped, pointer_over};
-use super::{area, framed, tip};
+use super::popup::{MenuResult, OpenMenu};
+use super::scroll::{Scroll, clipped, pointer_over, wheel_ticks};
+use super::{Menu, area, framed, inject, tip};
 use crate::ui::fonts::Font;
 use crate::ui::icons::Icon;
 use crate::ui::style::style;
@@ -40,7 +41,7 @@ impl<'a> Field<'a> {
     pub fn new(salt: impl AsIdSalt, text: &'a mut String) -> Self {
         Self {
             text,
-            salt: IdSalt::new(("field", salt)),
+            salt: Self::salt(salt),
             placeholder: "",
             font: FIELD_FONT,
             secret: false,
@@ -57,6 +58,11 @@ impl<'a> Field<'a> {
             indent: 9.0,
             icon: None,
         }
+    }
+
+    /// What the ID of a field is made of, also the one that has the keyboard.
+    fn salt(salt: impl AsIdSalt) -> IdSalt {
+        IdSalt::new(("field", salt))
     }
 
     pub fn placeholder(mut self, placeholder: &'a str) -> Self {
@@ -147,6 +153,7 @@ impl<'a> Field<'a> {
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Response {
         let s = style();
         let id = ui.scope_id().with(self.salt);
+        menu_first(ui, id);
         let focused = ui.memory(|memory| memory.has_focus(id));
         if !self.bare {
             let fill = match (self.hollow, s.modern) {
@@ -275,20 +282,34 @@ impl View {
     }
 }
 
+/// What the menu of a text field does.
+#[derive(Clone, Copy, PartialEq)]
+enum Edit {
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    Delete,
+    SelectAll,
+}
+
+/// Where the open menu of a field rests between two frames.
+fn menu_slot(field: egui::Id) -> egui::Id {
+    field.with("menu").with("open")
+}
+
+/// Gives the keys to the open menu of a field, otherwise they would also move the cursor in its text.
+fn menu_first(ui: &Ui, field: egui::Id) {
+    let slot = menu_slot(field);
+    if let Some(mut open) = ui.data(|data| data.get_temp::<Shared<OpenMenu<Edit>>>(slot)).and_then(Shared::take) {
+        open.take_keys(ui);
+        ui.data_mut(|data| data.insert_temp(slot, Shared::new(open)));
+    }
+}
+
 /// Opens the usual menu of text fields with a right click.
 fn edit_menu(ui: &Ui, response: &Response, enabled: bool, read_only: bool, secret: bool) {
-    use super::popup::{MenuResult, OpenMenu};
-    use super::{Menu, inject};
-    #[derive(Clone, Copy, PartialEq)]
-    enum Edit {
-        Undo,
-        Redo,
-        Cut,
-        Copy,
-        Paste,
-        Delete,
-        SelectAll,
-    }
     let slot = response.id.with("menu");
     let at = ui.data(|data| data.get_temp::<egui::Pos2>(slot));
     if response.secondary_clicked() && enabled {
@@ -315,7 +336,7 @@ fn edit_menu(ui: &Ui, response: &Response, enabled: bool, read_only: bool, secre
     }
     menu.line();
     menu.add("Select All", Edit::SelectAll).shortcut("Ctrl+A");
-    let open_slot = slot.with("open");
+    let open_slot = menu_slot(response.id);
     let open = ui
         .data(|data| data.get_temp::<Shared<OpenMenu<Edit>>>(open_slot))
         .and_then(Shared::take)
@@ -414,6 +435,7 @@ impl<'a> TextArea<'a> {
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Response {
         let s = style();
         let id = ui.scope_id().with(self.salt);
+        menu_first(ui, id);
         let focused = ui.memory(|memory| memory.has_focus(id));
         framed(ui.painter(), rect, s.input, if focused { s.accent } else { s.line });
         let inner = rect.shrink(1.0);
@@ -568,9 +590,11 @@ impl<'a> NumberField<'a> {
     pub fn show(self, ui: &mut Ui, rect: Rect, value: &mut f64) -> bool {
         let s = style();
         let id = ui.scope_id().with(self.salt);
+        let id_of_field = ui.scope_id().with(Field::salt(self.salt));
         let before = *value;
         let slot = id.with("typed");
-        let focused = ui.memory(|memory| memory.has_focus(id));
+        menu_first(ui, id_of_field);
+        let focused = ui.memory(|memory| memory.has_focus(id_of_field));
         if focused && self.enabled {
             let mut change = 0.0;
             ui.input_mut(|input| {
@@ -581,13 +605,14 @@ impl<'a> NumberField<'a> {
                 }
             });
             if pointer_over(ui, rect) {
-                change += ui.input(|input| {
-                    let wheel = input.events.iter().filter_map(|event| match event {
-                        egui::Event::MouseWheel { delta, .. } => Some(f64::from(delta.y.signum())),
-                        _ => None,
-                    });
-                    wheel.sum::<f64>()
+                // The page below does not move. Touchpads send parts of a tick.
+                let slot = id.with("wheel");
+                let mut turned = ui.data(|data| data.get_temp::<f32>(slot)).unwrap_or(0.0);
+                ui.input_mut(|input| {
+                    input.events.retain(|event| wheel_ticks(event).map(|ticks| turned += ticks).is_none());
                 });
+                change += f64::from(turned.trunc());
+                ui.data_mut(|data| data.insert_temp(slot, turned.fract()));
             }
             if change != 0.0 {
                 let typed = ui.data(|data| data.get_temp::<String>(slot));
@@ -603,7 +628,6 @@ impl<'a> NumberField<'a> {
             .unwrap_or_else(|| self.format(*value));
 
         let mut field = Field::new(self.salt, &mut typed).font(self.font).enabled(self.enabled).bare().tip(self.tip);
-        let id_of_field = ui.scope_id().with(field.salt);
         if let Some(radius) = self.border {
             let line = egui::Stroke::new(1.0, if focused && self.arrows { s.accent } else { s.line });
             let radius = radius.max(s.corner(rect.height()));
@@ -649,7 +673,6 @@ impl<'a> NumberField<'a> {
             ui.data_mut(|data| data.insert_temp(slot, typed));
         }
         if response.has_focus() {
-            ui.memory_mut(|memory| memory.data.insert_temp(id.with("focus"), true));
             ui.memory_mut(|memory| {
                 memory.set_focus_lock_filter(
                     id_of_field,
@@ -706,6 +729,10 @@ mod tests {
     use super::*;
     use crate::ui::headless::Headless;
 
+    fn key(key: Key) -> Event {
+        Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }
+    }
+
     #[test]
     fn the_tab_key_goes_from_field_to_field() {
         let mut window = Headless::new(vec2(300.0, 200.0), 1.0);
@@ -724,18 +751,80 @@ mod tests {
             number = 6.0;
             has_focus.iter().position(|has_focus| *has_focus)
         };
-        let tab = || Event::Key {
-            key: Key::Tab,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        };
         frame(Vec::new());
         assert_eq!(frame(Vec::new()), Some(0));
         for next in [Some(1), Some(2), None, Some(0)] {
-            frame(vec![tab()]);
+            frame(vec![key(Key::Tab)]);
             assert_eq!(frame(Vec::new()), next);
         }
+    }
+
+    #[test]
+    fn keys_do_not_reach_the_text_below_its_menu() {
+        let mut window = Headless::new(vec2(300.0, 300.0), 1.0);
+        let mut text = String::from("ab");
+        let at = pos2(40.0, 25.0);
+        let mut frame = |events: Vec<Event>| {
+            window.run(events, |ui| {
+                Field::new("text", &mut text).show(ui, area(10.0, 10.0, 200.0, 30.0));
+            });
+            text.clone()
+        };
+        let button = |button: egui::PointerButton, pressed: bool| Event::PointerButton {
+            pos: at,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            frame(vec![button(egui::PointerButton::Secondary, pressed)]);
+        }
+        frame(Vec::new());
+        // Without the menu the arrow key would move the cursor to the start of the text.
+        frame(vec![key(Key::ArrowUp)]);
+        frame(vec![key(Key::Escape)]);
+        frame(Vec::new());
+        assert_eq!(frame(vec![Event::Text("c".into())]), "abc");
+    }
+
+    #[test]
+    fn numbers_can_be_typed_and_changed_with_the_arrow_keys() {
+        let mut window = Headless::new(vec2(300.0, 200.0), 1.0);
+        let mut number = 60.0;
+        let mut frame = |events: Vec<Event>| {
+            window.run(events, |ui| {
+                let field = NumberField::new("number", 5.0..=300.0).step(5.0).suffix(" s");
+                field.show(ui, area(10.0, 10.0, 200.0, 30.0), &mut number);
+            });
+            number
+        };
+        frame(vec![key(Key::Tab)]);
+        frame(Vec::new());
+        // Shorter than the smallest number while it is typed.
+        for (typed, value) in [("1", 5.0), ("2", 12.0), ("0", 120.0)] {
+            assert_eq!(frame(vec![Event::Text(typed.into())]), value);
+            assert_eq!(frame(Vec::new()), value);
+        }
+        frame(vec![key(Key::ArrowUp)]);
+        assert_eq!(frame(Vec::new()), 125.0);
+        frame(vec![key(Key::ArrowDown), key(Key::PageDown)]);
+        assert_eq!(frame(Vec::new()), 70.0);
+
+        let wheel = |lines: f32| Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: vec2(0.0, lines),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        };
+        assert_eq!(frame(vec![Event::PointerMoved(pos2(250.0, 20.0)), wheel(1.0)]), 70.0, "next to the field");
+        frame(vec![Event::PointerMoved(pos2(50.0, 20.0))]);
+        for (lines, value) in [(2.0, 80.0), (-0.5, 80.0), (-0.5, 75.0), (-1.0, 70.0)] {
+            assert_eq!(frame(vec![wheel(lines)]), value, "{lines}");
+        }
+        // Without the keyboard the wheel belongs to the page.
+        frame(vec![key(Key::Escape)]);
+        assert_eq!(frame(vec![wheel(1.0)]), 70.0);
     }
 }

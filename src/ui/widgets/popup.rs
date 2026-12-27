@@ -120,6 +120,8 @@ pub struct OpenMenu<A> {
     /// The click that opened the menu does not count.
     fresh: bool,
     last_mouse: Pos2,
+    /// What the keyboard asked for before the menu was drawn.
+    command: Option<Command>,
 }
 
 pub enum MenuResult<A> {
@@ -130,7 +132,7 @@ pub enum MenuResult<A> {
 
 impl<A> OpenMenu<A> {
     pub fn new(menu: Menu<A>, at: Pos2) -> Self {
-        Self { menu, at, above: 0.0, path: Vec::new(), fresh: true, last_mouse: Pos2::ZERO }
+        Self { menu, at, above: 0.0, path: Vec::new(), fresh: true, last_mouse: Pos2::ZERO, command: None }
     }
 
     /// A menu that belongs to a control.
@@ -203,7 +205,7 @@ impl<A> OpenMenu<A> {
             self.fresh = false;
         }
         self.path = path;
-        match self.keys(ui) {
+        match self.command.take().or_else(|| self.keys(ui)) {
             Some(Command::Close) => close = true,
             Some(Command::Pick) => picked = true,
             None => {}
@@ -217,6 +219,11 @@ impl<A> OpenMenu<A> {
             return MenuResult::Closed;
         }
         MenuResult::Open(self)
+    }
+
+    /// Gets the keys before anything below the menu is drawn, so nothing else uses them.
+    pub fn take_keys(&mut self, ui: &Ui) {
+        self.command = self.keys(ui);
     }
 
     fn keys(&mut self, ui: &Ui) -> Option<Command> {
@@ -520,5 +527,35 @@ fn draw_tip(ui: &Ui, at: Pos2, text: &str) {
     for (index, line) in lines.iter().enumerate() {
         let top = rect.min.y + 5.0 + index as f32 * FONT.line_height();
         text::label(&painter, area(rect.min.x + 7.0, top, width, 0.0), Align2::LEFT_TOP, line, FONT, s.text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Event, Modifiers};
+
+    use super::*;
+    use crate::ui::app::Action;
+    use crate::ui::dialogs::Message;
+    use crate::ui::headless::testing::stage;
+
+    #[test]
+    fn keys_only_reach_the_open_menu() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = stage(folder.path());
+        // The enter key closes this dialog, but not while its menu is open.
+        stage.app.core.open(Message::information("Dialog", "Text"));
+        stage.settle();
+        let dialog = stage.dialog();
+        let mut menu: Menu<Action> = Menu::default();
+        menu.add("Entry", Box::new(|app| app.core.show_info("Picked", "Text")));
+        stage.app.core.open_menu(pos2(5.0, 5.0), menu);
+        for key in [Key::ArrowDown, Key::Enter] {
+            for pressed in [true, false] {
+                let modifiers = Modifiers::NONE;
+                stage.frame(dialog, &[Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }]);
+            }
+        }
+        assert_eq!(stage.titles(), ["Dialog", "Picked"]);
     }
 }

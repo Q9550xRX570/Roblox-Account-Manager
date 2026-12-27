@@ -102,21 +102,13 @@ impl Scroll {
 
     fn wheel(&mut self, ui: &Ui, whole: Rect) {
         if pointer_over(ui, whole) {
-            let ticks = |event: &egui::Event| match event {
-                egui::Event::MouseWheel { unit, delta, modifiers, .. } if !modifiers.ctrl => Some(match unit {
-                    egui::MouseWheelUnit::Point => delta.y / 48.0,
-                    egui::MouseWheelUnit::Line => delta.y,
-                    egui::MouseWheelUnit::Page => delta.y * 8.0,
-                }),
-                _ => None,
-            };
             let from = self.state.target.unwrap_or(self.state.offset);
-            let distance: f32 = ui.input(|input| input.events.iter().filter_map(ticks).sum());
+            let distance: f32 = ui.input(|input| input.events.iter().filter_map(wheel_ticks).sum());
             let target = (from - distance * self.step).clamp(0.0, self.limit());
             // At the end the wheel moves the area around this one.
             if target != from {
                 self.state.target = Some(target);
-                ui.input_mut(|input| input.events.retain(|event| ticks(event).is_none()));
+                ui.input_mut(|input| input.events.retain(|event| wheel_ticks(event).is_none()));
             }
         }
         if let Some(target) = self.state.target {
@@ -162,6 +154,17 @@ impl Scroll {
         let handle = area(self.bar.max.x - 2.6 - width, top(self.state.offset), width, size);
         ui.painter().rect_filled(handle, width / 2.0, if active { ACTIVE } else { REST });
     }
+}
+
+/// How far a turn of the mouse wheel goes, in ticks. Nothing for other events.
+pub fn wheel_ticks(event: &egui::Event) -> Option<f32> {
+    let egui::Event::MouseWheel { unit, delta, modifiers, .. } = event else { return None };
+    let ticks = match unit {
+        egui::MouseWheelUnit::Point => delta.y / 48.0,
+        egui::MouseWheelUnit::Line => delta.y,
+        egui::MouseWheelUnit::Page => delta.y * 8.0,
+    };
+    (!modifiers.ctrl).then_some(ticks)
 }
 
 /// Whether the mouse is over an area and nothing is in front of it.

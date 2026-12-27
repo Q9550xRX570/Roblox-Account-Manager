@@ -433,6 +433,11 @@ impl Shell for App {
 
     fn show(&mut self, key: WindowKey, ui: &mut Ui) {
         self.core.window = key;
+        if let Some((window, menu)) = &mut self.core.menu
+            && *window == key
+        {
+            menu.take_keys(ui);
+        }
         match key {
             WindowKey::Main => self.show_main(ui),
             WindowKey::Page(page) => self.show_detached(page, ui),
