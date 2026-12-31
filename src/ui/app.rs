@@ -38,6 +38,7 @@ use crate::features::groups::Groups;
 use crate::features::headless::HeadlessManager;
 use crate::features::launching::LaunchService;
 use crate::features::multi_roblox::MultiRoblox;
+use crate::features::notices::Notices;
 use crate::features::presets::Presets;
 use crate::features::ram_boost::RamBoost;
 use crate::features::renamer::Renamer;
@@ -117,6 +118,7 @@ pub struct Core {
     pub browsers: Arc<Browsers>,
     pub bitwarden: Arc<Bitwarden>,
     pub client_list: Arc<ClientList>,
+    pub notices: Notices,
     pub owners: Arc<Owners>,
     pub activity: Arc<ActivityMonitor>,
     pub auto_rejoin: Arc<AutoRejoin>,
@@ -259,6 +261,8 @@ pub struct App {
     quit: bool,
     /// The icon next to the clock, while the windows can hide there.
     pub(super) tray: Option<Tray>,
+    /// The icon that is only there while a notification is shown.
+    pub(super) notice_icon: Option<Tray>,
     /// Whether the program has to be started again after its end.
     pub starts_again: bool,
     /// Whether the next start uses the folder from the settings again.
@@ -292,14 +296,20 @@ impl App {
         let anti_afk = AntiAfk::new(headless.clone(), move |text| {
             note.post(move |app| app.pages.anti_afk.countdown = text);
         });
-        let auto_rejoin = Arc::new(AutoRejoin::open(
+        let mut auto_rejoin = AutoRejoin::open(
             data_dir,
             store.clone(),
             settings.clone(),
             launcher.clone(),
             owners.clone(),
             move || status.refresh(),
-        ));
+        );
+        let alarm = tasks.clone();
+        auto_rejoin.alarm = Box::new(move |notice| alarm.post(move |app| app.notice(notice)));
+        let auto_rejoin = Arc::new(auto_rejoin);
+        let mut cookies = CookieChecker::new(store.clone(), settings.clone());
+        let alarm = tasks.clone();
+        cookies.alarm = Box::new(move |notice| alarm.post(move |app| app.notice(notice)));
         let core = Core {
             multi_roblox,
             headless,
@@ -313,10 +323,11 @@ impl App {
             recorder: Recorder::default(),
             activity: Arc::new(ActivityMonitor::new(store.clone(), owners.clone())),
             auto_rejoin,
+            notices: Notices::default(),
             client_list: Arc::new(ClientList::new(store.clone(), owners.clone())),
             owners,
             launcher,
-            cookies: Arc::new(CookieChecker::new(store.clone(), settings.clone())),
+            cookies: Arc::new(cookies),
             avatars: Arc::new(Avatars::new(data_dir, store.clone(), settings.clone())),
             plus: Arc::new(PlusChecker::new(store.clone())),
             bitwarden: Arc::new(Bitwarden::new(settings.clone())),
@@ -348,6 +359,7 @@ impl App {
             receiver,
             quit: false,
             tray: None,
+            notice_icon: None,
             starts_again: false,
             forgets_data_dir: false,
             after_theme_save: None,

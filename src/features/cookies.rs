@@ -9,6 +9,7 @@ use std::time::Duration;
 use chrono::{DateTime, Local};
 use serde_json::Value;
 
+use super::notices::Notice;
 use crate::accounts::store::{AccountStore, Record};
 use crate::core::{Failure, Outcome, Settings, Stop};
 use crate::net::Request;
@@ -64,11 +65,14 @@ pub struct CookieChecker {
     stop: Stop,
     /// Results of this session.
     last: Mutex<HashMap<String, (Status, DateTime<Local>)>>,
+    /// Called for an account that has to sign in again.
+    pub alarm: Box<dyn Fn(Notice) + Send + Sync>,
 }
 
 impl CookieChecker {
     pub fn new(store: Arc<AccountStore>, settings: Settings) -> Self {
-        Self { store, settings, running: AtomicBool::new(false), stop: Stop::new(), last: Mutex::default() }
+        let (running, stop, last) = (AtomicBool::new(false), Stop::new(), Mutex::default());
+        Self { store, settings, running, stop, last, alarm: Box::new(|_| {}) }
     }
 
     pub fn last(&self, username: &str) -> Option<(Status, DateTime<Local>)> {
@@ -135,6 +139,7 @@ impl CookieChecker {
                 Status::Invalid => {
                     invalid += 1;
                     say!("[WARNING] Cookie validation: {username} received repeated unauthorized responses.");
+                    (self.alarm)(Notice::SignIn { account: username.clone(), cookie: account.cookie.clone() });
                     if updated {
                         unsaved = !self.save();
                     }

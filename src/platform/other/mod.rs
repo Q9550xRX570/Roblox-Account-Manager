@@ -270,6 +270,8 @@ impl Tray {
     ) -> Result<Self, TrayError> {
         Err(TrayError::Unavailable)
     }
+
+    pub fn notify(&self, _title: &str, _text: &str) {}
 }
 
 /// Videos need the decoders of Windows.

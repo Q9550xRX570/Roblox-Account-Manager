@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use super::clients::{self, Owners};
 use super::launching::LaunchService;
+use super::notices::Notice;
 use crate::accounts::encryption::random_bytes;
 use crate::accounts::store::AccountStore;
 use crate::core::file::Stored;
@@ -162,6 +163,8 @@ pub struct AutoRejoin {
     rejoins: Mutex<HashMap<String, String>>,
     /// Called when a status changes.
     changed: Box<dyn Fn() + Send + Sync>,
+    /// Called when an account needs the user.
+    pub alarm: Box<dyn Fn(Notice) + Send + Sync>,
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -207,6 +210,7 @@ impl AutoRejoin {
             internet: Mutex::default(),
             rejoins: Mutex::default(),
             changed: Box::new(changed),
+            alarm: Box::new(|_| {}),
         }
     }
 
@@ -405,6 +409,8 @@ impl<'a> Run<'a> {
 
     fn fail<T>(&self, text: &str) -> Result<T, End> {
         self.status(text);
+        let reason = text.split_once(": ").map_or(text, |(_, reason)| reason).replace("place_id", "Place ID");
+        (self.service.alarm)(Notice::Stopped { account: self.worker.account.clone(), reason });
         Err(End)
     }
 
@@ -664,6 +670,8 @@ impl<'a> Run<'a> {
                     if !refused {
                         self.log("Roblox refused the cookie of the account.");
                         self.status("Waiting: sign in to this account again");
+                        let (account, cookie) = (self.worker.account.clone(), self.newest_cookie());
+                        (self.service.alarm)(Notice::SignIn { account, cookie });
                     }
                     refused = true;
                 }

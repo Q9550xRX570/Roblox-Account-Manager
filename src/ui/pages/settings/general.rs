@@ -1,5 +1,6 @@
 //! How the program itself behaves.
 
+use crate::features::notices;
 use crate::features::shortcuts::Place;
 use crate::say;
 use crate::ui::actions::tray;
@@ -59,6 +60,9 @@ impl General {
         if let Some(on) = form.check_box("Hide to System Tray", on, true, hint) {
             form.core.act(move |app| app.set_tray(on));
         }
+        let hint = "Tell you with a notification of Windows when an account has to sign in again\n\
+            or when Auto-Rejoin has given up. Click it to open the program.";
+        form.setting(notices::SETTING, false, "Windows Notifications", hint);
         let hint = "Fade between pages and highlight buttons when you point at or click them.\n\
             Turned off automatically when Windows animations are off. Takes effect on the next start.";
         form.setting("ui_animations", true, "Smooth Animations", hint);

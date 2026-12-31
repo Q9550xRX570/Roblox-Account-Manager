@@ -9,6 +9,7 @@ mod data;
 mod general;
 mod launching;
 mod multi_roblox;
+mod notices;
 mod presets;
 mod roblox;
 mod services;

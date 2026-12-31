@@ -1,14 +1,17 @@
 //! The icon next to the clock. It has its own thread and an invisible window for its messages.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Sender, channel};
 use std::thread::{self, JoinHandle};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK,
+    NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow,
@@ -23,10 +26,16 @@ use windows::core::{HSTRING, PCWSTR, w};
 use crate::platform::tray::{TrayError, TrayEvent};
 
 const NEWS: u32 = WM_APP + 1;
+/// There is a notification to show.
+const NOTIFY: u32 = WM_APP + 2;
 const SHOW: usize = 1;
 const EXIT: usize = 2;
 
+/// Titles and texts that were not shown yet.
+type Waiting = Arc<Mutex<VecDeque<[String; 2]>>>;
+
 struct State {
+    waiting: Waiting,
     data: NOTIFYICONDATAW,
     /// Sent when the taskbar starts again and has forgotten every icon.
     taskbar_is_new: u32,
@@ -40,6 +49,7 @@ thread_local! {
 /// The icon is there for as long as this lives.
 pub struct Tray {
     window: isize,
+    waiting: Waiting,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -47,6 +57,34 @@ fn tell(event: TrayEvent) {
     STATE.with_borrow(|state| {
         if let Some(state) = state {
             (state.tell)(event);
+        }
+    });
+}
+
+/// Fills a text of Windows, which ends with a zero.
+fn fill(place: &mut [u16], text: &str) {
+    place.fill(0);
+    let last = place.len() - 1;
+    for (place, letter) in place[..last].iter_mut().zip(text.encode_utf16()) {
+        *place = letter;
+    }
+}
+
+fn show_notifications() {
+    STATE.with_borrow(|state| {
+        let Some(state) = state else { return };
+        let next = || state.waiting.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).pop_front();
+        while let Some([title, text]) = next() {
+            let mut data = state.data;
+            data.uFlags = NIF_INFO;
+            data.dwInfoFlags = NIIF_WARNING;
+            let (mut words, mut head) = ([0; 256], [0; 64]);
+            fill(&mut words, &text);
+            fill(&mut head, &title);
+            data.szInfo = words;
+            data.szInfoTitle = head;
+            // SAFETY: the window and the icon exist until the thread ends.
+            let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
         }
     });
 }
@@ -75,10 +113,11 @@ fn show_menu(window: HWND) {
 unsafe extern "system" fn receive(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
     match message {
         NEWS => match second.0 as u32 {
-            WM_LBUTTONUP | WM_LBUTTONDBLCLK => tell(TrayEvent::Show),
+            WM_LBUTTONUP | WM_LBUTTONDBLCLK | NIN_BALLOONUSERCLICK => tell(TrayEvent::Show),
             WM_RBUTTONUP | WM_CONTEXTMENU => show_menu(window),
             _ => {}
         },
+        NOTIFY => show_notifications(),
         // SAFETY: both belong to this thread.
         WM_CLOSE => unsafe { _ = DestroyWindow(window) },
         WM_DESTROY => unsafe { PostQuitMessage(0) },
@@ -114,7 +153,13 @@ fn load_icon(file: Option<PathBuf>) -> Option<HICON> {
     }
 }
 
-fn run(title: &str, file: Option<PathBuf>, event: Box<dyn Fn(TrayEvent)>, ready: &Sender<Result<isize, TrayError>>) {
+fn run(
+    title: &str,
+    file: Option<PathBuf>,
+    event: Box<dyn Fn(TrayEvent)>,
+    waiting: Waiting,
+    ready: &Sender<Result<isize, TrayError>>,
+) {
     let failed = |error: windows::core::Error| TrayError::Failed(error.to_string());
     let Some(icon) = load_icon(file) else {
         let _ = ready.send(Err(TrayError::NoIcon));
@@ -152,12 +197,10 @@ fn run(title: &str, file: Option<PathBuf>, event: Box<dyn Fn(TrayEvent)>, ready:
             ..Default::default()
         };
         let mut tip = [0; 128];
-        for (place, letter) in tip.iter_mut().take(127).zip(title.encode_utf16()) {
-            *place = letter;
-        }
+        fill(&mut tip, title);
         data.szTip = tip;
         let taskbar_is_new = RegisterWindowMessageW(w!("TaskbarCreated"));
-        STATE.set(Some(State { data, taskbar_is_new, tell: event }));
+        STATE.set(Some(State { waiting, data, taskbar_is_new, tell: event }));
         if Shell_NotifyIconW(NIM_ADD, &data).as_bool() {
             let _ = ready.send(Ok(window.0 as isize));
             let mut message = MSG::default();
@@ -183,12 +226,23 @@ impl Tray {
         event: impl Fn(TrayEvent) + Send + 'static,
     ) -> Result<Self, TrayError> {
         let (ready, answer) = channel();
+        let waiting = Waiting::default();
+        let own = waiting.clone();
         let thread = thread::Builder::new()
             .name("tray".into())
-            .spawn(move || run(title, file, Box::new(event), &ready))
+            .spawn(move || run(title, file, Box::new(event), own, &ready))
             .map_err(|error| TrayError::Failed(error.to_string()))?;
         let window = answer.recv().unwrap_or(Err(TrayError::Unavailable))?;
-        Ok(Self { window, thread: Some(thread) })
+        Ok(Self { window, waiting, thread: Some(thread) })
+    }
+
+    /// Shows a notification. A click on it is the same as one on the icon.
+    pub fn notify(&self, title: &str, text: &str) {
+        let mut waiting = self.waiting.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        waiting.push_back([title.to_owned(), text.to_owned()]);
+        drop(waiting);
+        // SAFETY: sending a message to a window that is already gone only fails.
+        let _ = unsafe { PostMessageW(Some(HWND(self.window as _)), NOTIFY, WPARAM(0), LPARAM(0)) };
     }
 }
 

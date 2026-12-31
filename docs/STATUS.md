@@ -17,6 +17,8 @@ Keep this short: remove what is finished and settled, the history is in git.
   interfaces (`enable_multi_select`). Everything that joins uses all of them.
 - The page Clients: every open client with its account, game, time, memory and processor, to close it or to join again. It
   only looks while it can be seen.
+- Notifications of Windows, off from the start: an account has to sign in again, or Auto-Rejoin has given up. Several at
+  once are one notification.
 - Bitwarden (`features/bitwarden.rs`), with its command line program `bw`: Add Account > Bitwarden signs in with entries,
   updates or copies passwords, the menu of an account saves its password there. The master password is never saved, the
   key is forgotten after 15 minutes without use.
@@ -45,6 +47,7 @@ Keep this short: remove what is finished and settled, the history is in git.
   corners and several monitors with different scales were not seen.
 - The games selector and the private servers with real contents, only invented ones were tried.
 - The list of friends: the answers of Roblox were invented, names come from a second request.
+- How a notification looks on real Windows, and whether it stays after its icon is gone.
 - Bitwarden with a real vault and on Windows. The commands were read from `bw` 2026.11.2, the tests play it.
 - Launch presets, "Stop Launching" and the keyboard in lists and sliders on real Windows. Number fields, the account
   search and the menu of text fields work in Wine.

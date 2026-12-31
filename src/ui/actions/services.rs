@@ -41,6 +41,7 @@ impl App {
     /// Stops everything and undoes changes that belong to the running program.
     pub fn stop_services(&mut self) {
         self.tray = None;
+        self.notice_icon = None;
         self.release_grid_keys();
         self.core.cookies.stop();
         self.core.browsers.stop();
