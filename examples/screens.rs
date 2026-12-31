@@ -15,13 +15,14 @@ use egui::{Event, Modifiers, PointerButton, Vec2, pos2, vec2};
 use ram::accounts::store::AccountStore;
 use ram::core::Failure;
 use ram::features::auto_rejoin::Config;
+use ram::features::bitwarden::Login;
 use ram::features::friends::{Doing, Friend};
 use ram::features::presets::Preset;
 use ram::features::updater::Release;
 use ram::roblox::launch::Destination;
 use ram::ui::app::App;
 use ram::ui::dialogs::{
-    Choice, Friends, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
+    BitwardenLogins, Choice, Friends, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
     PrivateServers, Update,
 };
 use ram::ui::headless::{Headless, Stage};
@@ -284,6 +285,16 @@ fn dialogs(stage: &mut Pictures) {
     stage.dialog_picture("private_servers", |app| {
         let dialog = PrivateServers::new(&app.core, Some("Account1"));
         app.core.open(dialog);
+    });
+    stage.dialog_picture("bitwarden", |app| {
+        let entry = |title: &str, username: &str| Login {
+            title: title.into(),
+            username: username.into(),
+            password: "x".into(),
+        };
+        let first = app.core.store.names().remove(0);
+        let logins = vec![entry("Roblox", &first), entry("Roblox main", "OtherMain"), entry("roblox.com", "SpareOne")];
+        app.core.open(BitwardenLogins::new(logins));
     });
     stage.dialog_picture("friends", |app| {
         let friend = |name: &str, display_name: &str, doing, game: &str| Friend {

@@ -2,6 +2,7 @@
 
 mod accounts;
 mod auto_rejoin;
+mod bitwarden;
 mod browsers;
 mod data;
 mod general;

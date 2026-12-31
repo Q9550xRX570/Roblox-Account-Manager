@@ -110,15 +110,21 @@ mod tests {
                 return reply(200, r#"{"data":[{"id":2,"name":""},{"id":3},{"id":4},{"id":5},{"id":6}]}"#);
             }
             if request.url.contains("presence") {
-                return reply(200, r#"{"userPresences":[
+                return reply(
+                    200,
+                    r#"{"userPresences":[
                     {"userId":2,"userPresenceType":0},
                     {"userId":3,"userPresenceType":2,"placeId":null,"lastLocation":""},
                     {"userId":4,"userPresenceType":2,"placeId":9,"gameId":"g","lastLocation":"Some Game"},
-                    {"userId":5,"userPresenceType":1}]}"#);
+                    {"userId":5,"userPresenceType":1}]}"#,
+                );
             }
             assert!(request.url.ends_with("/v1/users"), "{}", request.url);
-            reply(200, r#"{"data":[{"id":2,"name":"off","displayName":"Off"},{"id":3,"name":"hidden"},
-                {"id":4,"name":"plays"},{"id":5,"name":"online"}]}"#)
+            reply(
+                200,
+                r#"{"data":[{"id":2,"name":"off","displayName":"Off"},{"id":3,"name":"hidden"},
+                {"id":4,"name":"plays"},{"id":5,"name":"online"}]}"#,
+            )
         });
         let friends = load(&account()).unwrap();
         let list: Vec<_> = friends.iter().map(|friend| (friend.name.as_str(), friend.describe())).collect();

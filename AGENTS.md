@@ -44,6 +44,7 @@ in the README). The port is the finished first step, now the user builds their o
 - One copy of the program for each data folder (`src/features/instance.rs`), a second one shows the first and ends.
 - A file that is there but cannot be read is never overwritten (`src/core/atomic.rs`).
 - Passwords and cookies are copied with `core.copy_secret`, which keeps them out of the clipboard history.
+- Secrets for other programs (`bw`) never go into arguments, only into the environment or the input.
 - No Selenium or ChromeDriver. The format of saved and encrypted files stays the one of the original. The data folder is
   `%LOCALAPPDATA%\RobloxAccountManager`, the folder of the original is not touched.
 

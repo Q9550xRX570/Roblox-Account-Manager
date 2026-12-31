@@ -15,6 +15,9 @@ Keep this short: remove what is finished and settled, the history is in git.
   arrow has the last ten users, and the icon beside it opens the friends of the account, who plays is first.
 - Several accounts are selected with boxes or like files (Ctrl, Shift, Ctrl+A, dragging), on from the start in both
   interfaces (`enable_multi_select`). Everything that joins uses all of them.
+- Bitwarden (`features/bitwarden.rs`), with its command line program `bw`: Add Account > Bitwarden signs in with entries,
+  updates or copies passwords, the menu of an account saves its password there. The master password is never saved, the
+  key is forgotten after 15 minutes without use.
 - Own temporary name, icon and data folder. No connection to the original author in the program.
 
 ## Not finished
@@ -40,6 +43,7 @@ Keep this short: remove what is finished and settled, the history is in git.
   corners and several monitors with different scales were not seen.
 - The games selector and the private servers with real contents, only invented ones were tried.
 - The list of friends: the answers of Roblox were invented, names come from a second request.
+- Bitwarden with a real vault and on Windows. The commands were read from `bw` 2026.11.2, the tests play it.
 - Launch presets, "Stop Launching" and the keyboard in lists and sliders on real Windows. Number fields, the account
   search and the menu of text fields work in Wine.
 - Pictures not compared with the original: password window, games list and favorites (Classic).

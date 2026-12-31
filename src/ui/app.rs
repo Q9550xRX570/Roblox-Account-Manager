@@ -26,6 +26,7 @@ use crate::features::activity::ActivityMonitor;
 use crate::features::anti_afk::AntiAfk;
 use crate::features::auto_rejoin::AutoRejoin;
 use crate::features::avatars::Avatars;
+use crate::features::bitwarden::Bitwarden;
 use crate::features::browser::Browsers;
 use crate::features::clients::Owners;
 use crate::features::cookies::CookieChecker;
@@ -113,6 +114,7 @@ pub struct Core {
     pub avatars: Arc<Avatars>,
     pub plus: Arc<PlusChecker>,
     pub browsers: Arc<Browsers>,
+    pub bitwarden: Arc<Bitwarden>,
     pub owners: Arc<Owners>,
     pub activity: Arc<ActivityMonitor>,
     pub auto_rejoin: Arc<AutoRejoin>,
@@ -314,6 +316,7 @@ impl App {
             cookies: Arc::new(CookieChecker::new(store.clone(), settings.clone())),
             avatars: Arc::new(Avatars::new(data_dir, store.clone(), settings.clone())),
             plus: Arc::new(PlusChecker::new(store.clone())),
+            bitwarden: Arc::new(Bitwarden::new(settings.clone())),
             browsers: Arc::new(Browsers::new(data_dir, store.clone(), settings.clone())),
             data_dir: data_dir.to_owned(),
             store,

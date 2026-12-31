@@ -25,6 +25,8 @@ pub fn native_error(title: &str, message: &str) {
     eprintln!("{title}: {message}");
 }
 
+pub fn hide_console(_command: &mut Command) {}
+
 /// Starts a program without waiting for it.
 pub fn start_program(program: &Path, arguments: &[&str]) -> io::Result<()> {
     Command::new(program)

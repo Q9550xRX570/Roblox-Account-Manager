@@ -5,6 +5,7 @@ pub mod anti_afk;
 pub mod auto_rejoin;
 pub mod avatars;
 pub mod backup;
+pub mod bitwarden;
 pub mod browser;
 pub mod categories;
 pub mod chromium;

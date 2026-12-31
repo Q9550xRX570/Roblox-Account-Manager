@@ -41,8 +41,6 @@ its folder, Handle64 needs the signature of its maker, logs hide cookies and pas
 - **Take over accounts** from the folder of the original program.
 - **Schedule**: start and close presets at a time, useful with less power at night.
 - **Limits for each preset**: frames per second and memory for accounts that only wait.
-- **Bitwarden**: the user asked whether it is possible, what it should do is open. Its command line tool `bw` could read
-  or keep passwords and cookies.
 - **Automatic backup** with a password, the last few are kept.
 
 ## Suggested order

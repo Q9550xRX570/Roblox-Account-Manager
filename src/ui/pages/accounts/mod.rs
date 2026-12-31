@@ -249,6 +249,7 @@ impl AccountsPage {
         let mut menu: Menu<Action> = Menu::default();
         menu.add("Import Cookie", Box::new(App::ask_for_cookies));
         menu.add("Import User:Pass", Box::new(App::ask_for_passwords));
+        menu.add("Bitwarden", Box::new(App::open_bitwarden));
         menu.add("Javascript", Box::new(App::ask_for_javascript));
         menu
     }
@@ -663,6 +664,8 @@ impl AccountsPage {
             copy.add(label, action).enabled(allowed);
         }
         menu.sub("Copy Contents", copy);
+        let names = targets.clone();
+        menu.add("Save to Bitwarden", Box::new(move |app: &mut App| app.save_to_bitwarden(&names)));
         menu.line();
 
         let mut groups: Menu<Action> = Menu::default();

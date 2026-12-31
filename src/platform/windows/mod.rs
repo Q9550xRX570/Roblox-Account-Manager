@@ -66,6 +66,11 @@ pub fn native_error(title: &str, message: &str) {
     unsafe { MessageBoxW(None, &HSTRING::from(message), &HSTRING::from(title), style) };
 }
 
+/// Starts it without a console window.
+pub fn hide_console(command: &mut Command) {
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
 /// Starts a program without waiting for it.
 pub fn start_program(program: &Path, arguments: &[&str]) -> io::Result<()> {
     Command::new(program)
