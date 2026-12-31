@@ -427,20 +427,6 @@ mod tests {
         assert_eq!(session.evaluate("document.getElementById('a').value").unwrap(), "x'y");
         assert!(matches!(session.evaluate("nothing.here"), Err(Problem::Failed(_))));
         assert!(session.url().unwrap().starts_with("data:text/html"));
-        session
-            .open(
-                "data:text/html,<input id=login-username><input id=login-password>\
-                 <button id=login-button onclick='window.clicked=1'>x</button>",
-            )
-            .unwrap();
-        session.run(&super::super::login_script("a'\"b", "</script>\\", false)).unwrap();
-        thread::sleep(Duration::from_millis(500));
-        assert_eq!(session.evaluate("window.clicked || 0").unwrap(), 0, "only filled in");
-        session.run(&super::super::login_script("a'\"b", "</script>\\", true)).unwrap();
-        thread::sleep(Duration::from_millis(900));
-        let values = "['login-username', 'login-password']
-            .map(function(id) { return document.getElementById(id).value; }).concat(window.clicked)";
-        assert_eq!(session.evaluate(values).unwrap(), json!(["a'\"b", "</script>\\", 1]));
         session.set_cookie("test", "secret").unwrap();
         assert_eq!(session.cookie("test").unwrap().as_deref(), Some("secret"));
         assert_eq!(session.cookie("other").unwrap(), None);

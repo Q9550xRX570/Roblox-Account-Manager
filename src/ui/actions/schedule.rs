@@ -101,7 +101,6 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::features::presets::Preset;
     use crate::ui::headless::testing;
 

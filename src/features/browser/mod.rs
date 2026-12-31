@@ -66,8 +66,8 @@ impl Drop for Open<'_> {
 /// One browser window in which somebody signs in.
 struct SignIn {
     script: String,
-    /// Fills the page in again without signing in, after Roblox has asked whether somebody is a person.
-    refill: String,
+    /// The name and the password for the login page.
+    login: Option<(String, String)>,
     /// Saved unless another one is typed.
     password: String,
     /// Which of several windows it is.
@@ -106,34 +106,82 @@ fn ends_check(url: &str) -> bool {
     rest.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/').rsplit('/').next() == Some("captcha_close")
 }
 
-/// Shared by the scripts that fill in fields.
-const FILL: &str = "
-    function fill(element, value) {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(element, value);
-        element.dispatchEvent(new Event('input', {bubbles: true}));
-        element.dispatchEvent(new Event('change', {bubbles: true}));
-    }
+/// The parts of the login page, by their names and by what they are.
+const FORM: &str = "
+    var pass = document.getElementById('login-password') || document.querySelector('input[type=password]');
+    var user = document.getElementById('login-username')
+        || document.querySelector('input[autocomplete~=username], input[name=username]');
+    var button = document.getElementById('login-button')
+        || pass && pass.form && pass.form.querySelector('button[type=submit]');
 ";
 
-/// Fills in the login page. Presses the button only when it `submits`.
-fn login_script(username: &str, password: &str, submits: bool) -> String {
+/// Writes into empty fields of the login page. Answers `ready` when both are written and the button works, `filled`
+/// when it is not that far, and `absent` or `other` when there is nothing to do.
+fn fill_script(username: &str, password: &str) -> String {
     let [username, password] = [username, password].map(|text| Value::from(text).to_string());
     format!(
-        "{FILL}
-    function attempt(left) {{
-        var user = document.getElementById('login-username');
-        var pass = document.getElementById('login-password');
-        var button = document.getElementById('login-button');
-        if (user && pass && button) {{
-            fill(user, {username});
-            fill(pass, {password});
-            if ({submits}) setTimeout(function() {{ button.click(); }}, 300);
-        }} else if (left > 0) {{
-            setTimeout(function() {{ attempt(left - 1); }}, 250);
+        "(function() {{
+        if (location.pathname.toLowerCase().indexOf('login') < 0) return 'absent';
+        {FORM}
+        if (!user || !pass) return 'absent';
+        var name = {username}, word = {password};
+        if (user.value === name && pass.value === word) return button && !button.disabled ? 'ready' : 'filled';
+        var isOwn = (user.value === '' || user.value === name) && (pass.value === '' || pass.value === word);
+        // Later the user has emptied them, to write something else.
+        window.ramSince = window.ramSince || Date.now();
+        if (!isOwn || Date.now() - window.ramSince > 15000) return 'other';
+        function fill(element, value) {{
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(element, value);
+            element.dispatchEvent(new Event('input', {{bubbles: true}}));
+            element.dispatchEvent(new Event('change', {{bubbles: true}}));
         }}
-    }}
-    attempt(20);"
+        fill(user, name);
+        fill(pass, word);
+        return 'filled';
+    }})()"
     )
+}
+
+/// Fills in the login page. The page can load again or empty its fields while it starts, so this looks again and again.
+struct Filling {
+    script: String,
+    /// How often in a row the page was ready.
+    ready: u32,
+    /// The button is only pressed once. After that something is wrong or Roblox has a question, both are for the user.
+    submitted: bool,
+    since: Instant,
+    warned: bool,
+}
+
+impl Filling {
+    /// A page that was ready for so many looks does not empty its fields any more.
+    const STEADY: u32 = 4;
+
+    fn new(username: &str, password: &str) -> Self {
+        let script = fill_script(username, password);
+        Self { script, ready: 0, submitted: false, since: Instant::now(), warned: false }
+    }
+
+    fn look(&mut self, session: &mut Session) -> Result<(), Problem> {
+        let state = match session.evaluate(&self.script) {
+            Ok(state) => state,
+            // The page changes right now.
+            Err(Problem::Failed(_)) => Value::Null,
+            Err(Problem::Closed) => return Err(Problem::Closed),
+        };
+        self.ready = if state == "ready" { self.ready + 1 } else { 0 };
+        if self.ready >= Self::STEADY && !self.submitted {
+            self.submitted = true;
+            if let Err(Problem::Closed) = session.run(&format!("{FORM} if (button) button.click();")) {
+                return Err(Problem::Closed);
+            }
+        }
+        if !self.submitted && !self.warned && self.since.elapsed() >= Duration::from_secs(20) {
+            self.warned = true;
+            say!("[WARNING] The login page could not be filled in, its state is {state}. Please sign in by hand.");
+        }
+        Ok(())
+    }
 }
 
 /// Deletes what browsers of an earlier start left behind, for example after a crash.
@@ -239,7 +287,8 @@ impl Browsers {
         }
 
         let mut password = order.password;
-        let cookie = self.wait_for_cookie(&mut session, &mut password, &order.refill)?;
+        let filling = order.login.map(|(username, password)| Filling::new(&username, &password));
+        let cookie = self.wait_for_cookie(&mut session, &mut password, filling)?;
         let mut user = None;
         // Nobody wants to sign in again because Roblox was busy for a moment.
         for pause in [1, 2, 4, 8, 0] {
@@ -288,7 +337,12 @@ impl Browsers {
     }
 
     /// Also keeps the password that is typed, so it can be saved with the account.
-    fn wait_for_cookie(&self, session: &mut Session, password: &mut String, refill: &str) -> Outcome<String> {
+    fn wait_for_cookie(
+        &self,
+        session: &mut Session,
+        password: &mut String,
+        mut filling: Option<Filling>,
+    ) -> Outcome<String> {
         const LOOK: &str = "(function() {
             var field = ['login-password', 'signup-password', 'signup-v2-password', 'password']
                 .map(function(id) { return document.getElementById(id); })
@@ -320,17 +374,14 @@ impl Browsers {
                         if let Err(Problem::Closed) = session.open(LOGIN) {
                             return Err(closed());
                         }
-                        // The user presses the button, so nothing is tried again and again.
-                        if !refill.is_empty()
-                            && let Err(Problem::Closed) = session.run(refill)
-                        {
-                            return Err(closed());
-                        }
                     }
                 }
                 Err(Problem::Closed) => return Err(closed()),
                 // The page changes right now.
                 Err(Problem::Failed(_)) => {}
+            }
+            if let Some(Err(Problem::Closed)) = filling.as_mut().map(|filling| filling.look(session)) {
+                return Err(closed());
             }
             if self.stop.wait(Duration::from_millis(150)) {
                 return Err(closed());
@@ -341,13 +392,7 @@ impl Browsers {
     }
 
     pub fn add_account(&self, javascript: &str) -> Outcome<String> {
-        let order = SignIn {
-            script: javascript.to_owned(),
-            refill: String::new(),
-            password: String::new(),
-            index: 0,
-            count: 1,
-        };
+        let order = SignIn { script: javascript.to_owned(), login: None, password: String::new(), index: 0, count: 1 };
         self.sign_in(&self.find()?, order)
     }
 
@@ -361,8 +406,8 @@ impl Browsers {
         let slots = self.settings.integer("import_browser_count", MOST_BROWSERS as i64, 1..=MOST_BROWSERS as i64);
         let order = |index: usize, slot, count| {
             let (username, password) = &pairs[index];
-            let [script, refill] = [true, false].map(|submits| login_script(username, password, submits));
-            SignIn { script, refill, password: password.clone(), index: slot, count }
+            let login = Some((username.clone(), password.clone()));
+            SignIn { script: String::new(), login, password: password.clone(), index: slot, count }
         };
         let (names, failure) = self.sign_in_all(&browser, pairs.len(), slots as usize, order);
         if names.is_empty() {
@@ -478,9 +523,72 @@ mod tests {
 
     #[test]
     fn texts_cannot_leave_their_place_in_a_script() {
-        let script = login_script("a'\"b", "x\\\"); alert(1); (\"", true);
-        assert!(script.contains(r#"fill(user, "a'\"b");"#));
-        assert!(script.contains(r#"fill(pass, "x\\\"); alert(1); (\"");"#));
+        let script = fill_script("a'\"b", "x\\\"); alert(1); (\"");
+        assert!(script.contains(r#"var name = "a'\"b", word = "x\\\"); alert(1); (\"";"#), "{script}");
+    }
+
+    /// Answers every request for a page with the text of `page`, which gets the path.
+    fn serve(page: fn(&str) -> &'static str) -> String {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", server.local_addr().unwrap());
+        thread::spawn(move || {
+            for mut stream in server.incoming().flatten() {
+                let mut request = [0; 4096];
+                let count = stream.read(&mut request).unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..count]).into_owned();
+                let body = page(request.split(' ').nth(1).unwrap_or_default());
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}", body.len());
+                let _ = write!(stream, "{head}\r\nConnection: close\r\n\r\n{body}");
+            }
+        });
+        address
+    }
+
+    /// Uses the browser of the development machine. Without one there is nothing to test.
+    #[test]
+    fn a_restless_login_page_is_filled_in_and_sent_once() {
+        const FIELDS: &str = "<input id=login-username><input id=login-password type=password>\
+            <button id=login-button onclick='window.sent = (window.sent || 0) + 1'>x</button>";
+        // Like Roblox, the first page moves on to the one in the language of the user.
+        const FIRST: &str = "<input id=login-username><input id=login-password type=password>\
+            <button id=login-button onclick='document.title = 1'>x</button>\
+            <script>setTimeout(function() { location.href = '/tr/login'; }, 250);</script>";
+        // This one empties its fields when it is done, and has other names.
+        const SECOND: &str = "<form onsubmit='window.sent = (window.sent || 0) + 1; return false'>\
+            <input autocomplete='username webauthn'><input type=password><button type=submit>x</button></form>\
+            <script>setTimeout(function() {\
+                document.querySelectorAll('input').forEach(function(field) { field.value = ''; });\
+            }, 300);</script>";
+        let program = PathBuf::from("/opt/pw-browsers/chromium");
+        if cfg!(windows) || !program.exists() {
+            return;
+        }
+        let address = serve(|path| match path {
+            "/login" => FIRST,
+            "/tr/login" => SECOND,
+            "/plain/login" => FIELDS,
+            _ => "",
+        });
+        let browser = Browser { label: "Chromium", program, is_firefox: false };
+        let mut session = Session::start(&browser, &["--headless", "--no-sandbox", "--no-proxy-server"]).unwrap();
+        for path in ["/login", "/plain/login"] {
+            session.open(&format!("{address}{path}")).unwrap();
+            let mut filling = Filling::new("a'\"b", "</script>\\");
+            for _ in 0..30 {
+                filling.look(&mut session).unwrap();
+                thread::sleep(Duration::from_millis(100));
+            }
+            let state = "Array.from(document.querySelectorAll('input')).map(function(field) { return field.value; })
+                .concat(window.sent)";
+            assert_eq!(session.evaluate(state).unwrap(), serde_json::json!(["a'\"b", "</script>\\", 1]), "{path}");
+        }
+        // What the user writes stays.
+        session.run("document.getElementById('login-username').value = 'somebody'").unwrap();
+        let mut filling = Filling::new("name", "word");
+        filling.look(&mut session).unwrap();
+        assert_eq!(session.evaluate("document.getElementById('login-username').value").unwrap(), "somebody");
+        assert!(!filling.submitted);
     }
 
     /// Uses the browser of the development machine. Without one there is nothing to test.
