@@ -79,25 +79,44 @@ impl AccountsPage {
             // The symbol, the arrow and the room around them.
             let join = place((text::width(ui.painter(), label, Font::bold(12.0)).ceil() + 60.0).max(118.0));
             let server = place((inner.width() * 0.24).min(230.0));
+            if mode == JoinMode::User {
+                self.selected_accounts(core, ui, inner.with_max_x(end - 6.0));
+                self.user_field(core, ui, server);
+                return self.join_button(core, ui, join, mode, label);
+            }
             let game = place((inner.width() * 0.21).min(190.0));
             self.selected_accounts(core, ui, inner.with_max_x(end - 6.0));
             self.game_field(core, ui, game);
             self.server_field(core, ui, server);
             self.watch_inputs(core);
-
-            let button = SplitButton { text: label, icon: Icon::Play, primary: true, tip: "" };
-            let pressed = button.show(ui, join);
-            if pressed.clicked {
-                core.act(move |app| app.join_with(mode));
-            }
-            if pressed.menu.is_some() {
-                let mut menu = Self::join_menu(core);
-                menu.line();
-                menu.add("Launch Roblox Home", Box::new(App::launch_home));
-                menu.add("Launch Browser Home", Box::new(App::launch_browser_home));
-                core.open_menu_for(join, menu);
-            }
+            self.join_button(core, ui, join, mode, label);
         });
+    }
+
+    fn join_button(&self, core: &mut Core, ui: &mut Ui, rect: Rect, mode: JoinMode, label: &str) {
+        let pressed = SplitButton { text: label, icon: Icon::Play, primary: true, tip: "" }.show(ui, rect);
+        if pressed.clicked {
+            core.act(move |app| app.join_with(mode));
+        }
+        if pressed.menu.is_some() {
+            let mut menu = Self::join_menu(core);
+            menu.line();
+            menu.add("Launch Roblox Home", Box::new(App::launch_home));
+            menu.add("Launch Browser Home", Box::new(App::launch_browser_home));
+            core.open_menu_for(rect, menu);
+        }
+    }
+
+    fn user_field(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        let field = Field::new("user", &mut self.user)
+            .placeholder("Username")
+            .pill(Icon::Accounts)
+            .font(Font::regular(12.0))
+            .reserve(16.0);
+        field.show(ui, rect);
+        if combo_field(ui, "users", rect.with_max_x(rect.max.x - 4.0)) {
+            core.open_menu_for(rect, Self::users_menu(core));
+        }
     }
 
     fn game_field(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
@@ -167,7 +186,8 @@ impl AccountsPage {
         };
         let joins_user = JoinMode::load(&core.settings) == JoinMode::User;
         let game = match (self.game_name.is_empty(), self.place_id.trim()) {
-            _ if joins_user => "Asks for the user to join".to_owned(),
+            _ if joins_user && self.user.trim().is_empty() => "Choose a user to join".to_owned(),
+            _ if joins_user => format!("Joins {}", self.user.trim()),
             (false, _) => self.game_name.clone(),
             (true, "") => "Choose a game to join".to_owned(),
             (true, place) => format!("Place {place}"),
@@ -386,7 +406,7 @@ mod tests {
         assert_eq!(mode(&stage), JoinMode::User);
         assert!(stage.titles().is_empty(), "picking does not join yet");
         stage.click((900.0, 578.0));
-        assert_eq!(stage.titles(), ["Join User"]);
+        assert_eq!(stage.titles(), ["Missing Username"]);
     }
 
     #[test]
@@ -394,7 +414,7 @@ mod tests {
         for interface in Interface::ALL {
             for (saved, title) in [
                 ("place", "Missing Place ID"),
-                ("user", "Join User"),
+                ("user", "Missing Username"),
                 ("job_id", "Missing Info"),
                 ("small_server", "Missing Info"),
                 ("unknown", "Missing Place ID"),
@@ -413,5 +433,22 @@ mod tests {
                 assert_eq!(stage.titles(), [title], "{interface:?} {saved}");
             }
         }
+    }
+
+    #[test]
+    fn a_user_is_picked_from_the_recent_ones() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = stage(folder.path());
+        stage.app.core.save_setting(JoinMode::SETTING, "user");
+        for name in ["First", "Second"] {
+            stage.app.core.recent_users.add(name).unwrap();
+        }
+        stage.settle();
+        // The arrow at the end of the box, then the lower one of two users above a line and the menu that removes.
+        stage.click((836.0, 578.0));
+        assert!(stage.app.core.menu_is_open());
+        stage.click((700.0, 560.0 - 3.0 - 23.0 - 5.0 - 12.0));
+        assert_eq!(stage.app.pages.accounts.user, "First");
+        assert!(stage.titles().is_empty(), "picking does not join yet");
     }
 }

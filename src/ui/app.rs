@@ -31,6 +31,7 @@ use crate::features::clients::Owners;
 use crate::features::cookies::CookieChecker;
 use crate::features::diagnostics;
 use crate::features::games::{Favorites, RecentGames};
+use crate::features::recent_users::RecentUsers;
 use crate::features::groups::Groups;
 use crate::features::headless::HeadlessManager;
 use crate::features::launching::LaunchService;
@@ -104,6 +105,7 @@ pub struct Core {
     pub appearance: Appearance,
     pub groups: Arc<Groups>,
     pub recent: Arc<RecentGames>,
+    pub recent_users: Arc<RecentUsers>,
     pub favorites: Arc<Favorites>,
     pub presets: Presets,
     pub launcher: Arc<LaunchService>,
@@ -317,6 +319,7 @@ impl App {
             store,
             groups: Arc::new(Groups::open(data_dir)),
             recent: Arc::new(RecentGames::open(data_dir)),
+            recent_users: Arc::new(RecentUsers::open(data_dir)),
             favorites: Arc::new(Favorites::open(data_dir)),
             presets: Presets::open(data_dir),
             appearance: Appearance::new(data_dir, settings.clone(), &tasks),

@@ -23,6 +23,7 @@ pub mod presets;
 pub mod private_servers;
 pub mod profile;
 pub mod ram_boost;
+pub mod recent_users;
 pub mod renamer;
 pub mod roblox_plus;
 pub mod roblox_settings;

@@ -81,6 +81,8 @@ pub struct AccountsPage {
 
     pub place_id: String,
     pub private_server: String,
+    /// Whose game is joined, when the button joins a user.
+    pub user: String,
     /// The inputs whose game is shown in `game_name`.
     game_of: Option<(String, String)>,
     game_name: String,
@@ -109,6 +111,7 @@ impl AccountsPage {
             focus_search: false,
             place_id: core.settings.text("last_place_id"),
             private_server: core.settings.text("last_private_server"),
+            user: core.recent_users.list().into_iter().next().unwrap_or_default(),
             game_of: None,
             game_name: String::new(),
             recent: Vec::new(),
@@ -273,6 +276,24 @@ impl AccountsPage {
         menu.add("Save as Preset", Box::new(App::ask_to_save_preset));
         if !presets.is_empty() {
             menu.sub("Delete Preset", delete);
+        }
+        menu
+    }
+
+    /// Fills in a user that was joined before.
+    fn users_menu(core: &Core) -> Menu<Action> {
+        let (mut menu, mut remove): (Menu<Action>, Menu<Action>) = Default::default();
+        let users = core.recent_users.list();
+        for name in &users {
+            let (picked, removed) = (name.clone(), name.clone());
+            menu.add(name.clone(), Box::new(move |app: &mut App| app.pages.accounts.user = picked));
+            remove.add(name.clone(), Box::new(move |app: &mut App| app.delete_recent_user(&removed)));
+        }
+        if users.is_empty() {
+            menu.add("No recent users", Box::new(|_: &mut App| {})).enabled(false);
+        } else {
+            menu.line();
+            menu.sub("Remove from Recent Users", remove);
         }
         menu
     }
@@ -609,7 +630,8 @@ impl AccountsPage {
         let all_hidden = targets.iter().all(|name| hidden.contains(name));
 
         let mut menu: Menu<Action> = Menu::default();
-        menu.add("Join Place ID", Box::new(App::join_place));
+        let mode = JoinMode::load(&core.settings);
+        menu.add(mode.name(), Box::new(move |app: &mut App| app.join_with(mode)));
         menu.add("Edit Note", Box::new(App::ask_for_note));
         let names = targets.clone();
         let check: Action = Box::new(move |app| app.check_cookies(names));
@@ -660,37 +682,23 @@ impl AccountsPage {
             text::label(ui.painter(), rect, Align2::LEFT_CENTER, label, SMALL, s.muted);
         };
         text::label(ui.painter(), at(10.0, 17.0), Align2::LEFT_CENTER, "Actions", Font::bold(13.0), s.text);
-        muted(ui, at(35.0, 15.0), &self.game_name);
-        muted(ui, at(58.0, 26.0), "Place ID");
-        let small = |y: f32| area(left + width - 18.0, rect.min.y + y, 18.0, 26.0);
-        let search = ui.interact(small(62.0), ui.scope_id().with("games"), Sense::click());
-        let color = if search.hovered() { s.text } else { s.muted };
-        Icon::Search.paint(ui.painter(), small(62.0).min + vec2(2.0, 6.0), 14.0, color);
-        tip(ui, &search, "Games Selector");
-        if search.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-        }
-        if search.clicked() {
-            core.act(App::open_games_selector);
-        }
-
-        let field = Field::new("place", &mut self.place_id).placeholder("e.g. 10449761463").indent(14.0);
-        field.show(ui, at(92.0, 34.0));
-        muted(ui, at(134.0, 15.0), "Private Server Link (Optional)");
-        let field = Field::new("server", &mut self.private_server)
-            .placeholder("VIP Link or Link Code")
-            .indent(14.0)
-            .reserve(20.0);
-        field.show(ui, at(157.0, 34.0));
-        if combo_field(ui, "server", at(157.0, 34.0)) {
-            let below = at(157.0, 34.0).left_bottom();
-            let mut menu: Menu<Action> = Menu::default();
-            menu.add("Private Server Manager", Box::new(App::open_private_servers));
-            core.open_menu(below, menu);
-        }
-        self.watch_inputs(core);
-
         let mode = JoinMode::load(&core.settings);
+        let small = |y: f32| area(left + width - 18.0, rect.min.y + y, 18.0, 26.0);
+        if mode == JoinMode::User {
+            muted(ui, at(58.0, 26.0), "Username");
+            let place = at(92.0, 34.0);
+            let field = Field::new("user", &mut self.user).placeholder("e.g. Builderman").indent(14.0).reserve(20.0);
+            field.show(ui, place);
+            if combo_field(ui, "users", place) {
+                core.open_menu(place.left_bottom(), Self::users_menu(core));
+            }
+            muted(ui, at(134.0, 15.0), "Joins the game this user is in");
+        } else {
+            muted(ui, at(35.0, 15.0), &self.game_name);
+            muted(ui, at(58.0, 26.0), "Place ID");
+            self.game_fields(core, ui, rect);
+        }
+
         let join = SplitButton { text: mode.name(), icon: Icon::Enter, primary: true, tip: "" };
         let pressed = join.show(ui, at(199.0, 36.0));
         if pressed.clicked {
@@ -738,6 +746,41 @@ impl AccountsPage {
             menu.add("Launch Browser Home", Box::new(App::launch_browser_home));
             core.open_menu(at, menu);
         }
+    }
+
+    /// The boxes for a game and a private server.
+    fn game_fields(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        let s = style();
+        let (left, width) = (rect.min.x + 10.0, rect.width() - 20.0);
+        let at = |y: f32, height: f32| area(left, rect.min.y + y, width, height);
+        let small = |y: f32| area(left + width - 18.0, rect.min.y + y, 18.0, 26.0);
+        let search = ui.interact(small(62.0), ui.scope_id().with("games"), Sense::click());
+        let color = if search.hovered() { s.text } else { s.muted };
+        Icon::Search.paint(ui.painter(), small(62.0).min + vec2(2.0, 6.0), 14.0, color);
+        tip(ui, &search, "Games Selector");
+        if search.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if search.clicked() {
+            core.act(App::open_games_selector);
+        }
+
+        let field = Field::new("place", &mut self.place_id).placeholder("e.g. 10449761463").indent(14.0);
+        field.show(ui, at(92.0, 34.0));
+        let hint = "Private Server Link (Optional)";
+        text::label(ui.painter(), at(134.0, 15.0), Align2::LEFT_CENTER, hint, SMALL, s.muted);
+        let field = Field::new("server", &mut self.private_server)
+            .placeholder("VIP Link or Link Code")
+            .indent(14.0)
+            .reserve(20.0);
+        field.show(ui, at(157.0, 34.0));
+        if combo_field(ui, "server", at(157.0, 34.0)) {
+            let below = at(157.0, 34.0).left_bottom();
+            let mut menu: Menu<Action> = Menu::default();
+            menu.add("Private Server Manager", Box::new(App::open_private_servers));
+            core.open_menu(below, menu);
+        }
+        self.watch_inputs(core);
     }
 
     /// Looks up the name of the game after the inputs were changed.
@@ -803,6 +846,9 @@ impl AccountsPage {
             if response.double_clicked() {
                 self.place_id.clone_from(&game.place_id);
                 self.private_server.clone_from(&game.private_server);
+                if JoinMode::load(&core.settings) == JoinMode::User {
+                    core.save_setting(JoinMode::SETTING, JoinMode::Place.key());
+                }
             }
             if response.secondary_clicked()
                 && let Some(at) = response.interact_pointer_pos()

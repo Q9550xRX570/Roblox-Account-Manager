@@ -11,7 +11,8 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Launch presets: accounts and a game with a name, in the menu of the button that joins. At most 20. While several
   accounts are launched one after the other, the same menu has "Stop Launching".
 - The button that joins has four ways: a Place ID, a user, a Job ID or a small server. Its menu decides which one, the
-  choice is saved (`join_button`). Picking does not join yet.
+  choice is saved (`join_button`). Picking does not join yet. For a user the box of the game becomes one for the name, its
+  arrow has the last ten users.
 - Own temporary name, icon and data folder. No connection to the original author in the program.
 
 ## Not finished

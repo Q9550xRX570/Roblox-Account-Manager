@@ -99,7 +99,7 @@ impl App {
     pub fn join_with(&mut self, mode: JoinMode) {
         match mode {
             JoinMode::Place => self.join_place(),
-            JoinMode::User => self.ask_for_user_to_join(),
+            JoinMode::User => self.join_user(),
             JoinMode::JobId => self.ask_for_job_id(),
             JoinMode::SmallServer => self.join_small_server(),
         }
@@ -167,18 +167,30 @@ impl App {
         );
     }
 
-    pub fn ask_for_user_to_join(&mut self) {
+    /// Joins the game of the user in the box.
+    pub fn join_user(&mut self) {
         let Some(names) = self.selected_accounts("Please select at least one account.") else { return };
-        let input = Input::new("Join User", "Enter the target username to join:", "", move |app, target| {
-            let target = target.trim().to_owned();
-            if target.is_empty() {
-                return;
-            }
-            app.check_and_confirm("Join User", names, move |app, names| {
-                app.start_launch(names, Box::new(move |service, names| service.join_user(names, &target)));
-            });
+        let target = self.pages.accounts.user.trim().to_owned();
+        if target.is_empty() {
+            return self.core.show_error("Missing Username", "Enter the name of the user you want to join.");
+        }
+        self.check_and_confirm("Join User", names, move |app, names| {
+            let recent = app.core.recent_users.clone();
+            let work = move |service: &LaunchService, names: &[String]| {
+                service.join_user(names, &target, || {
+                    if let Err(error) = recent.add(&target) {
+                        say!("[WARNING] The recent user could not be saved: {error}");
+                    }
+                })
+            };
+            app.start_launch(names, Box::new(work));
         });
-        self.core.open(input);
+    }
+
+    pub fn delete_recent_user(&mut self, name: &str) {
+        if let Err(error) = self.core.recent_users.remove(name) {
+            self.core.show_error("Remove User", format!("The user could not be removed:\n{error}"));
+        }
     }
 
     fn place_for_server(&mut self) -> Option<String> {

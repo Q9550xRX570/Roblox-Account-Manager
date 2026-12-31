@@ -155,8 +155,8 @@ impl LaunchService {
         Err(result.detail(lines.join("\n")))
     }
 
-    /// Joins the game another player is in.
-    pub fn join_user(&self, usernames: &[String], target: &str) -> Outcome {
+    /// Joins the game another player is in. `found` is called when Roblox knows the player.
+    pub fn join_user(&self, usernames: &[String], target: &str, found: impl FnOnce()) -> Outcome {
         say!("[INFO] join_user: {} accounts -> join {target}", usernames.len());
         let fail = |code: &str, title: &str, message: String| {
             say!("[WARNING] join_user: {message}");
@@ -169,6 +169,7 @@ impl LaunchService {
                 format!("Could not find user ID for '{target}'."),
             )
         })?;
+        found();
         let first = usernames.first().map(String::as_str).unwrap_or_default();
         let cookie = self.store.get(first).map(|account| account.cookie).filter(|cookie| !cookie.is_empty());
         let cookie = cookie.ok_or_else(|| {
@@ -364,5 +365,20 @@ mod tests {
         set(|_| reply(429, ""));
         assert_eq!(smallest_server("1").unwrap_err().code, "SERVER_LIST_FAILED");
         assert_eq!(smallest_server("x&y").unwrap_err().code, "PLACE_ID_INVALID");
+    }
+
+    #[test]
+    fn only_users_that_exist_are_remembered() {
+        let folder = tempfile::tempdir().unwrap();
+        let service = service(folder.path());
+        for (answer, code, is_known) in [
+            (r#"{"data":[]}"#, "TARGET_USER_NOT_FOUND", false),
+            (r#"{"data":[{"id":7}]}"#, "COOKIE_MISSING", true),
+        ] {
+            set(move |_| reply(200, answer));
+            let mut found = false;
+            let failure = service.join_user(&names(&["A"]), "Someone", || found = true).unwrap_err();
+            assert_eq!((failure.code.as_str(), found), (code, is_known));
+        }
     }
 }

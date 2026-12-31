@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::features::diagnostics;
 
-const FILES: [&str; 15] = [
+const FILES: [&str; 16] = [
     "saved_accounts.json",
     "saved_accounts.json.bak",
     // Left behind when the computer was turned off while the accounts were saved.
@@ -16,6 +16,7 @@ const FILES: [&str; 15] = [
     "groups.json",
     "favorites.json",
     "recent_games.json",
+    "recent_users.json",
     "auto_rejoin.json",
     "presets.json",
     "RobloxSettings.json",
