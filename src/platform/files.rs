@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::choose_file;
-pub use super::system::create_shortcut;
+pub use super::system::{create_shortcut, desktop};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -66,6 +66,8 @@ pub fn owner() -> isize {
 /// A file that opens a program.
 pub struct Shortcut<'a> {
     pub target: &'a Path,
+    /// What the program is started with, as one line.
+    pub arguments: &'a str,
     pub description: &'a str,
     pub icon: Option<&'a Path>,
 }

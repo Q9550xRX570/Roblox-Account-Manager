@@ -5,7 +5,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::core::{Failure, Outcome};
-use crate::platform::files::{Shortcut, create_shortcut};
+use super::start_request;
+use crate::platform::files::{Shortcut, create_shortcut, desktop};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
@@ -88,9 +89,39 @@ impl Shortcuts {
         let target = std::env::current_exe()?;
         // Without an own icon Windows shows the one of the program.
         let icon = icon.is_file().then_some(icon.as_path());
-        create_shortcut(path, &Shortcut { target: &target, description, icon })?;
+        create_shortcut(path, &Shortcut { target: &target, arguments: "", description, icon })?;
         if path.is_file() { Ok(()) } else { Err(io::Error::other("Windows did not create the file.")) }
     }
+}
+
+/// A name Windows allows for a file.
+fn file_name(name: &str) -> String {
+    let allowed = |letter: char| !letter.is_control() && !r#"<>:"/\|?*"#.contains(letter);
+    let name: String = name.chars().map(|letter| if allowed(letter) { letter } else { ' ' }).collect();
+    let name = name.trim().trim_end_matches('.').trim();
+    if name.is_empty() { "Preset".into() } else { name.into() }
+}
+
+/// Puts a shortcut that starts a preset on the desktop. Returns its name.
+pub fn create_for_preset(data_dir: &Path, preset: &str) -> Outcome<String> {
+    let failed = |error: io::Error| {
+        let text = "Windows could not create the shortcut on the desktop.";
+        Failure::new("PRESET_SHORTCUT_FAILED", "Shortcut Could Not Be Created", text).detail(error)
+    };
+    let folder = desktop().ok_or_else(|| failed(io::Error::other("The desktop was not found.")))?;
+    preset_shortcut(&folder, data_dir, preset).map_err(failed)
+}
+
+fn preset_shortcut(folder: &Path, data_dir: &Path, preset: &str) -> io::Result<String> {
+    let name = format!("{} (Roblox)", file_name(preset));
+    let path = folder.join(format!("{name}.lnk"));
+    let target = std::env::current_exe()?;
+    let icon = data_dir.join("icon.ico");
+    let icon = icon.is_file().then_some(icon.as_path());
+    let arguments = format!("{} \"{}\"", start_request::OPTION, preset.replace('"', "\\\""));
+    let description = "Start this preset with Roblox Account Manager";
+    create_shortcut(&path, &Shortcut { target: &target, arguments: &arguments, description, icon })?;
+    if path.is_file() { Ok(name) } else { Err(io::Error::other("Windows did not create the file.")) }
 }
 
 fn remove(path: &Path) -> io::Result<()> {
@@ -122,5 +153,18 @@ mod tests {
         assert_eq!(nowhere.set(Place::Startup, true).unwrap_err().code, "STARTUP_FOLDER_UNAVAILABLE");
         let blocked = Shortcuts { programs: Some(folder.path().join("Programs/Startup/Roblox Account Manager.lnk")), ..nowhere };
         assert_eq!(blocked.set(Place::StartMenu, true).unwrap_err().code, "START_MENU_SHORTCUT_CREATE_FAILED");
+    }
+
+    #[test]
+    fn a_preset_gets_a_shortcut() {
+        let folder = tempfile::tempdir().unwrap();
+        let name = preset_shortcut(folder.path(), folder.path(), "Pets: \"all\"").unwrap();
+        assert_eq!(name, "Pets   all (Roblox)");
+        #[cfg(not(windows))]
+        {
+            let text = fs::read_to_string(folder.path().join(format!("{name}.lnk"))).unwrap();
+            assert!(text.ends_with(r#" --preset "Pets: \"all\"""#), "{text}");
+        }
+        assert_eq!(file_name("..."), "Preset");
     }
 }

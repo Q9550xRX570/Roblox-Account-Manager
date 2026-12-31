@@ -10,7 +10,7 @@ use ram::accounts::AccountStore;
 use ram::accounts::store::StartupError;
 use ram::core::paths::{self, DATA_DIR_ENV, Locations};
 use ram::core::{APP_VERSION, Settings, format};
-use ram::features::{diagnostics, instance, updater};
+use ram::features::{diagnostics, instance, start_request, updater};
 use ram::platform;
 use ram::say;
 use ram::ui::app::{App, Tasks};
@@ -24,6 +24,7 @@ fn main() -> ExitCode {
     let (mut arguments, folder) = paths::take_data_dir_argument(std::env::args_os().skip(1));
     let smoke_test = arguments.iter().any(|argument| argument == "--smoke-test");
     let is_restarted = arguments.iter().any(|argument| argument == instance::RESTARTED);
+    let preset = start_request::take_argument(&mut arguments);
     arguments.retain(|argument| argument != "--smoke-test" && argument != instance::RESTARTED);
 
     let mut locations = Locations::from_system();
@@ -54,7 +55,7 @@ fn main() -> ExitCode {
     }
     platform::set_program_id("q9550xrx570.robloxaccountmanager");
 
-    let code = match run(&data_dir, &settings, smoke_test, is_restarted) {
+    let code = match run(&data_dir, &settings, smoke_test, is_restarted, preset.as_deref()) {
         Ok(End::Quit) => 0,
         Ok(End::Restart(forgets)) => restart(&arguments, &data_dir, forgets),
         Ok(End::Failed(error)) => {
@@ -74,8 +75,20 @@ fn main() -> ExitCode {
     ExitCode::from(code as u8)
 }
 
-fn run(data_dir: &Path, settings: &Settings, smoke_test: bool, is_restarted: bool) -> Result<End, String> {
+fn run(
+    data_dir: &Path,
+    settings: &Settings,
+    smoke_test: bool,
+    is_restarted: bool,
+    preset: Option<&str>,
+) -> Result<End, String> {
     std::fs::create_dir_all(data_dir).map_err(|error| format!("{}: {error}", data_dir.display()))?;
+    // Whichever copy works with the folder finds it there.
+    if let Some(preset) = preset
+        && let Err(error) = start_request::write(data_dir, preset)
+    {
+        say!("[ERROR] The preset of the shortcut cannot be started: {error}");
+    }
     let instance = match instance::claim(data_dir, is_restarted) {
         instance::Claim::Free(instance) => instance,
         instance::Claim::Taken => {

@@ -1,6 +1,7 @@
 //! Presets: accounts and a game that are started together.
 
 use crate::features::presets::{MOST, Preset};
+use crate::features::shortcuts;
 use crate::roblox::is_place_id;
 use crate::say;
 use crate::ui::app::App;
@@ -67,7 +68,10 @@ impl App {
     }
 
     pub fn launch_preset(&mut self, name: &str) {
-        let Some(preset) = self.core.presets.find(name) else { return };
+        let Some(preset) = self.core.presets.find(name) else {
+            let text = format!("There is no preset \"{name}\" any more.");
+            return self.core.show_error("Preset Not Found", text);
+        };
         let Preset { name, accounts, place_id, private_server } = preset;
         let (left, removed): (Vec<_>, Vec<_>) =
             accounts.into_iter().partition(|account| self.core.store.get(account).is_some());
@@ -86,6 +90,16 @@ impl App {
                     app.join(names, place_id, private_server);
                 }
             });
+        });
+    }
+
+    /// Puts a shortcut on the desktop that starts a preset.
+    pub fn create_preset_shortcut(&mut self, name: String) {
+        let folder = self.core.data_dir.clone();
+        let work = move || shortcuts::create_for_preset(&folder, &name);
+        self.core.tasks.run("preset shortcut", work, |app, result| match result {
+            Ok(name) => app.core.show_info("Shortcut Created", format!("\"{name}\" is on the desktop.")),
+            Err(failure) => app.core.show_failure(&failure),
         });
     }
 

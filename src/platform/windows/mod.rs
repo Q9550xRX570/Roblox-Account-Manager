@@ -29,7 +29,7 @@ mod tray;
 mod video;
 
 pub use color_pick::ColorPick;
-pub use files::{choose_file, create_shortcut};
+pub use files::{choose_file, create_shortcut, desktop};
 pub use instance::Instance;
 pub use keys::{GlobalShortcut, is_shortcut, key_of};
 pub use processes::{command_line, description, file_users, kill_process, processes, trim_memory};

@@ -268,10 +268,11 @@ impl AccountsPage {
         }
         menu.line();
         let presets = core.presets.list();
-        let (mut launch, mut delete): (Menu<Action>, Menu<Action>) = Default::default();
+        let (mut launch, mut shortcut, mut delete): (Menu<Action>, Menu<Action>, Menu<Action>) = Default::default();
         for preset in &presets {
             let label = format!("{} ({})", preset.name, preset.accounts.len());
-            let (name, other) = (preset.name.clone(), preset.name.clone());
+            let (name, linked, other) = (preset.name.clone(), preset.name.clone(), preset.name.clone());
+            shortcut.add(label.clone(), Box::new(move |app: &mut App| app.create_preset_shortcut(linked)));
             launch.add(label.clone(), Box::new(move |app: &mut App| app.launch_preset(&name)));
             delete.add(label, Box::new(move |app: &mut App| app.ask_to_delete_preset(other)));
         }
@@ -280,6 +281,7 @@ impl AccountsPage {
         }
         menu.add("Save as Preset", Box::new(App::ask_to_save_preset));
         if !presets.is_empty() {
+            menu.sub("Create Desktop Shortcut", shortcut);
             menu.sub("Delete Preset", delete);
         }
         menu

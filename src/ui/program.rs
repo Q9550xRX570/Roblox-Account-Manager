@@ -17,7 +17,7 @@ use crate::accounts::AccountStore;
 use crate::accounts::store::StartupError;
 use crate::core::{Settings, build};
 use crate::features::multi_roblox::{self, Method};
-use crate::features::{browser, diagnostics, updater};
+use crate::features::{browser, diagnostics, start_request, updater};
 use crate::platform::{self, Instance};
 use crate::say;
 
@@ -56,6 +56,8 @@ pub struct Program {
     end: Option<End>,
     /// The user started another copy, which wants this one to be seen.
     called: Arc<AtomicBool>,
+    /// The preset to start.
+    request: Option<String>,
 }
 
 impl Program {
@@ -75,12 +77,14 @@ impl Program {
             app: None,
             end: None,
             called: Arc::default(),
+            request: None,
         };
         match store {
             Some(store) => program.open(store),
             None => {
                 let waker = program.waker.clone();
                 program.locked = Some(Unlock::new(program.data_dir.clone(), move || waker.wake()));
+                program.start_request();
             }
         }
         program
@@ -117,6 +121,19 @@ impl Program {
             app.core.open(Message::warning("Accounts Recovered", text));
         }
         self.app = Some(app);
+        self.start_request();
+    }
+
+    /// Starts the preset of the shortcut this or another copy was opened with.
+    fn start_request(&mut self) {
+        // It waits here while the password is missing.
+        self.request = start_request::take(&self.data_dir).or(self.request.take());
+        if let Some(app) = &mut self.app
+            && let Some(preset) = self.request.take()
+        {
+            say!("[INFO] Starting the preset {preset} of a shortcut.");
+            app.launch_preset(&preset);
+        }
     }
 
     fn check_unlocked(&mut self) {
@@ -192,10 +209,12 @@ impl Shell for Program {
         if let Some(locked) = &mut self.locked {
             locked.tick();
         }
-        let app = self.app.as_mut()?;
+        self.app.as_ref()?;
         if self.called.swap(false, Ordering::AcqRel) {
-            app.come_back();
+            self.app.as_mut()?.come_back();
+            self.start_request();
         }
+        let app = self.app.as_mut()?;
         app.tick(now)
     }
 
@@ -206,7 +225,10 @@ impl Shell for Program {
     fn requests(&mut self) -> Vec<(WindowKey, WindowRequest)> {
         match &mut self.app {
             Some(app) => app.requests(),
-            None if self.called.swap(false, Ordering::AcqRel) => vec![(unlock::PASSWORD, WindowRequest::Focus)],
+            None if self.called.swap(false, Ordering::AcqRel) => {
+                self.start_request();
+                vec![(unlock::PASSWORD, WindowRequest::Focus)]
+            }
             None => Vec::new(),
         }
     }
@@ -261,6 +283,23 @@ mod tests {
         let store = AccountStore::open(folder.path(), None).unwrap();
         program.locked.as_mut().unwrap().result = Some(Unlocked::Open(Box::new(store)));
         assert_eq!(keys(&mut program), [WindowKey::Main]);
+    }
+
+    #[test]
+    fn a_shortcut_starts_a_preset_after_the_password() {
+        let folder = tempfile::tempdir().unwrap();
+        start_request::write(folder.path(), "Gone").unwrap();
+        let mut program = program(folder.path(), None);
+        assert_eq!(windows(&mut program).len(), 1);
+        let store = AccountStore::open(folder.path(), None).unwrap();
+        program.locked.as_mut().unwrap().result = Some(Unlocked::Open(Box::new(store)));
+        let titles = |program: &mut Program| windows(program).into_iter().map(|window| window.title).collect::<Vec<_>>();
+        assert_eq!(titles(&mut program).last().unwrap(), "Preset Not Found");
+        // The next one comes from another copy.
+        start_request::write(folder.path(), "Also gone").unwrap();
+        program.called.store(true, Ordering::Release);
+        assert_eq!(titles(&mut program).len(), 3);
+        assert_eq!(titles(&mut program).len(), 3, "each request counts once");
     }
 
     #[test]

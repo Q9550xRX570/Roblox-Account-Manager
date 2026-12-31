@@ -16,7 +16,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow,
     DispatchMessageW, GetMessageW, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LR_LOADFROMFILE, LoadImageW,
-    MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
+    MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
     SM_CYSMICON, SetForegroundWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
     WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP,
     WNDCLASSW, WS_OVERLAPPED,
@@ -30,6 +30,8 @@ const NEWS: u32 = WM_APP + 1;
 const NOTIFY: u32 = WM_APP + 2;
 const SHOW: usize = 1;
 const EXIT: usize = 2;
+/// The first preset, the others follow.
+const PRESETS: usize = 100;
 
 /// Titles and texts that were not shown yet.
 type Waiting = Arc<Mutex<VecDeque<[String; 2]>>>;
@@ -39,6 +41,8 @@ struct State {
     data: NOTIFYICONDATAW,
     /// Sent when the taskbar starts again and has forgotten every icon.
     taskbar_is_new: u32,
+    /// The names in the menu.
+    presets: Box<dyn Fn() -> Vec<String>>,
     tell: Box<dyn Fn(TrayEvent)>,
 }
 
@@ -90,10 +94,21 @@ fn show_notifications() {
 }
 
 fn show_menu(window: HWND) {
-    // SAFETY: the menu is destroyed here, all texts are constants.
+    let presets = STATE.with_borrow(|state| state.as_ref().map(|state| (state.presets)()).unwrap_or_default());
+    // SAFETY: the menu is destroyed here together with the one inside of it, the texts live until they are copied.
     let picked = unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
         let _ = AppendMenuW(menu, MF_STRING, SHOW, w!("Show UI"));
+        if !presets.is_empty()
+            && let Ok(inner) = CreatePopupMenu()
+        {
+            for (index, name) in presets.iter().enumerate() {
+                // One of these marks the letter behind it.
+                let name = HSTRING::from(name.replace('&', "&&"));
+                let _ = AppendMenuW(inner, MF_STRING, PRESETS + index, &name);
+            }
+            let _ = AppendMenuW(menu, MF_POPUP, inner.0 as usize, w!("Launch Preset"));
+        }
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, EXIT, w!("Exit"));
         let [x, y] = super::screen::cursor();
@@ -106,6 +121,11 @@ fn show_menu(window: HWND) {
     match picked {
         SHOW => tell(TrayEvent::Show),
         EXIT => tell(TrayEvent::Exit),
+        PRESETS.. => {
+            if let Some(name) = presets.into_iter().nth(picked - PRESETS) {
+                tell(TrayEvent::Preset(name));
+            }
+        }
         _ => {}
     }
 }
@@ -156,6 +176,7 @@ fn load_icon(file: Option<PathBuf>) -> Option<HICON> {
 fn run(
     title: &str,
     file: Option<PathBuf>,
+    presets: Box<dyn Fn() -> Vec<String>>,
     event: Box<dyn Fn(TrayEvent)>,
     waiting: Waiting,
     ready: &Sender<Result<isize, TrayError>>,
@@ -200,7 +221,7 @@ fn run(
         fill(&mut tip, title);
         data.szTip = tip;
         let taskbar_is_new = RegisterWindowMessageW(w!("TaskbarCreated"));
-        STATE.set(Some(State { waiting, data, taskbar_is_new, tell: event }));
+        STATE.set(Some(State { waiting, data, taskbar_is_new, presets, tell: event }));
         if Shell_NotifyIconW(NIM_ADD, &data).as_bool() {
             let _ = ready.send(Ok(window.0 as isize));
             let mut message = MSG::default();
@@ -223,6 +244,7 @@ impl Tray {
     pub fn new(
         title: &'static str,
         file: Option<PathBuf>,
+        presets: impl Fn() -> Vec<String> + Send + 'static,
         event: impl Fn(TrayEvent) + Send + 'static,
     ) -> Result<Self, TrayError> {
         let (ready, answer) = channel();
@@ -230,7 +252,7 @@ impl Tray {
         let own = waiting.clone();
         let thread = thread::Builder::new()
             .name("tray".into())
-            .spawn(move || run(title, file, Box::new(event), own, &ready))
+            .spawn(move || run(title, file, Box::new(presets), Box::new(event), own, &ready))
             .map_err(|error| TrayError::Failed(error.to_string()))?;
         let window = answer.recv().unwrap_or(Err(TrayError::Unavailable))?;
         Ok(Self { window, waiting, thread: Some(thread) })

@@ -424,7 +424,7 @@ fn modern(stage: &mut Pictures) {
         stage.click((480.0, 20.0));
     }
     join_modes(stage, "n_join");
-    presets(stage, "n_m_presets", (964.0, 578.0), (900.0, 449.0));
+    presets(stage, "n_m_presets", (964.0, 578.0), (900.0, 426.0));
     // Sweeps over several cards, the settings have to allow it.
     let button = |pos, pressed| Event::PointerButton { pos, button: left, pressed, modifiers: Modifiers::NONE };
     let (from, to) = (pos2(600.0, 163.0), pos2(360.0, 300.0));

@@ -34,12 +34,14 @@ impl App {
         if self.notice_icon.is_none() {
             let tasks = self.core.tasks.clone();
             let tell = move |event| {
-                if event == TrayEvent::Show {
-                    tasks.post(App::come_back);
-                }
+                tasks.post(move |app| match event {
+                    TrayEvent::Preset(name) => app.launch_preset(&name),
+                    TrayEvent::Exit => app.exit(),
+                    TrayEvent::Show => app.come_back(),
+                });
             };
             let icon = Some(self.core.data_dir.join("icon.ico")).filter(|file| file.is_file());
-            match Tray::new(TITLE, icon, tell) {
+            match Tray::new(TITLE, icon, self.preset_names(), tell) {
                 Ok(tray) => self.notice_icon = Some(tray),
                 Err(error) => return say!("[WARNING] The notification could not be shown: {error:?}"),
             }

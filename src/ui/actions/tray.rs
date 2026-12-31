@@ -51,12 +51,19 @@ impl App {
         let tell = move |event| {
             tasks.post(move |app| match event {
                 TrayEvent::Show => app.show_windows(),
+                TrayEvent::Preset(name) => app.launch_preset(&name),
                 TrayEvent::Exit => app.exit(),
             });
         };
         let icon = Some(self.core.data_dir.join("icon.ico")).filter(|file| file.is_file());
-        self.tray = Some(Tray::new(TITLE, icon, tell)?);
+        self.tray = Some(Tray::new(TITLE, icon, self.preset_names(), tell)?);
         Ok(())
+    }
+
+    /// What the menu of the icon asks for when it opens.
+    pub(super) fn preset_names(&self) -> impl Fn() -> Vec<String> + Send + 'static {
+        let presets = self.core.presets.clone();
+        move || presets.list().into_iter().map(|preset| preset.name).collect()
     }
 
     /// The user started the program again while it is running.
@@ -83,7 +90,7 @@ impl App {
     }
 
     /// Ends the program unless there are theme changes the user wants to keep.
-    fn exit(&mut self) {
+    pub(super) fn exit(&mut self) {
         if self.theme_is_changed() {
             self.show_windows();
         }

@@ -2,9 +2,11 @@
 
 pub use super::system::Tray;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TrayEvent {
     Show,
+    /// Start the preset with this name.
+    Preset(String),
     Exit,
 }
 

@@ -11,8 +11,8 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FILEOPENDIALOGOPTIONS, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST,
-    FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileDialog, IShellItem, IShellLinkW, SHCreateItemFromParsingName,
-    SIGDN_FILESYSPATH, ShellLink,
+    FOLDERID_Desktop, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileDialog, IShellItem, IShellLinkW,
+    KF_FLAG_DEFAULT, SHCreateItemFromParsingName, SHGetKnownFolderPath, SIGDN_FILESYSPATH, ShellLink,
 };
 use windows::core::{HSTRING, Interface, PCWSTR, Result};
 
@@ -37,6 +37,17 @@ pub fn choose_file(request: &FileRequest, owner: isize) -> Option<PathBuf> {
     with_com(|| unsafe { show(request, owner) }).ok()
 }
 
+/// The folder of the desktop, it can be moved to OneDrive.
+pub fn desktop() -> Option<PathBuf> {
+    // SAFETY: the text is copied before it is freed.
+    unsafe {
+        let text = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None).ok()?;
+        let path = text.to_string().ok().map(PathBuf::from);
+        CoTaskMemFree(Some(text.0 as *const _));
+        path
+    }
+}
+
 pub fn create_shortcut(path: &Path, shortcut: &Shortcut) -> io::Result<()> {
     let folder = shortcut.target.parent().unwrap_or(Path::new(""));
     let work = || -> Result<()> {
@@ -44,6 +55,7 @@ pub fn create_shortcut(path: &Path, shortcut: &Shortcut) -> io::Result<()> {
         unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
             link.SetPath(&HSTRING::from(shortcut.target))?;
+            link.SetArguments(&HSTRING::from(shortcut.arguments))?;
             link.SetWorkingDirectory(&HSTRING::from(folder))?;
             link.SetDescription(&HSTRING::from(shortcut.description))?;
             if let Some(icon) = shortcut.icon {

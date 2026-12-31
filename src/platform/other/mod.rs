@@ -141,8 +141,12 @@ pub fn stack_window(_window: Handle, _behind: Option<Handle>, _x: i32, _y: i32) 
     false
 }
 
+pub fn desktop() -> Option<std::path::PathBuf> {
+    None
+}
+
 pub fn create_shortcut(path: &Path, shortcut: &files::Shortcut) -> io::Result<()> {
-    std::fs::write(path, shortcut.target.to_string_lossy().as_bytes())
+    std::fs::write(path, format!("{} {}", shortcut.target.display(), shortcut.arguments))
 }
 
 pub fn key_of(letter: char) -> Option<u16> {
@@ -266,6 +270,7 @@ impl Tray {
     pub fn new(
         _title: &'static str,
         _file: Option<PathBuf>,
+        _presets: impl Fn() -> Vec<String> + Send + 'static,
         _event: impl Fn(TrayEvent) + Send + 'static,
     ) -> Result<Self, TrayError> {
         Err(TrayError::Unavailable)

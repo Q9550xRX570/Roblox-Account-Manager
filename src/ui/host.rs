@@ -238,7 +238,11 @@ impl<S: Shell> Host<S> {
             match request {
                 WindowRequest::Focus => {
                     open.window.set_minimized(false);
-                    open.window.focus_window();
+                    // A window that waits for a dialog would cover it and take no clicks.
+                    let front = blocker.filter(|blocker| self.open.contains_key(blocker)).unwrap_or(key);
+                    if let Some(front) = self.open.get(&front) {
+                        front.window.focus_window();
+                    }
                 }
                 WindowRequest::Minimize => open.window.set_minimized(true),
                 WindowRequest::Copy(text) => open.input.set_clipboard_text(text),
