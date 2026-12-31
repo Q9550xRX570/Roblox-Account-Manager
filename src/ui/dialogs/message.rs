@@ -628,7 +628,7 @@ mod tests {
             let dialog = stage.dialog();
             let width = stage.windows[&dialog].image().width() as f32;
             let side = if interface == Interface::Modern { modern::SIDE } else { MARGIN };
-            let mut shown = |stage: &mut crate::ui::headless::Stage| {
+            let shown = |stage: &mut crate::ui::headless::Stage| {
                 stage.press(dialog, (width - side - 18.0, eye), egui::PointerButton::Primary);
                 stage.settle();
                 stage.app.core.dialogs.find::<Input>().unwrap().shown

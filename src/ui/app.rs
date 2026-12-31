@@ -149,7 +149,7 @@ pub struct Core {
     timers: Vec<Timer>,
     menu: Option<(WindowKey, OpenMenu<Action>)>,
     /// The window that is drawn now or was drawn last.
-    window: WindowKey,
+    pub(super) window: WindowKey,
     requests: Vec<(WindowKey, WindowRequest)>,
     last_failure: Option<(String, Instant)>,
 }

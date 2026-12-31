@@ -15,6 +15,7 @@ mod schedule;
 mod update;
 
 use std::any::Any;
+use std::collections::HashMap;
 
 use egui::{Align2, Key, Rect, Sense, Ui, Vec2, pos2, vec2};
 
@@ -84,6 +85,8 @@ struct Entry {
 pub struct Dialogs {
     entries: Vec<Entry>,
     next: u64,
+    /// Which window a closed dialog belonged to. What it opens at its end belongs there as well.
+    closed: HashMap<u64, WindowKey>,
 }
 
 impl Dialogs {
@@ -94,7 +97,19 @@ impl Dialogs {
             self.entries.iter().rev().find(|entry| entry.content.as_ref().is_none_or(|content| content.modal()));
         let owner = waiting.map_or(window, |entry| WindowKey::Dialog(entry.id));
         let owner = if owner == WindowKey::MouseNote { WindowKey::Main } else { owner };
+        let owner = self.open_owner(owner);
         self.entries.push(Entry { id: self.next, owner, size: None, content: Some(content) });
+    }
+
+    /// The window that is really there for an owner. A window without one can end up behind the main window, which
+    /// takes no clicks then.
+    fn open_owner(&self, mut owner: WindowKey) -> WindowKey {
+        while let WindowKey::Dialog(id) = owner
+            && !self.entries.iter().any(|entry| entry.id == id)
+        {
+            owner = self.closed.get(&id).copied().unwrap_or(WindowKey::Main);
+        }
+        owner
     }
 
     pub fn is_empty(&self) -> bool {
@@ -126,9 +141,14 @@ impl Dialogs {
 
     /// Closes every dialog of a kind.
     pub fn close<T: Dialog>(&mut self) {
+        let closed = &mut self.closed;
         self.entries.retain(|entry| {
             let content: Option<&dyn Any> = entry.content.as_deref().map(|content| content as &dyn Any);
-            !content.is_some_and(|content| content.is::<T>())
+            let closes = content.is_some_and(|content| content.is::<T>());
+            if closes {
+                closed.insert(entry.id, entry.owner);
+            }
+            !closes
         });
     }
 
@@ -136,7 +156,7 @@ impl Dialogs {
         let specs = self.entries.iter().filter_map(|entry| {
             let content = entry.content.as_ref()?;
             let size = entry.size.unwrap_or_else(|| content.size(ctx)).max(content.min_size().unwrap_or_default());
-            let mut spec = WindowSpec::dialog(entry.id, content.title(), size, entry.owner);
+            let mut spec = WindowSpec::dialog(entry.id, content.title(), size, self.open_owner(entry.owner));
             // The modern interface paints the frame itself.
             spec.framed = !style().modern;
             spec.rounded = style().modern;
@@ -170,6 +190,9 @@ impl Dialogs {
         }
         let owner = self.entries.iter().find(|entry| entry.id == id).map(|entry| entry.owner);
         self.entries.retain(|entry| entry.id != id);
+        if let Some(owner) = owner {
+            self.closed.insert(id, owner);
+        }
         for entry in &mut self.entries {
             if entry.owner == WindowKey::Dialog(id)
                 && let Some(owner) = owner
@@ -370,4 +393,48 @@ pub(crate) fn tab_bar(ui: &mut Ui, left: f32, top: f32, names: &[&str], selected
         }
     }
     clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ui::dialogs::Message;
+    use crate::ui::headless::testing;
+    use crate::ui::host::Shell;
+    use crate::ui::pages::Page;
+    use crate::ui::window::{WindowKey, WindowNews};
+
+    #[test]
+    fn a_dialog_opened_by_a_closing_one_stays_above_its_window() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = testing::stage(folder.path());
+        stage.app.detach(Page::Console);
+        stage.settle();
+        for window in [WindowKey::Main, WindowKey::Page(Page::Console)] {
+            stage.app.core.window = window;
+            // Three questions, each one is asked when the one before is answered.
+            stage.app.core.open(Message::information("1", "Text").then(|app| {
+                app.core.open(Message::information("2", "Text").then(|app| app.core.show_info("3", "Text")));
+            }));
+            for title in ["1", "2", "3"] {
+                stage.settle();
+                assert_eq!(stage.titles(), [title]);
+                let key = stage.dialog();
+                let specs = stage.app.windows(&stage.windows[&key].ctx);
+                let spec = specs.iter().find(|spec| spec.key == key).unwrap();
+                assert_eq!(spec.owner, Some(window), "{title}");
+                let enter = |pressed| egui::Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                stage.frame(key, &[enter(true)]);
+                stage.frame(key, &[enter(false)]);
+            }
+            stage.settle();
+            assert!(stage.titles().is_empty());
+        }
+        stage.app.news(WindowKey::Main, WindowNews::Focused(true));
+    }
 }
