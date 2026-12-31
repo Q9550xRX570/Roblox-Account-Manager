@@ -12,6 +12,7 @@ mod multi_roblox;
 mod notices;
 mod presets;
 mod roblox;
+mod schedule;
 mod services;
 mod themes;
 pub mod tray;

@@ -31,6 +31,7 @@ pub mod recent_users;
 pub mod renamer;
 pub mod roblox_plus;
 pub mod roblox_settings;
+pub mod schedule;
 pub mod shortcuts;
 pub mod start_request;
 pub mod updater;

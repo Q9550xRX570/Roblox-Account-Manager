@@ -11,6 +11,7 @@ mod games;
 mod message;
 pub(crate) mod modern;
 mod private_servers;
+mod schedule;
 mod update;
 
 use std::any::Any;
@@ -27,6 +28,7 @@ pub use games::GamesSelector;
 pub(crate) use message::paint_warning;
 pub use message::{Choice, Input, Message};
 pub use private_servers::PrivateServers;
+pub use schedule::ScheduleWindow;
 pub use update::Update;
 
 use super::app::Core;

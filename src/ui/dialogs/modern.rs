@@ -141,6 +141,7 @@ mod tests {
                 app.core.open(dialog);
             },
             |app| app.core.open(BitwardenLogins::new(Vec::new())),
+            App::open_schedule,
             |app| app.core.open(Friends::with("A", Vec::new())),
         ]
     }

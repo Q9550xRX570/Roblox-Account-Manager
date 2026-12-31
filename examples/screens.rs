@@ -19,6 +19,7 @@ use ram::features::bitwarden::Login;
 use ram::features::client_list::Client;
 use ram::features::friends::{Doing, Friend};
 use ram::features::presets::Preset;
+use ram::features::schedule::Entry;
 use ram::features::updater::Release;
 use ram::platform::process::Identity;
 use ram::roblox::launch::Destination;
@@ -272,6 +273,12 @@ fn presets(stage: &mut Pictures, name: &str, button: (f32, f32), entry: (f32, f3
     stage.click((500.0, 20.0));
     stage.dialog_picture(&format!("{name}_save"), App::ask_to_save_preset);
 
+    let entry = |preset: &str, days, start, stop| Entry { preset: preset.into(), on: true, days, start, stop };
+    let week = [true, true, true, true, true, false, false];
+    let entries = vec![entry("Pet farm", [true; 7], 22 * 60, Some(6 * 60)), entry("Trading", week, 18 * 60 + 30, None)];
+    stage.app.core.schedule.change(|saved| *saved = entries).unwrap();
+    stage.dialog_picture(&format!("{name}_schedule"), App::open_schedule);
+
     // Nobody has these names, so the first launch fails without the internet and the second one waits.
     let launcher = stage.app.core.launcher.clone();
     stage.app.core.settings.save("launch_delay_seconds", 300).unwrap();
@@ -424,7 +431,7 @@ fn modern(stage: &mut Pictures) {
         stage.click((480.0, 20.0));
     }
     join_modes(stage, "n_join");
-    presets(stage, "n_m_presets", (964.0, 578.0), (900.0, 426.0));
+    presets(stage, "n_m_presets", (964.0, 578.0), (900.0, 403.0));
     // Sweeps over several cards, the settings have to allow it.
     let button = |pos, pressed| Event::PointerButton { pos, button: left, pressed, modifiers: Modifiers::NONE };
     let (from, to) = (pos2(600.0, 163.0), pos2(360.0, 300.0));

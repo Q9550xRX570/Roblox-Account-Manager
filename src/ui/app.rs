@@ -1,5 +1,6 @@
 //! The program behind the windows: what the pages share, background work and timers.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -40,6 +41,7 @@ use crate::features::launching::LaunchService;
 use crate::features::multi_roblox::MultiRoblox;
 use crate::features::notices::Notices;
 use crate::features::presets::Presets;
+use crate::features::schedule::Schedule;
 use crate::features::ram_boost::RamBoost;
 use crate::features::renamer::Renamer;
 use crate::features::roblox_plus::PlusChecker;
@@ -111,6 +113,9 @@ pub struct Core {
     pub recent_users: Arc<RecentUsers>,
     pub favorites: Arc<Favorites>,
     pub presets: Arc<Presets>,
+    pub schedule: Schedule,
+    /// Since when presets run that the schedule has started, and their accounts.
+    pub scheduled: HashMap<String, (f64, Vec<String>)>,
     pub launcher: Arc<LaunchService>,
     pub cookies: Arc<CookieChecker>,
     pub avatars: Arc<Avatars>,
@@ -339,6 +344,8 @@ impl App {
             recent_users: Arc::new(RecentUsers::open(data_dir)),
             favorites: Arc::new(Favorites::open(data_dir)),
             presets: Arc::new(Presets::open(data_dir)),
+            schedule: Schedule::open(data_dir),
+            scheduled: HashMap::new(),
             appearance: Appearance::new(data_dir, settings.clone(), &tasks),
             settings,
             tasks,

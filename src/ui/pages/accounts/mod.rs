@@ -281,6 +281,7 @@ impl AccountsPage {
         }
         menu.add("Save as Preset", Box::new(App::ask_to_save_preset));
         if !presets.is_empty() {
+            menu.add("Schedule", Box::new(App::open_schedule));
             menu.sub("Create Desktop Shortcut", shortcut);
             menu.sub("Delete Preset", delete);
         }

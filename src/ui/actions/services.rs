@@ -33,6 +33,7 @@ impl App {
         self.set_installer_fix(self.core.settings.flag(INSTALLER_FIX, false));
         self.apply_saved_roblox_settings();
         self.check_chromium();
+        self.update_schedule();
         if self.core.settings.flag(tray::SETTING, false) {
             self.start_tray(tray::START_TRIES);
         }

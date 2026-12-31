@@ -17,6 +17,8 @@ Keep this short: remove what is finished and settled, the history is in git.
   interfaces (`enable_multi_select`). Everything that joins uses all of them.
 - The page Clients: every open client with its account, game, time, memory and processor, to close it or to join again. It
   only looks while it can be seen.
+- Schedule (menu of the button that joins): presets start and end at times on chosen days while the program is open. Up to
+  ten minutes late after the computer was asleep. Only clients are closed that the schedule started since the program is open.
 - Presets start from the menu of the icon next to the clock and from shortcuts on the desktop (`--preset <name>`). When the
   program is open already, the second copy hands the name over in `start_request.json`.
 - Notifications of Windows, off from the start: an account has to sign in again, or Auto-Rejoin has given up. Several at
