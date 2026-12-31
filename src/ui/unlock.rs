@@ -119,6 +119,7 @@ impl Unlock {
             owner: Some(owner).filter(|owner| *owner != WindowKey::Main),
             placement: if owner == WindowKey::Main { Placement::ScreenCenter } else { Placement::Over(owner) },
             framed: !style().modern,
+            rounded: style().modern,
             ..WindowSpec::dialog(0, "", size, owner)
         };
         if style().modern {
@@ -414,6 +415,7 @@ mod tests {
             let newest = specs.last().unwrap().key;
             for spec in specs {
                 assert_eq!(spec.framed, !style().modern);
+                assert_eq!(spec.rounded, style().modern);
                 let window = windows.entry(spec.key).or_insert_with(|| Headless::new(spec.size, 1.0));
                 window.resize(spec.size);
                 let events = if spec.key == newest { event.cloned().into_iter().collect() } else { Vec::new() };

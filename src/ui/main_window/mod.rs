@@ -127,6 +127,7 @@ impl MainWindow {
             min_size: Some(smallest(core.appearance.interface())),
             resizable: true,
             framed: false,
+            rounded: style().modern,
             on_top,
             visible: self.visible,
             taskbar: true,

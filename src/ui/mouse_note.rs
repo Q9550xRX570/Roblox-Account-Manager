@@ -26,6 +26,7 @@ pub fn window(ctx: &egui::Context, text: &str, percent: u32) -> WindowSpec {
         min_size: None,
         resizable: false,
         framed: false,
+        rounded: true,
         on_top: true,
         visible: true,
         taskbar: false,

@@ -285,7 +285,7 @@ impl<S: Shell> Host<S> {
             if spec.passive {
                 attributes = attributes.with_corner_preference(CornerPreference::RoundSmall).with_border_color(None);
             } else if !spec.framed {
-                attributes = attributes.with_corner_preference(CornerPreference::DoNotRound);
+                attributes = attributes.with_corner_preference(corners(&spec));
             }
             if let Some(owner) = owner.and_then(|owner| hwnd(&owner.window)) {
                 attributes = attributes.with_owner_window(owner);
@@ -488,6 +488,13 @@ fn level(spec: &WindowSpec) -> WindowLevel {
     if spec.on_top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }
 }
 
+/// Corners of a window without the frame of Windows.
+#[cfg(windows)]
+fn corners(spec: &WindowSpec) -> winit::platform::windows::CornerPreference {
+    use winit::platform::windows::CornerPreference;
+    if spec.rounded { CornerPreference::Round } else { CornerPreference::DoNotRound }
+}
+
 fn apply(open: &mut OpenWindow, spec: WindowSpec) {
     let window = &open.window;
     if open.spec.title != spec.title {
@@ -502,6 +509,11 @@ fn apply(open: &mut OpenWindow, spec: WindowSpec) {
     // The user changed the interface while a dialog is open.
     if open.spec.framed != spec.framed {
         window.set_decorations(spec.framed);
+    }
+    #[cfg(windows)]
+    if open.spec.rounded != spec.rounded || open.spec.framed != spec.framed {
+        use winit::platform::windows::{CornerPreference, WindowExtWindows};
+        window.set_corner_preference(if spec.framed { CornerPreference::Default } else { corners(&spec) });
     }
     if open.spec.size != spec.size || open.spec.framed != spec.framed {
         let _ = window.request_inner_size(LogicalSize::new(spec.size.x, spec.size.y));

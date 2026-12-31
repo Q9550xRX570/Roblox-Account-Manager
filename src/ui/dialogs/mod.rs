@@ -133,6 +133,7 @@ impl Dialogs {
             let mut spec = WindowSpec::dialog(entry.id, content.title(), size, entry.owner);
             // The modern interface paints the frame itself.
             spec.framed = !style().modern;
+            spec.rounded = style().modern;
             spec.min_size = content.min_size();
             spec.resizable = spec.min_size.is_some();
             spec.modal = content.modal();

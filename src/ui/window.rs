@@ -35,6 +35,8 @@ pub struct WindowSpec {
     pub resizable: bool,
     /// Title bar and border from the operating system.
     pub framed: bool,
+    /// Round corners for a window without a frame. Windows 11 cuts them, older systems leave them square.
+    pub rounded: bool,
     pub on_top: bool,
     pub visible: bool,
     /// Whether the window has a button on the taskbar.
@@ -57,6 +59,7 @@ impl WindowSpec {
             min_size: None,
             resizable: false,
             framed: true,
+            rounded: false,
             on_top: false,
             visible: true,
             taskbar: false,

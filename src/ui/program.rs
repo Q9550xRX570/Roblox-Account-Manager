@@ -248,6 +248,7 @@ mod tests {
             let [main] = &windows[..] else { panic!("{interface:?}: {windows:?}") };
             assert_eq!(main.key, WindowKey::Main);
             assert!(main.visible && main.taskbar && !main.passive);
+            assert_eq!(main.rounded, interface == Some("Modern"));
         }
     }
 
