@@ -1,6 +1,6 @@
 //! Requests to the Roblox web services.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -236,31 +236,89 @@ pub struct Presence {
 }
 
 impl Presence {
-    fn read(answer: &Value) -> Option<Self> {
-        let data = answer["userPresences"].as_array()?.first()?;
+    fn read(data: &Value) -> Self {
         let in_game = data["userPresenceType"] == 2;
-        Some(Self {
+        Self {
             online: truthy(&data["userPresenceType"]),
             in_game,
             place_id: in_game.then(|| integer(&data["placeId"])).flatten(),
             root_place_id: in_game.then(|| integer(&data["rootPlaceId"])).flatten(),
             game_id: data["gameId"].as_str().filter(|_| in_game).map(str::to_owned),
             last_location: data["lastLocation"].as_str().unwrap_or("Unknown").to_owned(),
-        })
+        }
     }
 }
 
 /// Asks for one user only. Roblox shows the game of an account to the account itself, others may not see it.
 pub fn presence(user_id: u64, cookie: &str) -> Result<Presence, Unanswered> {
+    ask_presence(&[user_id], cookie)?.first().map(Presence::read).ok_or(Unanswered::NoAnswer)
+}
+
+/// Where several users are, by user ID. Only for users who are not own accounts, see [`presence`].
+pub fn presences(user_ids: &[u64], cookie: &str) -> Result<HashMap<u64, Presence>, Unanswered> {
+    let mut found = HashMap::new();
+    for part in user_ids.chunks(50) {
+        let answer = ask_presence(part, cookie)?;
+        found.extend(answer.iter().filter_map(|data| Some((data["userId"].as_u64()?, Presence::read(data)))));
+    }
+    Ok(found)
+}
+
+fn ask_presence(user_ids: &[u64], cookie: &str) -> Result<Vec<Value>, Unanswered> {
     let request = Request::post("https://presence.roblox.com/v1/presence/users")
         .cookie(cookie)
-        .json(&json!({"userIds": [user_id]}));
+        .json(&json!({"userIds": user_ids}));
     let reply = send_with_token(&request, cookie)?;
     if !reply.ok() {
         say!("[ERROR] Presence API returned status {}", reply.status);
         return Err(Unanswered::new(&reply));
     }
-    reply.json().ok().as_ref().and_then(Presence::read).ok_or(Unanswered::NoAnswer)
+    let answer = reply.json().ok().and_then(|mut answer| match answer["userPresences"].take() {
+        Value::Array(list) => Some(list),
+        _ => None,
+    });
+    answer.ok_or(Unanswered::NoAnswer)
+}
+
+/// Somebody with both names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    pub id: u64,
+    pub name: String,
+    pub display_name: String,
+}
+
+/// The friends of a user. Deleted accounts without a name are left out.
+pub fn friends(user_id: u64, cookie: &str) -> Result<Vec<Named>, Unanswered> {
+    let no_answer = |error: NetError| {
+        say!("[ERROR] Friends could not be loaded: {error}");
+        Unanswered::NoAnswer
+    };
+    let url = format!("https://friends.roblox.com/v1/users/{user_id}/friends");
+    let reply = Request::get(url).cookie(cookie).send().map_err(no_answer)?;
+    if !reply.ok() {
+        say!("[ERROR] Friends API returned status {}", reply.status);
+        return Err(Unanswered::new(&reply));
+    }
+    let answer = reply.json().map_err(no_answer)?;
+    let ids: Vec<u64> = answer["data"].as_array().into_iter().flatten().filter_map(|user| user["id"].as_u64()).collect();
+    // The list of friends has no names any more.
+    let mut friends = Vec::new();
+    for part in ids.chunks(100) {
+        let request = Request::post("https://users.roblox.com/v1/users");
+        let reply = request.json(&json!({"userIds": part, "excludeBannedUsers": false})).send().map_err(no_answer)?;
+        if !reply.ok() {
+            say!("[ERROR] Users API returned status {}", reply.status);
+            return Err(Unanswered::new(&reply));
+        }
+        let answer = reply.json().map_err(no_answer)?;
+        friends.extend(answer["data"].as_array().into_iter().flatten().filter_map(|user| {
+            let name = user["name"].as_str().filter(|name| !name.is_empty())?.to_owned();
+            let display_name = user["displayName"].as_str().unwrap_or_default().to_owned();
+            Some(Named { id: user["id"].as_u64()?, name, display_name })
+        }));
+    }
+    Ok(friends)
 }
 
 fn no_connection(error: NetError) -> Failure {

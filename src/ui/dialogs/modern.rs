@@ -140,6 +140,7 @@ mod tests {
                 let dialog = PrivateServers::new(&app.core, Some("A"));
                 app.core.open(dialog);
             },
+            |app| app.core.open(Friends::with("A", Vec::new())),
         ]
     }
 

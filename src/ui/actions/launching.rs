@@ -10,7 +10,7 @@ use crate::roblox::launch::Destination;
 use crate::roblox::{api, is_place_id, share_link};
 use crate::say;
 use crate::ui::app::App;
-use crate::ui::dialogs::{GamesSelector, Input, PrivateServers};
+use crate::ui::dialogs::{Friends, GamesSelector, Input, PrivateServers};
 use crate::ui::pages::accounts::JoinMode;
 
 type Work = Box<dyn FnOnce(&LaunchService, &[String]) -> Outcome + Send>;
@@ -325,6 +325,14 @@ impl App {
     pub fn open_games_selector(&mut self) {
         let selector = GamesSelector::new(&mut self.core);
         self.core.open(selector);
+    }
+
+    /// The friends of the first selected account.
+    pub fn open_friends(&mut self) {
+        let Some(names) = self.selected_accounts("Select the account whose friends you want to see.") else { return };
+        let window = Friends::new(&self.core, &names[0]);
+        self.core.dialogs.close::<Friends>();
+        self.core.open(window);
     }
 
     pub fn open_private_servers(&mut self) {

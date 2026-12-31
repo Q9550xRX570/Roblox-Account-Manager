@@ -695,6 +695,7 @@ impl AccountsPage {
         let small = |y: f32| area(left + width - 18.0, rect.min.y + y, 18.0, 26.0);
         if mode == JoinMode::User {
             muted(ui, at(58.0, 26.0), "Username");
+            friends_button(core, ui, small(62.0).min + vec2(2.0, 6.0));
             let place = at(92.0, 34.0);
             let field = Field::new("user", &mut self.user).placeholder("e.g. Builderman").indent(14.0).reserve(20.0);
             field.show(ui, place);
@@ -927,6 +928,21 @@ impl Copied {
             Self::Both => "user_pass",
             Self::Cookie => "cookie",
         }
+    }
+}
+
+/// The icon that opens the friends of the account.
+fn friends_button(core: &mut Core, ui: &Ui, corner: Pos2) {
+    let place = Rect::from_min_size(corner, vec2(14.0, 14.0));
+    let response = ui.interact(place.expand(4.0), ui.scope_id().with("friends"), Sense::click());
+    let s = style();
+    Icon::Friends.paint(ui.painter(), place.min, 14.0, if response.hovered() { s.text } else { s.muted });
+    tip(ui, &response, "Friends");
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    if response.clicked() {
+        core.act(App::open_friends);
     }
 }
 

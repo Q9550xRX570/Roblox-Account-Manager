@@ -15,12 +15,13 @@ use egui::{Event, Modifiers, PointerButton, Vec2, pos2, vec2};
 use ram::accounts::store::AccountStore;
 use ram::core::Failure;
 use ram::features::auto_rejoin::Config;
+use ram::features::friends::{Doing, Friend};
 use ram::features::presets::Preset;
 use ram::features::updater::Release;
 use ram::roblox::launch::Destination;
 use ram::ui::app::App;
 use ram::ui::dialogs::{
-    Choice, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
+    Choice, Friends, GamesSelector, ImportCookies, ImportPasswords, Input, Javascript, Message, Note,
     PrivateServers, Update,
 };
 use ram::ui::headless::{Headless, Stage};
@@ -283,6 +284,22 @@ fn dialogs(stage: &mut Pictures) {
     stage.dialog_picture("private_servers", |app| {
         let dialog = PrivateServers::new(&app.core, Some("Account1"));
         app.core.open(dialog);
+    });
+    stage.dialog_picture("friends", |app| {
+        let friend = |name: &str, display_name: &str, doing, game: &str| Friend {
+            name: name.into(),
+            display_name: display_name.into(),
+            doing,
+            game: game.into(),
+        };
+        let friends = vec![
+            friend("builder_ada", "Ada", Doing::Playing, "Blox Fruits"),
+            friend("KiteFlyer22", "KiteFlyer22", Doing::Playing, "Brookhaven RP"),
+            friend("quiet_moon", "Moon", Doing::Hidden, ""),
+            friend("PaperBoat", "PaperBoat", Doing::Online, ""),
+            friend("old_robot", "Robot", Doing::Offline, ""),
+        ];
+        app.core.open(Friends::with("Account1", friends));
     });
     stage.dialog_picture("games_grid", |app| {
         let dialog = GamesSelector::new(&mut app.core);

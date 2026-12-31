@@ -11,6 +11,7 @@ pub mod chromium;
 pub mod clients;
 pub mod cookies;
 pub mod diagnostics;
+pub mod friends;
 pub mod game_search;
 pub mod games;
 pub mod grid;

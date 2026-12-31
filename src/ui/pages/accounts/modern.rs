@@ -112,8 +112,9 @@ impl AccountsPage {
             .placeholder("Username")
             .pill(Icon::Accounts)
             .font(Font::regular(12.0))
-            .reserve(16.0);
+            .reserve(38.0);
         field.show(ui, rect);
+        super::friends_button(core, ui, pos2(rect.max.x - 42.0, rect.center().y - 7.0));
         if combo_field(ui, "users", rect.with_max_x(rect.max.x - 4.0)) {
             core.open_menu_for(rect, Self::users_menu(core));
         }

@@ -12,7 +12,7 @@ Keep this short: remove what is finished and settled, the history is in git.
   accounts are launched one after the other, the same menu has "Stop Launching".
 - The button that joins has four ways: a Place ID, a user, a Job ID or a small server. Its menu decides which one, the
   choice is saved (`join_button`). Picking does not join yet. For a user the box of the game becomes one for the name, its
-  arrow has the last ten users.
+  arrow has the last ten users, and the icon beside it opens the friends of the account, who plays is first.
 - Several accounts are selected with boxes or like files (Ctrl, Shift, Ctrl+A, dragging), on from the start in both
   interfaces (`enable_multi_select`). Everything that joins uses all of them.
 - Own temporary name, icon and data folder. No connection to the original author in the program.
@@ -39,6 +39,7 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Modern dialogs on real Windows: they have no frame of Windows. Moving, closing and the keyboard work in Wine. Shadow,
   corners and several monitors with different scales were not seen.
 - The games selector and the private servers with real contents, only invented ones were tried.
+- The list of friends: the answers of Roblox were invented, names come from a second request.
 - Launch presets, "Stop Launching" and the keyboard in lists and sliders on real Windows. Number fields, the account
   search and the menu of text fields work in Wine.
 - Pictures not compared with the original: password window, games list and favorites (Classic).
