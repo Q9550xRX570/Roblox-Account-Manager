@@ -347,6 +347,9 @@ fn dialogs(stage: &mut Pictures) {
         let logins = vec![entry("Roblox", &first), entry("Roblox main", "OtherMain"), entry("roblox.com", "SpareOne")];
         app.core.open(BitwardenLogins::new(logins));
     });
+    stage.dialog_picture("password", |app| {
+        app.core.open(Input::new("Open Bitwarden", "Master password, it is not saved:", "example", |_, _| {}).secret());
+    });
     stage.dialog_picture("friends", |app| {
         let friend = |name: &str, display_name: &str, doing, game: &str| Friend {
             name: name.into(),

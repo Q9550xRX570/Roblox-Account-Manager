@@ -23,6 +23,8 @@ pub struct Field<'a> {
     placeholder: &'a str,
     font: Font,
     secret: bool,
+    /// Whether a secret can be read, with an eye that changes it.
+    eye: Option<&'a mut bool>,
     enabled: bool,
     read_only: bool,
     clear: bool,
@@ -45,6 +47,7 @@ impl<'a> Field<'a> {
             placeholder: "",
             font: FIELD_FONT,
             secret: false,
+            eye: None,
             enabled: true,
             read_only: false,
             clear: false,
@@ -92,6 +95,13 @@ impl<'a> Field<'a> {
     }
 
     /// Shows a button that empties the field.
+    /// Hides the text, with an eye at the right end that shows it.
+    pub fn eye(mut self, shown: &'a mut bool) -> Self {
+        self.secret = true;
+        self.eye = Some(shown);
+        self
+    }
+
     pub fn clear_button(mut self) -> Self {
         self.clear = true;
         self
@@ -172,7 +182,12 @@ impl<'a> Field<'a> {
             }
         }
         let clear = self.clear && self.enabled && !self.text.is_empty();
-        let right = self.right + if clear { 22.0 } else { 0.0 };
+        let right = self.right + if clear || self.eye.is_some() { 22.0 } else { 0.0 };
+        let hidden = self.secret && !self.eye.as_deref().is_some_and(|shown| *shown);
+        if self.secret && !hidden && focused {
+            // It would end in the clipboard history of Windows.
+            ui.input_mut(|input| input.events.retain(|event| !matches!(event, egui::Event::Copy | egui::Event::Cut)));
+        }
         let inner = Rect::from_min_max(
             pos2(rect.min.x + self.indent, rect.min.y + 1.0),
             pos2(rect.max.x - 9.0 - right, rect.max.y - 1.0),
@@ -189,12 +204,12 @@ impl<'a> Field<'a> {
         } else {
             &mut *self.text
         };
-        let view = View::new(ui, id, content, self.secret, self.font, inner);
+        let view = View::new(ui, id, content, hidden, self.font, inner);
         let edit = TextEdit::singleline(content)
             .id(id)
             .font(self.font.id())
             .text_color(color)
-            .password(self.secret)
+            .password(hidden)
             .interactive(self.enabled)
             .char_limit(self.limit)
             .frame(egui::Frame::NONE)
@@ -205,7 +220,7 @@ impl<'a> Field<'a> {
         // The whole field takes clicks, not only the text. Only the text is a stop for the Tab key.
         let around = ui.interact(rect, id.with("around"), Sense::CLICK);
         let response = clipped(ui, self.salt, inner, |ui| ui.put(view.rect, edit));
-        view.follow_cursor(ui, id, content, self.secret, self.font, inner);
+        view.follow_cursor(ui, id, content, hidden, self.font, inner);
         if self.focus || around.clicked() {
             response.request_focus();
         }
@@ -225,6 +240,17 @@ impl<'a> Field<'a> {
             ui.painter().line_segment([center + vec2(arm, -arm), center + vec2(-arm, arm)], stroke);
             if cross.clicked() {
                 self.text.clear();
+                response.request_focus();
+            }
+        }
+        if let Some(shown) = self.eye {
+            let spot = area(rect.max.x - 27.0, rect.center().y - 9.0, 18.0, 18.0);
+            let eye = ui.interact(spot, id.with("eye"), Sense::CLICK);
+            let icon = if *shown { Icon::EyeOff } else { Icon::Eye };
+            icon.paint(ui.painter(), spot.min + vec2(1.0, 1.0), 16.0, if eye.hovered() { s.text } else { s.muted });
+            tip(ui, &eye, if *shown { "Hide" } else { "Show" });
+            if eye.clicked() {
+                *shown = !*shown;
                 response.request_focus();
             }
         }

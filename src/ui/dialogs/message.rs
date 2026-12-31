@@ -435,6 +435,8 @@ pub struct Input {
     done: Option<Box<dyn FnOnce(&mut App, String)>>,
     opened: bool,
     secret: bool,
+    /// The user wants to read the secret.
+    shown: bool,
 }
 
 impl Input {
@@ -446,6 +448,7 @@ impl Input {
             done: Some(Box::new(done)),
             opened: false,
             secret: false,
+            shown: false,
         }
     }
 
@@ -492,7 +495,8 @@ impl Dialog for Input {
             (area(MARGIN, MARGIN, width, 17.0), area(MARGIN, 34.0, width, 34.0))
         };
         field_label(ui, label, &self.label);
-        let field = Field::new("text", &mut self.text).font(font()).secret(self.secret);
+        let field = Field::new("text", &mut self.text).font(font());
+        let field = if self.secret { field.eye(&mut self.shown) } else { field };
         field.focus(!self.opened).select_all(!self.opened).show(ui, place);
         self.opened = true;
         match ButtonRow::compact(&["OK", "Cancel"]).show(ui, MARGIN + width, 74.0) {
@@ -597,6 +601,50 @@ impl Dialog for Choice {
             }
             Some(_) => false,
             None => true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::ui::headless::testing;
+    use crate::ui::style::Interface;
+
+    #[test]
+    fn a_password_can_be_shown_and_hidden() {
+        for (interface, eye) in [(Interface::Classic, 51.0), (Interface::Modern, 100.0)] {
+            let folder = tempfile::tempdir().unwrap();
+            let mut stage = testing::stage(folder.path());
+            stage.app.set_interface(interface);
+            let answer = Rc::new(RefCell::new(String::new()));
+            let slot = answer.clone();
+            let done = move |_: &mut App, text: String| *slot.borrow_mut() = text;
+            stage.app.core.open(Input::new("Password", "Password:", "secret", done).secret());
+            stage.settle();
+            let dialog = stage.dialog();
+            let width = stage.windows[&dialog].image().width() as f32;
+            let side = if interface == Interface::Modern { modern::SIDE } else { MARGIN };
+            let mut shown = |stage: &mut crate::ui::headless::Stage| {
+                stage.press(dialog, (width - side - 18.0, eye), egui::PointerButton::Primary);
+                stage.settle();
+                stage.app.core.dialogs.find::<Input>().unwrap().shown
+            };
+            assert!(shown(&mut stage), "{interface:?}");
+            assert!(!shown(&mut stage));
+            let event = |pressed| egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            stage.frame(dialog, &[event(true)]);
+            stage.settle();
+            assert_eq!(*answer.borrow(), "secret", "the text stays");
         }
     }
 }
