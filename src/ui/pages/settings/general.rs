@@ -61,8 +61,6 @@ impl General {
         let hint = "Fade between pages and highlight buttons when you point at or click them.\n\
             Turned off automatically when Windows animations are off. Takes effect on the next start.";
         form.setting("ui_animations", true, "Smooth Animations", hint);
-        let hint = "Show a small loading screen while the application starts.\nTakes effect on the next start.";
-        form.setting("startup_splash", true, "Show Loading Screen", hint);
 
         form.section("LAUNCH");
         let hint = "Show a confirmation prompt before any Roblox join/launch action.\nPrevents accidental launches.";

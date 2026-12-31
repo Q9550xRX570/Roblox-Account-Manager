@@ -10,7 +10,6 @@ use super::dialogs::Message;
 use super::host::{Shell, Waker};
 use super::raster::Backdrop;
 use super::recorder::KeyInput;
-use super::splash::{self, Splash};
 use super::style::{Interface, style};
 use super::unlock::{self, Unlock, Unlocked};
 use super::window::{WindowKey, WindowNews, WindowRequest, WindowSpec};
@@ -107,18 +106,9 @@ impl Program {
         let _ = self.tasks.set(app.core.tasks.clone());
         if self.smoke_test {
             app.core.after(Duration::from_millis(500), App::quit);
-            self.app = Some(app);
-            return;
+        } else {
+            start(&mut app);
         }
-        if app.core.settings.flag("startup_splash", true) {
-            app.splash = Some(Splash::default());
-            app.core.after(Duration::from_secs_f32(splash::TIME), |app| app.splash = None);
-        }
-        app.start_services();
-        updater::clean_up(app.core.program.clone());
-        browser::clean_up();
-        app.core.after(Duration::from_millis(500), App::check_for_updates_at_start);
-        app.core.after(Duration::from_millis(2500), App::check_cookies_at_start);
         if let Some(path) = recovered {
             let text = format!(
                 "The latest saved accounts could not be opened. Your previous saved copy was loaded instead. \
@@ -126,10 +116,6 @@ impl Program {
             );
             app.core.open(Message::warning("Accounts Recovered", text));
         }
-        let tasks = app.core.tasks.clone();
-        diagnostics::pulse();
-        diagnostics::watch_interface(move || tasks.post(|_| diagnostics::pulse()));
-        say!("[INFO] UI ready");
         self.app = Some(app);
     }
 
@@ -154,6 +140,19 @@ impl Program {
         }
         self.end.unwrap_or(End::Quit)
     }
+}
+
+/// Everything that works next to the windows. The smoke test and the tests leave it out.
+fn start(app: &mut App) {
+    app.start_services();
+    updater::clean_up(app.core.program.clone());
+    browser::clean_up();
+    app.core.after(Duration::from_millis(500), App::check_for_updates_at_start);
+    app.core.after(Duration::from_millis(2500), App::check_cookies_at_start);
+    let tasks = app.core.tasks.clone();
+    diagnostics::pulse();
+    diagnostics::watch_interface(move || tasks.post(|_| diagnostics::pulse()));
+    say!("[INFO] UI ready");
 }
 
 impl Shell for Program {
@@ -219,7 +218,63 @@ impl Shell for Program {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    use serde_json::json;
+
     use super::*;
+
+    /// The program without its work in the background.
+    fn program(folder: &Path, store: Option<AccountStore>) -> Program {
+        Program::new(folder, Waker::new(|| {}), Arc::default(), store, true)
+    }
+
+    fn windows(program: &mut Program) -> Vec<WindowSpec> {
+        let (ctx, _) = crate::ui::new_context();
+        // Like the host, which does it before it opens the first windows.
+        program.tick(Instant::now());
+        program.windows(&ctx)
+    }
+
+    #[test]
+    fn the_first_window_is_the_main_window() {
+        for interface in [None, Some("Classic"), Some("Modern")] {
+            let folder = tempfile::tempdir().unwrap();
+            // Older versions had a loading screen, its setting can still be in the file.
+            let settings = json!({"startup_splash": true, "hide_to_system_tray": true, "interface": interface});
+            fs::write(folder.path().join("ui_settings.json"), settings.to_string()).unwrap();
+            let store = AccountStore::open(folder.path(), None).unwrap();
+            let windows = windows(&mut program(folder.path(), Some(store)));
+            let [main] = &windows[..] else { panic!("{interface:?}: {windows:?}") };
+            assert_eq!(main.key, WindowKey::Main);
+            assert!(main.visible && main.taskbar && !main.passive);
+        }
+    }
+
+    #[test]
+    fn the_main_window_follows_the_password_window() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut program = program(folder.path(), None);
+        let keys = |program: &mut Program| windows(program).iter().map(|window| window.key).collect::<Vec<_>>();
+        assert_eq!(keys(&mut program), [unlock::PASSWORD]);
+        let store = AccountStore::open(folder.path(), None).unwrap();
+        program.locked.as_mut().unwrap().result = Some(Unlocked::Open(Box::new(store)));
+        assert_eq!(keys(&mut program), [WindowKey::Main]);
+    }
+
+    #[test]
+    fn recovered_accounts_are_told_above_the_main_window() {
+        let folder = tempfile::tempdir().unwrap();
+        let backup = json!({"accounts": {}, "secure_settings": {}});
+        fs::write(folder.path().join("saved_accounts.json"), "{\"accounts\": {").unwrap();
+        fs::write(folder.path().join("saved_accounts.json.bak"), backup.to_string()).unwrap();
+        let store = AccountStore::open(folder.path(), None).unwrap();
+        let windows = windows(&mut program(folder.path(), Some(store)));
+        let [main, message] = &windows[..] else { panic!("{windows:?}") };
+        assert_eq!((main.key, message.title.as_str()), (WindowKey::Main, "Accounts Recovered"));
+        assert_eq!(message.owner, Some(WindowKey::Main));
+        assert!(message.modal);
+    }
 
     #[test]
     fn the_log_begins_with_the_build_and_the_settings() {

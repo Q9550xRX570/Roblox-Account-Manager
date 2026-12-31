@@ -22,6 +22,8 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Real Roblox servers and real accounts: launching, Auto-Rejoin, cookie checks, Multi Roblox, Headless Manager.
 - Browser sign-in (`src/features/browser`) was only tried with headless Chromium. Chrome and Edge use the same protocol,
   Firefox uses WebDriver BiDi and was never tried.
+- The start without the loading screen on real Windows: the main window has to come to the front and take the keyboard,
+  also after the password window. It does in Wine.
 - Video backgrounds (`src/platform/windows/video.rs`) and showing the window again from the tray, by a person on real
   Windows. Wine can not play the test video, the test in that file runs in GitHub Actions.
 - Backgrounds with a picture or video together with Modern.

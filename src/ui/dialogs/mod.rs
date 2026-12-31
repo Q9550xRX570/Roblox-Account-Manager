@@ -87,7 +87,7 @@ impl Dialogs {
         let waiting =
             self.entries.iter().rev().find(|entry| entry.content.as_ref().is_none_or(|content| content.modal()));
         let owner = waiting.map_or(window, |entry| WindowKey::Dialog(entry.id));
-        let owner = if matches!(owner, WindowKey::Splash | WindowKey::MouseNote) { WindowKey::Main } else { owner };
+        let owner = if owner == WindowKey::MouseNote { WindowKey::Main } else { owner };
         self.entries.push(Entry { id: self.next, owner, size: None, content: Some(content) });
     }
 

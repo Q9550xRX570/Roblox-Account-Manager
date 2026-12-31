@@ -7,7 +7,6 @@ use crate::ui::pages::Page;
 /// Identifies a window for as long as it is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WindowKey {
-    Splash,
     Main,
     /// A page the user moved to its own window.
     Page(Page),

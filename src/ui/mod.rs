@@ -18,7 +18,6 @@ pub mod pictures;
 pub mod program;
 pub mod raster;
 pub mod recorder;
-mod splash;
 pub mod style;
 pub mod text;
 pub mod unlock;

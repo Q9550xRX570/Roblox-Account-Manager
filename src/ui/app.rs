@@ -17,7 +17,6 @@ use super::mouse_note;
 use super::pages::{Page, Pages};
 use super::raster::Backdrop;
 use super::recorder::{KeyInput, Recorder};
-use super::splash::{self, Splash};
 use super::style::style;
 use super::widgets::{Menu, MenuResult, OpenMenu};
 use super::window::{WindowKey, WindowNews, WindowRequest, WindowSpec};
@@ -254,7 +253,6 @@ pub struct App {
     quit: bool,
     /// The icon next to the clock, while the windows can hide there.
     pub(super) tray: Option<Tray>,
-    pub(super) splash: Option<Splash>,
     /// Whether the program has to be started again after its end.
     pub starts_again: bool,
     /// Whether the next start uses the folder from the settings again.
@@ -341,7 +339,6 @@ impl App {
             receiver,
             quit: false,
             tray: None,
-            splash: None,
             starts_again: false,
             forgets_data_dir: false,
             after_theme_save: None,
@@ -414,9 +411,6 @@ impl App {
 
 impl Shell for App {
     fn windows(&mut self, ctx: &egui::Context) -> Vec<WindowSpec> {
-        if self.splash.is_some() {
-            return vec![splash::window()];
-        }
         let mut windows = self.main.windows(&self.core);
         windows.extend(self.core.dialogs.windows(ctx));
         windows.extend(self.pages.anti_afk.note().map(|(text, size)| mouse_note::window(ctx, text, size)));
@@ -447,11 +441,6 @@ impl Shell for App {
                     mouse_note::show(ui, text, size);
                 }
             }
-            WindowKey::Splash => {
-                if let Some(splash) = &mut self.splash {
-                    splash.show(ui);
-                }
-            }
         }
         self.show_menu(key, ui);
         self.run_actions();
@@ -459,7 +448,7 @@ impl Shell for App {
 
     fn backdrop(&mut self, key: WindowKey, size: [usize; 2]) -> Backdrop<'_> {
         let s = style();
-        let has_picture = s.media && !matches!(key, WindowKey::Splash | WindowKey::MouseNote);
+        let has_picture = s.media && key != WindowKey::MouseNote;
         let background = &mut self.core.appearance.background;
         let picture = if has_picture { background.picture(key, size, s.palette[Role::Bg]) } else { None };
         picture.map_or(Backdrop::Color(s.solid_bg), Backdrop::Picture)

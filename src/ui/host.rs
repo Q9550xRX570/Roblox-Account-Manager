@@ -60,12 +60,15 @@ pub enum Wake {
 
 /// Lets other threads wake the interface.
 #[derive(Clone)]
-pub struct Waker(EventLoopProxy<Wake>);
+pub struct Waker(Arc<dyn Fn() + Send + Sync>);
 
 impl Waker {
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(wake))
+    }
+
     pub fn wake(&self) {
-        // Fails only when the event loop is gone.
-        let _ = self.0.send_event(Wake::Tick);
+        (self.0)();
     }
 }
 
@@ -117,7 +120,11 @@ pub fn event_loop(
 }
 
 pub fn waker(event_loop: &EventLoop<Wake>) -> Waker {
-    Waker(event_loop.create_proxy())
+    let proxy: EventLoopProxy<Wake> = event_loop.create_proxy();
+    Waker::new(move || {
+        // Fails only when the event loop is gone.
+        let _ = proxy.send_event(Wake::Tick);
+    })
 }
 
 /// Runs until the program is finished. Returns the program for its last clean-up.
@@ -389,7 +396,9 @@ impl<S: Shell> Host<S> {
             open.shown = true;
             if open.spec.visible {
                 open.window.set_visible(true);
-                if !open.spec.passive && key != WindowKey::Splash {
+                // Windows forgets what was painted while the window was hidden.
+                show_again(&mut open.surface);
+                if !open.spec.passive {
                     open.window.focus_window();
                 }
             }
@@ -447,6 +456,14 @@ impl<S: Shell> Host<S> {
 
     fn scale_of(&self, key: WindowKey) -> f32 {
         self.open.get(&key).map_or(1.0, |open| open.window.scale_factor() as f32)
+    }
+}
+
+/// Puts the last frame on the screen once more, where the system still has it.
+fn show_again(surface: &mut Surface) {
+    let shown = surface.buffer_mut().and_then(|buffer| if buffer.age() == 1 { buffer.present() } else { Ok(()) });
+    if let Err(error) = shown {
+        log::warn!("Painting failed: {error}");
     }
 }
 
