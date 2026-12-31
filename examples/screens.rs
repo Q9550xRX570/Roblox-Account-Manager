@@ -26,6 +26,7 @@ use ram::ui::dialogs::{
 use ram::ui::headless::{Headless, Stage};
 use ram::ui::host::Shell;
 use ram::ui::pages::Page;
+use ram::ui::pages::accounts::JoinMode;
 use ram::ui::pages::settings::Section;
 use ram::ui::raster::Backdrop;
 use ram::ui::recorder::KeyInput;
@@ -219,7 +220,19 @@ fn accounts(stage: &mut Pictures) {
         stage.save(WindowKey::Main, name);
         stage.click((500.0, 20.0));
     }
-    presets(stage, "m_presets", (738.0, 249.0), (640.0, 350.0));
+    presets(stage, "m_presets", (738.0, 249.0), (640.0, 373.0));
+    join_modes(stage, "join");
+}
+
+/// The button that joins, with everything it can do.
+fn join_modes(stage: &mut Pictures, name: &str) {
+    for mode in JoinMode::ALL.into_iter().rev() {
+        stage.app.core.save_setting(JoinMode::SETTING, mode.key());
+        stage.settle();
+        if mode != JoinMode::Place {
+            stage.save(WindowKey::Main, &format!("{name}_{}", mode.key()));
+        }
+    }
 }
 
 /// The menu of the button that joins, with two presets.
@@ -362,6 +375,7 @@ fn modern(stage: &mut Pictures) {
         stage.save(WindowKey::Main, name);
         stage.click((480.0, 20.0));
     }
+    join_modes(stage, "n_join");
     presets(stage, "n_m_presets", (964.0, 578.0), (900.0, 449.0));
     // Sweeps over several cards, the settings have to allow it.
     let button = |pos, pressed| Event::PointerButton { pos, button: left, pressed, modifiers: Modifiers::NONE };

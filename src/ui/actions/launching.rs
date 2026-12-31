@@ -11,6 +11,7 @@ use crate::roblox::{api, is_place_id, share_link};
 use crate::say;
 use crate::ui::app::App;
 use crate::ui::dialogs::{GamesSelector, Input, PrivateServers};
+use crate::ui::pages::accounts::JoinMode;
 
 type Work = Box<dyn FnOnce(&LaunchService, &[String]) -> Outcome + Send>;
 
@@ -92,6 +93,16 @@ impl App {
             "All accounts were launched already."
         };
         self.core.show_info("Stop Launching", text);
+    }
+
+    /// The button that joins, as the user has set it.
+    pub fn join_with(&mut self, mode: JoinMode) {
+        match mode {
+            JoinMode::Place => self.join_place(),
+            JoinMode::User => self.ask_for_user_to_join(),
+            JoinMode::JobId => self.ask_for_job_id(),
+            JoinMode::SmallServer => self.join_small_server(),
+        }
     }
 
     pub fn join_place(&mut self) {

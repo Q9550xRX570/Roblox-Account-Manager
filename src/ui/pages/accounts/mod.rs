@@ -13,6 +13,7 @@ use cells::Cells;
 
 use crate::accounts::encryption::Method;
 use crate::accounts::list;
+use crate::core::Settings;
 use crate::features::activity::Usage;
 use crate::features::games::Game;
 use crate::ui::account_row::{AccountRow, SMALL, paint_avatar};
@@ -245,16 +246,18 @@ impl AccountsPage {
         menu
     }
 
-    /// Other ways to join a game.
+    /// What the button that joins does, and the presets.
     fn join_menu(core: &Core) -> Menu<Action> {
         let mut menu: Menu<Action> = Menu::default();
         if core.launcher.is_busy() {
             menu.add("Stop Launching", Box::new(App::stop_launching));
             menu.line();
         }
-        menu.add("Join User", Box::new(App::ask_for_user_to_join));
-        menu.add("Job ID", Box::new(App::ask_for_job_id));
-        menu.add("Small Server", Box::new(App::join_small_server));
+        let current = JoinMode::load(&core.settings);
+        for mode in JoinMode::ALL {
+            let pick = move |app: &mut App| app.core.save_setting(JoinMode::SETTING, mode.key());
+            menu.add(mode.name(), Box::new(pick)).checked(mode == current);
+        }
         menu.line();
         let presets = core.presets.list();
         let (mut launch, mut delete): (Menu<Action>, Menu<Action>) = Default::default();
@@ -687,10 +690,11 @@ impl AccountsPage {
         }
         self.watch_inputs(core);
 
-        let join = SplitButton { text: "Join Place ID", icon: Icon::Enter, primary: true, tip: "" };
+        let mode = JoinMode::load(&core.settings);
+        let join = SplitButton { text: mode.name(), icon: Icon::Enter, primary: true, tip: "" };
         let pressed = join.show(ui, at(199.0, 36.0));
         if pressed.clicked {
-            core.act(App::join_place);
+            core.act(move |app| app.join_with(mode));
         }
         if let Some(at) = pressed.menu {
             core.open_menu(at, Self::join_menu(core));
@@ -810,6 +814,44 @@ impl AccountsPage {
             }
         });
         self.recent = games;
+    }
+}
+
+/// What the button that joins does. The user picks it in the menu of the button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JoinMode {
+    Place,
+    User,
+    JobId,
+    SmallServer,
+}
+
+impl JoinMode {
+    pub const ALL: [Self; 4] = [Self::Place, Self::User, Self::JobId, Self::SmallServer];
+    pub const SETTING: &str = "join_button";
+
+    pub fn load(settings: &Settings) -> Self {
+        let saved = settings.text(Self::SETTING);
+        Self::ALL.into_iter().find(|mode| mode.key() == saved).unwrap_or(Self::Place)
+    }
+
+    /// How it is saved.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Place => "place",
+            Self::User => "user",
+            Self::JobId => "job_id",
+            Self::SmallServer => "small_server",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Place => "Join Place ID",
+            Self::User => "Join User",
+            Self::JobId => "Join Job ID",
+            Self::SmallServer => "Join Small Server",
+        }
     }
 }
 

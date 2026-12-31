@@ -2,7 +2,7 @@
 
 use egui::{Align2, Color32, CursorIcon, Key, Rect, Sense, Ui, pos2, vec2};
 
-use super::{AccountsPage, Row};
+use super::{AccountsPage, JoinMode, Row};
 use crate::accounts::encryption::Method;
 use crate::features::activity::Usage;
 use crate::features::games::Game;
@@ -74,7 +74,10 @@ impl AccountsPage {
                 end -= width + 10.0;
                 area(end + 10.0, middle - 18.0, width, 36.0)
             };
-            let join = place(118.0);
+            let mode = JoinMode::load(&core.settings);
+            let label = if mode == JoinMode::Place { "Join" } else { mode.name() };
+            // The symbol, the arrow and the room around them.
+            let join = place((text::width(ui.painter(), label, Font::bold(12.0)).ceil() + 60.0).max(118.0));
             let server = place((inner.width() * 0.24).min(230.0));
             let game = place((inner.width() * 0.21).min(190.0));
             self.selected_accounts(core, ui, inner.with_max_x(end - 6.0));
@@ -82,10 +85,10 @@ impl AccountsPage {
             self.server_field(core, ui, server);
             self.watch_inputs(core);
 
-            let button = SplitButton { text: "Join", icon: Icon::Play, primary: true, tip: "" };
+            let button = SplitButton { text: label, icon: Icon::Play, primary: true, tip: "" };
             let pressed = button.show(ui, join);
             if pressed.clicked {
-                core.act(App::join_place);
+                core.act(move |app| app.join_with(mode));
             }
             if pressed.menu.is_some() {
                 let mut menu = Self::join_menu(core);
@@ -162,7 +165,9 @@ impl AccountsPage {
             [row] => row.name.clone(),
             rows => format!("{} accounts selected", rows.len()),
         };
+        let joins_user = JoinMode::load(&core.settings) == JoinMode::User;
         let game = match (self.game_name.is_empty(), self.place_id.trim()) {
+            _ if joins_user => "Asks for the user to join".to_owned(),
             (false, _) => self.game_name.clone(),
             (true, "") => "Choose a game to join".to_owned(),
             (true, place) => format!("Place {place}"),
@@ -366,5 +371,47 @@ mod tests {
         assert!(!stage.app.core.menu_is_open());
         assert_eq!(stage.app.pages.accounts.place_id, "123");
         assert_eq!(stage.app.pages.accounts.private_server, "code");
+    }
+
+    #[test]
+    fn the_menu_decides_what_the_join_button_does() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = stage(folder.path());
+        let mode = |stage: &Stage| JoinMode::load(&stage.app.core.settings);
+        assert_eq!(mode(&stage), JoinMode::Place);
+        stage.click((964.0, 578.0));
+        // Above the bar: two entries, a line, the presets, a line and the four ways to join.
+        stage.click((900.0, 420.0));
+        assert!(!stage.app.core.menu_is_open());
+        assert_eq!(mode(&stage), JoinMode::User);
+        assert!(stage.titles().is_empty(), "picking does not join yet");
+        stage.click((900.0, 578.0));
+        assert_eq!(stage.titles(), ["Join User"]);
+    }
+
+    #[test]
+    fn the_join_button_does_the_same_in_both_interfaces() {
+        for interface in Interface::ALL {
+            for (saved, title) in [
+                ("place", "Missing Place ID"),
+                ("user", "Join User"),
+                ("job_id", "Missing Info"),
+                ("small_server", "Missing Info"),
+                ("unknown", "Missing Place ID"),
+            ] {
+                let folder = tempfile::tempdir().unwrap();
+                let mut stage = stage(folder.path());
+                stage.app.set_interface(interface);
+                stage.app.core.save_setting(JoinMode::SETTING, saved);
+                stage.settle();
+                let (width, height) = stage.windows[&WindowKey::Main].image().dimensions();
+                let button = match interface {
+                    Interface::Classic => pos2(width as f32 - 120.0, 249.0),
+                    Interface::Modern => pos2(width as f32 - 80.0, height as f32 - 42.0),
+                };
+                stage.click(button);
+                assert_eq!(stage.titles(), [title], "{interface:?} {saved}");
+            }
+        }
     }
 }
