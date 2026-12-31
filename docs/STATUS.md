@@ -28,6 +28,9 @@ Keep this short: remove what is finished and settled, the history is in git.
 - The start without the loading screen on real Windows: the main window has to come to the front and take the keyboard,
   also after the password window, and must not flash white. In Wine it does the first two, and what is behind it can be
   seen for about 30 ms before its contents.
+- Round corners of the Modern windows, Windows 11 cuts them. Wine and the pictures do not show them, Windows 10 has none.
+- The login page when Roblox is overloaded ("priority shed"): it is loaded again up to five times within a minute. Only
+  tried with an own server.
 - Video backgrounds (`src/platform/windows/video.rs`) and showing the window again from the tray, by a person on real
   Windows. Wine can not play the test video, the test in that file runs in GitHub Actions.
 - Backgrounds with a picture or video together with Modern.

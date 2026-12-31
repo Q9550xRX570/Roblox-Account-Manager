@@ -22,6 +22,17 @@ use session::{Problem, Session};
 
 const COOKIE: &str = ".ROBLOSECURITY";
 const LOGIN: &str = "https://www.roblox.com/login";
+/// Whether the page is an error of an overloaded server, for example only the words "priority shed".
+/// Pages with something to click are left alone, the user may have to confirm something there.
+const IS_BUSY: &str = "(function() {
+    var page = performance.getEntriesByType('navigation')[0];
+    var status = page && page.responseStatus || 0;
+    var text = document.body ? document.body.innerText.trim() : '';
+    var controls = document.querySelector('form, input, button, a, iframe');
+    return !controls && (status === 429 || status >= 500 || text === 'priority shed');
+})()";
+/// Seconds before each new try, longer every time.
+const BUSY_PAUSES: [u64; 5] = [2, 4, 8, 15, 30];
 /// Browsers that are open at the same time.
 const MOST_BROWSERS: usize = 5;
 /// How long somebody can take to sign in.
@@ -211,6 +222,7 @@ impl Browsers {
                 return Err(closed());
             }
         }
+        self.wait_until_ready(&mut session, &BUSY_PAUSES)?;
         if !order.script.trim().is_empty()
             && let Err(problem) = session.run(&order.script)
         {
@@ -236,6 +248,33 @@ impl Browsers {
             .map_err(|error| Failure::unexpected("Saving the account", error))?;
         say!("[SUCCESS] Successfully added account: {}", user.name);
         Ok(user.name)
+    }
+
+    /// Loads the page again while Roblox has too much to do and shows an error instead of it.
+    fn wait_until_ready(&self, session: &mut Session, pauses: &[u64]) -> Outcome {
+        for pause in pauses {
+            match session.evaluate(IS_BUSY) {
+                Ok(Value::Bool(true)) => {}
+                Err(Problem::Closed) => return Err(closed()),
+                _ => return Ok(()),
+            }
+            say!("[WARNING] Roblox is busy and did not show the login page, trying again in {pause} s...");
+            if self.stop.wait(Duration::from_secs(*pause)) {
+                return Err(closed());
+            }
+            // The user can have loaded it in the meantime.
+            if let Ok(Value::Bool(true)) = session.evaluate(IS_BUSY)
+                && let Ok(url) = session.url()
+                && let Err(Problem::Closed) = session.open(&url)
+            {
+                return Err(closed());
+            }
+        }
+        if let Ok(Value::Bool(true)) = session.evaluate(IS_BUSY) {
+            let text = "Roblox has too much to do right now and does not show its login page. Try again in a few minutes.";
+            return Err(Failure::new("ROBLOX_BUSY", "Roblox Is Busy", text).retryable());
+        }
+        Ok(())
     }
 
     /// Also keeps the password that is typed, so it can be saved with the account.
@@ -396,5 +435,47 @@ mod tests {
         let script = login_script("a'\"b", "x\\\"); alert(1); (\"");
         assert!(script.contains(r#"fill(user, "a'\"b");"#));
         assert!(script.contains(r#"fill(pass, "x\\\"); alert(1); (\"");"#));
+    }
+
+    /// Uses the browser of the development machine. Without one there is nothing to test.
+    #[test]
+    fn an_overloaded_server_is_asked_again() {
+        use std::io::{Read, Write};
+        let program = PathBuf::from("/opt/pw-browsers/chromium");
+        if cfg!(windows) || !program.exists() {
+            return;
+        }
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/login", server.local_addr().unwrap());
+        thread::spawn(move || {
+            let mut asked = 0;
+            for mut stream in server.incoming().flatten() {
+                let mut request = [0; 4096];
+                let count = stream.read(&mut request).unwrap_or(0);
+                if !request[..count].starts_with(b"GET /login") {
+                    continue;
+                }
+                asked += 1;
+                let (status, kind, body) = match asked {
+                    1 => ("503 Service Unavailable", "text/plain", "priority shed"),
+                    2 => ("200 OK", "text/plain", "priority shed"),
+                    3 => ("200 OK", "text/html", "<input id=login-username>"),
+                    _ => ("429 Too Many Requests", "text/plain", "slow down"),
+                };
+                let size = body.len();
+                let head = format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {size}");
+                let _ = write!(stream, "{head}\r\nConnection: close\r\n\r\n{body}");
+            }
+        });
+        let folder = tempfile::tempdir().unwrap();
+        let store = Arc::new(AccountStore::open(folder.path(), None).unwrap());
+        let browsers = Browsers::new(folder.path(), store, Settings::new(folder.path()));
+        let browser = Browser { label: "Chromium", program, is_firefox: false };
+        let mut session = Session::start(&browser, &["--headless", "--no-sandbox", "--no-proxy-server"]).unwrap();
+        session.open(&address).unwrap();
+        browsers.wait_until_ready(&mut session, &[0, 0, 0]).unwrap();
+        assert_eq!(session.evaluate("!!document.getElementById('login-username')").unwrap(), true);
+        session.open(&address).unwrap();
+        assert_eq!(browsers.wait_until_ready(&mut session, &[0]).unwrap_err().code, "ROBLOX_BUSY");
     }
 }
