@@ -9,6 +9,7 @@ pub mod bitwarden;
 pub mod browser;
 pub mod categories;
 pub mod chromium;
+pub mod client_list;
 pub mod clients;
 pub mod cookies;
 pub mod diagnostics;

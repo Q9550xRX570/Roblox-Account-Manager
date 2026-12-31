@@ -1,6 +1,7 @@
 //! Starting Roblox for one or many accounts. Every part of the program that opens a
 //! game goes through [`LaunchService`], so only one client starts at a time.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 
@@ -24,6 +25,8 @@ pub struct LaunchService {
     turn: Mutex<()>,
     /// Several accounts that are started one after the other. Ends itself when all of them are started.
     batches: Mutex<Vec<Stop>>,
+    /// Where the accounts went the last time, and when.
+    targets: Mutex<HashMap<String, (f64, Destination)>>,
     /// Waits until Multi Roblox allows another client.
     pub gate: Check,
     /// Writes the saved Roblox settings.
@@ -45,7 +48,7 @@ impl LaunchService {
     pub fn new(store: Arc<AccountStore>, settings: Settings) -> Self {
         let nothing = || -> Check { Box::new(|| Ok(())) };
         let (turn, batches) = (Mutex::new(()), Mutex::default());
-        Self { store, settings, turn, batches, gate: nothing(), prepare: nothing() }
+        Self { store, settings, turn, batches, targets: Mutex::default(), gate: nothing(), prepare: nothing() }
     }
 
     fn batches(&self) -> MutexGuard<'_, Vec<Stop>> {
@@ -100,8 +103,16 @@ impl LaunchService {
         })?;
         let started = launch::launch(username, &account.cookie, target, &self.launcher())?;
         // Roblox accepted the cookie for this launch, so it works.
+        let mut targets = self.targets.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        targets.insert(username.to_owned(), (started.time, target.clone()));
+        drop(targets);
         let user_id = self.store.record_launch(username, &account.cookie, &started.tracker, started.time);
         Ok(Launched { started, user_id })
+    }
+
+    /// When this program has started an account the last time, and where it went.
+    pub fn last_target(&self, username: &str) -> Option<(f64, Destination)> {
+        self.targets.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(username).cloned()
     }
 
     /// Starts one account after the other. `action` begins the summary, for example "Joined".

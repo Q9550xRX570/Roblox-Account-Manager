@@ -34,6 +34,14 @@ pub fn names_by_id(store: &AccountStore) -> HashMap<String, String> {
     accounts.map(|account| (account.user_id, account.username)).collect()
 }
 
+/// The share of the whole processor between two moments, in percent.
+pub fn processor_share(before: (Instant, u64), now: (Instant, u64)) -> f64 {
+    let processors = thread::available_parallelism().map_or(1.0, |count| count.get() as f64);
+    let passed = now.0.duration_since(before.0).as_secs_f64();
+    let used = now.1.saturating_sub(before.1) as f64 / 1e7;
+    if passed > 0.0 { (used / passed / processors * 100.0).min(100.0) } else { 0.0 }
+}
+
 impl ActivityMonitor {
     pub fn new(store: Arc<AccountStore>, owners: Arc<Owners>) -> Self {
         Self { store, owners, running: Mutex::default() }
@@ -80,7 +88,6 @@ impl ActivityMonitor {
         clients: &[Running],
         now: Instant,
     ) -> HashMap<String, Usage> {
-        let processors = thread::available_parallelism().map_or(1.0, |count| count.get() as f64);
         let names = names_by_id(&self.store);
         let owners = self.owners.of(clients);
         let mut result: HashMap<String, Usage> = HashMap::new();
@@ -91,11 +98,8 @@ impl ActivityMonitor {
             let usage = result.entry(name.clone()).or_default();
             usage.ram_mb += client.memory as f64 / 1024.0 / 1024.0;
             if let Some((then, time)) = before.get(&client.identity) {
-                let passed = now.duration_since(*then).as_secs_f64();
-                let used = client.time.saturating_sub(*time) as f64 / 1e7;
-                if passed > 0.0 {
-                    usage.cpu_percent = (usage.cpu_percent + used / passed / processors * 100.0).min(100.0);
-                }
+                let share = processor_share((*then, *time), (now, client.time));
+                usage.cpu_percent = (usage.cpu_percent + share).min(100.0);
             }
         }
         *before = times;

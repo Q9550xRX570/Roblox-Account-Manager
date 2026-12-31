@@ -16,9 +16,11 @@ use ram::accounts::store::AccountStore;
 use ram::core::Failure;
 use ram::features::auto_rejoin::Config;
 use ram::features::bitwarden::Login;
+use ram::features::client_list::Client;
 use ram::features::friends::{Doing, Friend};
 use ram::features::presets::Preset;
 use ram::features::updater::Release;
+use ram::platform::process::Identity;
 use ram::roblox::launch::Destination;
 use ram::ui::app::App;
 use ram::ui::dialogs::{
@@ -187,6 +189,7 @@ fn pages(stage: &mut Pictures) {
     stage.save(WindowKey::Main, "p_afk_recorded");
 
     stage.page_picture("page3", Page::MultiRoblox);
+    clients(stage, "clients");
     stage.page_picture("page8", Page::Headless);
     stage.app.set_auto_hide(&["Account2".into()], true);
     stage.settle();
@@ -200,6 +203,23 @@ fn pages(stage: &mut Pictures) {
     stage.press(WindowKey::Main, (275.0, 145.0), PointerButton::Secondary);
     stage.save(WindowKey::Main, "m_headless");
     stage.click((500.0, 20.0));
+}
+
+/// The Clients page without and with invented clients.
+fn clients(stage: &mut Pictures, name: &str) {
+    stage.page_picture(&format!("{name}_empty"), Page::Clients);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let accounts = stage.app.core.store.accounts();
+    let client = |index: usize, minutes: u64, memory_mb: f64, cpu_percent: f64| {
+        let account = accounts.get(index).cloned().unwrap_or_default();
+        let created = (now - minutes * 60 + 11_644_473_600) * 10_000_000;
+        let identity = Identity { pid: 100 + index as u32, created };
+        Client { identity, user_id: account.user_id, username: account.username, memory_mb, cpu_percent }
+    };
+    let list = vec![client(0, 135, 812.0, 4.2), client(1, 42, 640.0, 3.1), client(900, 7, 455.0, 1.4)];
+    stage.app.pages.clients.set(list);
+    stage.settle();
+    stage.save(WindowKey::Main, name);
 }
 
 /// The Accounts page and its menus.
@@ -427,6 +447,7 @@ fn modern(stage: &mut Pictures) {
     ram::say!("[SUCCESS] Launched NovaBuilder");
     ram::say!("[WARNING] The cookie of RustyComet is not valid");
     ram::say!("[ERROR] Something did not work");
+    clients(stage, "n_clients");
     stage.page_picture("n_console", Page::Console);
     stage.page_picture("n_afk", Page::AntiAfk);
     stage.page_picture("n_multi", Page::MultiRoblox);

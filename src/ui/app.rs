@@ -29,6 +29,7 @@ use crate::features::avatars::Avatars;
 use crate::features::bitwarden::Bitwarden;
 use crate::features::browser::Browsers;
 use crate::features::clients::Owners;
+use crate::features::client_list::ClientList;
 use crate::features::cookies::CookieChecker;
 use crate::features::diagnostics;
 use crate::features::games::{Favorites, RecentGames};
@@ -115,6 +116,7 @@ pub struct Core {
     pub plus: Arc<PlusChecker>,
     pub browsers: Arc<Browsers>,
     pub bitwarden: Arc<Bitwarden>,
+    pub client_list: Arc<ClientList>,
     pub owners: Arc<Owners>,
     pub activity: Arc<ActivityMonitor>,
     pub auto_rejoin: Arc<AutoRejoin>,
@@ -311,6 +313,7 @@ impl App {
             recorder: Recorder::default(),
             activity: Arc::new(ActivityMonitor::new(store.clone(), owners.clone())),
             auto_rejoin,
+            client_list: Arc::new(ClientList::new(store.clone(), owners.clone())),
             owners,
             launcher,
             cookies: Arc::new(CookieChecker::new(store.clone(), settings.clone())),

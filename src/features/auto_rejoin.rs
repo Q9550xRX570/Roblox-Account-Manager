@@ -158,6 +158,8 @@ pub struct AutoRejoin {
     /// Shared by all accounts, Roblox counts their requests together.
     turn: Mutex<Turn>,
     internet: Mutex<Option<(Instant, bool)>>,
+    /// When accounts have joined again, for example `14:05`.
+    rejoins: Mutex<HashMap<String, String>>,
     /// Called when a status changes.
     changed: Box<dyn Fn() + Send + Sync>,
 }
@@ -203,6 +205,7 @@ impl AutoRejoin {
             launching: Mutex::default(),
             turn: Mutex::default(),
             internet: Mutex::default(),
+            rejoins: Mutex::default(),
             changed: Box::new(changed),
         }
     }
@@ -255,6 +258,11 @@ impl AutoRejoin {
             State::Active
         };
         Status { state, detail }
+    }
+
+    /// When an account has joined again the last time.
+    pub fn last_rejoin(&self, account: &str) -> Option<String> {
+        lock(&self.rejoins).get(account).cloned()
     }
 
     /// Does nothing for accounts that are watched already or not set up.
@@ -507,6 +515,8 @@ impl<'a> Run<'a> {
             if self.adopt() || self.launch(&next)? {
                 target = next;
                 self.log("Rejoin successful");
+                let time = chrono::Local::now().format("%H:%M").to_string();
+                lock(&self.service.rejoins).insert(self.worker.account.clone(), time);
                 retries = 0;
                 self.status(&active);
                 self.wait(10.0)?;

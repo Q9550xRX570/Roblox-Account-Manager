@@ -4,6 +4,7 @@ mod accounts;
 mod auto_rejoin;
 mod bitwarden;
 mod browsers;
+mod clients;
 mod data;
 mod general;
 mod launching;

@@ -6,8 +6,8 @@ pub const ORDER_SETTING: &str = "nav_category_order";
 pub const HIDDEN_SETTING: &str = "nav_category_hidden";
 
 /// From top to bottom, unless the user changed it.
-pub const DEFAULT_ORDER: [&str; 7] =
-    ["Accounts", "Auto-Rejoin", "Anti AFK", "Multi Roblox", "Headless Manager", "Settings", "Console"];
+pub const DEFAULT_ORDER: [&str; 8] =
+    ["Accounts", "Auto-Rejoin", "Anti AFK", "Multi Roblox", "Headless Manager", "Clients", "Settings", "Console"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Categories {
@@ -105,7 +105,7 @@ mod tests {
         }));
         assert_eq!(
             categories.visible().collect::<Vec<_>>(),
-            ["Console", "Accounts", "Auto-Rejoin", "Anti AFK", "Multi Roblox", "Headless Manager"]
+            ["Console", "Accounts", "Auto-Rejoin", "Anti AFK", "Multi Roblox", "Headless Manager", "Clients"]
         );
         assert_eq!(categories.hidden().collect::<Vec<_>>(), ["Settings"]);
     }

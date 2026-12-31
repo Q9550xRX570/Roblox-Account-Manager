@@ -275,8 +275,15 @@ mod tests {
     fn pages_in_their_own_window_can_be_small() {
         let folder = tempfile::tempdir().unwrap();
         let mut stage = stage(folder.path(), Page::Accounts);
-        for page in [Page::AutoRejoin, Page::AntiAfk, Page::MultiRoblox, Page::Headless, Page::Settings, Page::Console]
-        {
+        for page in [
+            Page::AutoRejoin,
+            Page::AntiAfk,
+            Page::MultiRoblox,
+            Page::Headless,
+            Page::Clients,
+            Page::Settings,
+            Page::Console,
+        ] {
             stage.app.detach(page);
             for size in [egui::vec2(480.0, 360.0), egui::vec2(160.0, 31.0), egui::vec2(1.0, 1.0)] {
                 stage.app.news(WindowKey::Page(page), crate::ui::window::WindowNews::Resized(size));

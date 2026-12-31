@@ -15,6 +15,8 @@ Keep this short: remove what is finished and settled, the history is in git.
   arrow has the last ten users, and the icon beside it opens the friends of the account, who plays is first.
 - Several accounts are selected with boxes or like files (Ctrl, Shift, Ctrl+A, dragging), on from the start in both
   interfaces (`enable_multi_select`). Everything that joins uses all of them.
+- The page Clients: every open client with its account, game, time, memory and processor, to close it or to join again. It
+  only looks while it can be seen.
 - Bitwarden (`features/bitwarden.rs`), with its command line program `bw`: Add Account > Bitwarden signs in with entries,
   updates or copies passwords, the menu of an account saves its password there. The master password is never saved, the
   key is forgotten after 15 minutes without use.

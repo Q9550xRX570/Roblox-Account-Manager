@@ -36,7 +36,6 @@ its folder, Handle64 needs the signature of its maker, logs hide cookies and pas
 ## Ideas for features, not decided
 
 - **More for launch presets**: a place of their own in Modern, a tray menu, shortcuts on the desktop that start one.
-- **Overview of all clients**: running time, memory, last rejoin and reason, buttons to close or join again.
 - **Notifications** from Windows when an account needs a new sign-in or Auto-Rejoin has stopped.
 - **Take over accounts** from the folder of the original program.
 - **Schedule**: start and close presets at a time, useful with less power at night.

@@ -193,6 +193,14 @@ impl App {
         }
     }
 
+    /// Starts one account where it was before.
+    pub(super) fn launch_again(&mut self, name: String, target: Destination) {
+        self.start_launch(
+            vec![name],
+            Box::new(move |service, names| service.launch_all("rejoin", "Joined", names, &target)),
+        );
+    }
+
     fn place_for_server(&mut self) -> Option<String> {
         let place_id = self.pages.accounts.place_id.trim().to_owned();
         if place_id.is_empty() {

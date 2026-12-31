@@ -11,7 +11,8 @@ use crate::ui::style::style;
 use crate::ui::text::{self, Elide};
 use crate::ui::widgets::{ListBox, Selection, list_frame};
 
-const ABOUT: &str = "Choose one or several entries with Ctrl and Shift. Sign In opens the browser and fills in the name \
+const ABOUT: &str = "\
+    Choose one or several entries with Ctrl and Shift. Sign In opens the browser and fills in the name \
                      and the password. Update gives accounts that are here already the password from Bitwarden.";
 
 pub struct BitwardenLogins {

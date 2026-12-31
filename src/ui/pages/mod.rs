@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod anti_afk;
 pub mod auto_rejoin;
+pub mod clients;
 pub mod console;
 pub(super) mod form;
 pub mod headless;
@@ -27,6 +28,7 @@ pub enum Page {
     AntiAfk,
     MultiRoblox,
     Headless,
+    Clients,
     Settings,
     Console,
     /// Shown instead of all others until the interface and the encryption were chosen.
@@ -41,6 +43,7 @@ impl Page {
             Self::AntiAfk => "Anti AFK",
             Self::MultiRoblox => "Multi Roblox",
             Self::Headless => "Headless Manager",
+            Self::Clients => "Clients",
             Self::Settings => "Settings",
             Self::Console => "Console",
             Self::Setup => "Setup",
@@ -53,6 +56,7 @@ impl Page {
             Self::AntiAfk,
             Self::MultiRoblox,
             Self::Headless,
+            Self::Clients,
             Self::Settings,
             Self::Console,
             Self::Setup,
@@ -67,6 +71,7 @@ impl Page {
             Self::AntiAfk => Icon::Clock,
             Self::MultiRoblox => Icon::Windows,
             Self::Headless => Icon::EyeOff,
+            Self::Clients => Icon::Game,
             Self::Settings => Icon::Sliders,
             Self::Console => Icon::Terminal,
             Self::Setup => Icon::Shield,
@@ -85,6 +90,7 @@ pub struct Pages {
     pub anti_afk: anti_afk::AntiAfkPage,
     pub multi_roblox: multi_roblox::MultiRobloxPage,
     pub headless: headless::HeadlessPage,
+    pub clients: clients::ClientsPage,
     pub settings: settings::SettingsPage,
     pub console: console::ConsolePage,
     pub setup: setup::SetupPage,
@@ -98,6 +104,7 @@ impl Pages {
             anti_afk: anti_afk::AntiAfkPage::new(core),
             multi_roblox: multi_roblox::MultiRobloxPage::new(core),
             headless: headless::HeadlessPage::default(),
+            clients: clients::ClientsPage::default(),
             settings: settings::SettingsPage::new(core),
             console: console::ConsolePage::new(),
             setup: setup::SetupPage::new(core),
@@ -111,6 +118,7 @@ impl Pages {
             Page::AntiAfk => self.anti_afk.show(core, ui, rect),
             Page::MultiRoblox => self.multi_roblox.show(core, ui, rect),
             Page::Headless => self.headless.show(core, ui, rect),
+            Page::Clients => self.clients.show(core, ui, rect),
             Page::Settings => self.settings.show(core, ui, rect),
             Page::Console => self.console.show(core, ui, rect),
             Page::Setup => self.setup.show(core, ui, rect),

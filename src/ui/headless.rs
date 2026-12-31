@@ -228,6 +228,7 @@ mod tests {
             Page::AntiAfk,
             Page::MultiRoblox,
             Page::Headless,
+            Page::Clients,
             Page::Settings,
             Page::Console,
         ];
