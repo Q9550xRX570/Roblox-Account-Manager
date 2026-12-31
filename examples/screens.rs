@@ -155,7 +155,7 @@ fn roblox(stage: &mut Pictures) {
     stage.save(WindowKey::Main, "r_nothing");
     stage.write((400.0, 115.0), "sens");
     stage.save(WindowKey::Main, "r_search");
-    for key in ["rename_roblox_windows", "optimize_roblox_ram"] {
+    for key in ["rename_roblox_windows", "optimize_roblox_ram", "roblox_limits"] {
         stage.app.core.save_setting(key, true);
     }
     stage.scroll((460.0, 60.0), 100.0);

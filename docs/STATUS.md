@@ -18,6 +18,8 @@ Keep this short: remove what is finished and settled, the history is in git.
   sends them together: to one public server with room for all, a game, a user or a private server.
 - The page Clients: every open client with its account, game, time, memory and processor, to close it or to join again. It
   only looks while it can be seen.
+- FPS and graphics of Roblox (Settings > Roblox > Performance), with lower values for accounts marked Low Performance in
+  their menu. Written before each launch, when the values change after the last client had ten seconds to read them.
 - Automatic backup (Settings > Misc): once a day when the accounts have changed, to a chosen folder, the newest five that it
   made itself are kept. Its password is protected by the Windows account (DPAPI) in `auto_backup.json`.
 - Schedule (menu of the button that joins): presets start and end at times on chosen days while the program is open. Up to
@@ -62,6 +64,7 @@ Keep this short: remove what is finished and settled, the history is in git.
 - The list of friends: the answers of Roblox were invented, names come from a second request.
 - How a notification looks on real Windows, and whether it stays after its icon is gone.
 - Bitwarden with a real vault and on Windows. The commands were read from `bw` 2026.11.2, the tests play it.
+- Whether Roblox takes over the FPS and graphics from its file, and how long a client needs to read it.
 - Launch presets, "Stop Launching" and the keyboard in lists and sliders on real Windows. Number fields, the account
   search and the menu of text fields work in Wine.
 - Pictures not compared with the original: password window, games list and favorites (Classic).

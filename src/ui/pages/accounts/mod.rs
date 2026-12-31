@@ -16,6 +16,7 @@ use crate::accounts::list;
 use crate::core::Settings;
 use crate::features::activity::Usage;
 use crate::features::games::Game;
+use crate::features::limits;
 use crate::ui::account_row::{AccountRow, SMALL, paint_avatar};
 use crate::ui::app::{Action, App, Core};
 use crate::ui::fonts::Font;
@@ -724,6 +725,12 @@ impl AccountsPage {
         let names = targets.clone();
         let hide: Action = Box::new(move |app| app.set_auto_hide(&names, !all_hidden));
         menu.add("Auto Hide Window", hide).checked(all_hidden);
+        let low = limits::low_accounts(&core.settings);
+        let all_low = targets.iter().all(|name| low.contains(name));
+        let names = targets.clone();
+        let change: Action = Box::new(move |app| app.set_low_performance(&names, !all_low));
+        let hint = "Start with fewer frames per second and lower graphics, see Settings > Roblox";
+        menu.add("Low Performance", change).checked(all_low).tip(hint);
         menu.line();
 
         let mut copy: Menu<Action> = Menu::default();

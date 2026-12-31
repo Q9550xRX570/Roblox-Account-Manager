@@ -39,6 +39,7 @@ use crate::features::recent_users::RecentUsers;
 use crate::features::groups::Groups;
 use crate::features::headless::HeadlessManager;
 use crate::features::launching::LaunchService;
+use crate::features::limits::Limits;
 use crate::features::multi_roblox::MultiRoblox;
 use crate::features::notices::Notices;
 use crate::features::presets::Presets;
@@ -295,6 +296,7 @@ impl App {
         let roblox_settings = Arc::new(RobloxSettings::new(data_dir, settings.clone()));
         let prepare = roblox_settings.clone();
         launcher.prepare = Box::new(move || prepare.apply_saved().map(drop));
+        launcher.limits = Some(Arc::new(Limits::new(settings.clone(), roblox_settings.clone())));
         let launcher = Arc::new(launcher);
         let owners = Arc::new(Owners::new(store.clone()));
         let (status, windows, note) = (tasks.clone(), tasks.clone(), tasks.clone());

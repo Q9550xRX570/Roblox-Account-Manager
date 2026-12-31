@@ -37,7 +37,6 @@ its folder, Handle64 needs the signature of its maker, logs hide cookies and pas
 
 - **More for launch presets**: a place of their own in Modern.
 - **Take over accounts** from the folder of the original program.
-- **Limits for each preset**: frames per second and memory for accounts that only wait.
 
 ## Suggested order
 

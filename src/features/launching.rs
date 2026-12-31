@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use super::limits::Limits;
 use crate::accounts::store::AccountStore;
 use crate::core::{Failure, Outcome, Settings, Stop, StopGuard};
 use crate::net::{NetError, Request};
@@ -31,6 +32,8 @@ pub struct LaunchService {
     pub gate: Check,
     /// Writes the saved Roblox settings.
     pub prepare: Check,
+    /// Frames per second and graphics for each account.
+    pub limits: Option<Arc<Limits>>,
 }
 
 /// A client that was started and the account it belongs to.
@@ -48,7 +51,8 @@ impl LaunchService {
     pub fn new(store: Arc<AccountStore>, settings: Settings) -> Self {
         let nothing = || -> Check { Box::new(|| Ok(())) };
         let (turn, batches) = (Mutex::new(()), Mutex::default());
-        Self { store, settings, turn, batches, targets: Mutex::default(), gate: nothing(), prepare: nothing() }
+        let (targets, limits) = (Mutex::default(), None);
+        Self { store, settings, turn, batches, targets, gate: nothing(), prepare: nothing(), limits }
     }
 
     fn batches(&self) -> MutexGuard<'_, Vec<Stop>> {
@@ -101,6 +105,9 @@ impl LaunchService {
         (self.prepare)().inspect_err(|failure| {
             say!("[ERROR] Pre-launch settings apply failed: {} {}", failure.code, failure.message);
         })?;
+        if let Some(limits) = &self.limits {
+            limits.apply(username);
+        }
         let started = launch::launch(username, &account.cookie, target, &self.launcher())?;
         // Roblox accepted the cookie for this launch, so it works.
         let mut targets = self.targets.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -117,6 +124,8 @@ impl LaunchService {
 
     /// Starts one account after the other. `action` begins the summary, for example "Joined".
     pub fn launch_all(&self, task: &str, action: &str, usernames: &[String], target: &Destination) -> Outcome {
+        let sorted = self.limits.as_ref().map(|limits| limits.sorted(usernames));
+        let usernames = sorted.as_deref().unwrap_or(usernames);
         let mut failures: Vec<(&String, Failure)> = Vec::new();
         let mut worked = 0;
         let delay = launch_delay(&self.settings);

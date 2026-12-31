@@ -1,7 +1,7 @@
 //! How Roblox is started, its windows and its files.
 
 use super::roblox_editor::Editor;
-use crate::features::grid;
+use crate::features::{grid, limits};
 use crate::platform::files::FileRequest;
 use crate::platform::keys::Shortcut;
 use crate::ui::app::{App, Core};
@@ -9,6 +9,9 @@ use crate::ui::pages::form::{self, Form, Number};
 use crate::ui::recorder::KeyInput;
 use crate::ui::text::text_width;
 use crate::ui::widgets::{area, radio_row};
+
+const GRAPHICS_TIP: &str = "The graphics quality of Roblox from 1 to 10, 0 is automatic.\n\
+    Lower needs less memory on the graphics card.";
 
 /// The name of the recording of keys for the window grid.
 const RECORDING: &str = "window grid";
@@ -58,6 +61,34 @@ impl Roblox {
         self.launcher(form);
         self.windows(form);
         self.grid(form);
+
+        form.section("PERFORMANCE");
+        let on = form.core.settings.flag(limits::ENABLED, false);
+        let hint = "Set the frames per second and the graphics of Roblox before every launch.\n\
+            Open clients keep theirs until they are started again.";
+        if let Some(on) = form.check_box("Limit FPS and Graphics", on, true, hint) {
+            form.core.act(move |app| app.set_limits(on));
+        }
+        let (fps, graphics) = ("Frames per second, less uses less of the graphics card.", GRAPHICS_TIP);
+        for (key, caption, hint, default, range, suffix) in [
+            (limits::FPS, "FPS Limit", fps, limits::NORMAL.0, limits::FPS_RANGE, " FPS"),
+            (limits::GRAPHICS, "Graphics", graphics, limits::NORMAL.1, limits::GRAPHICS_RANGE, ""),
+            (limits::LOW_FPS, "FPS, Low Performance", fps, limits::LOWER.0, limits::FPS_RANGE, " FPS"),
+            (limits::LOW_GRAPHICS, "Graphics, Low Performance", graphics, limits::LOWER.1, limits::GRAPHICS_RANGE, ""),
+        ] {
+            form.number(Number {
+                key,
+                caption,
+                hint,
+                default: default as f64,
+                range: *range.start() as f64..=*range.end() as f64,
+                suffix,
+                indent: form::INDENT,
+                enabled: on,
+                ..Number::default()
+            });
+        }
+        form.about("Right-click accounts and choose Low Performance for those that only wait.");
 
         form.section("FIXES");
         let hint = "Moves RobloxPlayerInstaller.exe out of each Roblox version folder\n\

@@ -283,6 +283,25 @@ impl RobloxSettings {
         self.write(file, profile, true, keep)
     }
 
+    /// Writes some values at once without remembering them. Settings the file does not have are left out.
+    pub fn set_now(&self, values: &[(&str, String)]) -> Outcome {
+        let _turn = self.turn();
+        let file = SettingsFile::read(&self.path())?;
+        let mut changes = Vec::new();
+        for (key, value) in values {
+            if let Some(entry) = file.entry(key).filter(|entry| entry.value != *value) {
+                changes.push((entry.key.clone(), values::checked(key, &entry.kind, value)?));
+            }
+        }
+        if changes.is_empty() { Ok(()) } else { file.write(&changes, file.read_only).map(drop) }
+    }
+
+    /// A value in the file of Roblox right now.
+    pub fn value_now(&self, key: &str) -> Option<String> {
+        let _turn = self.turn();
+        SettingsFile::read(&self.path()).ok()?.entry(key).map(|entry| entry.value.clone())
+    }
+
     /// Whether [`apply_saved`](Self::apply_saved) has something to do.
     pub fn is_used(&self) -> bool {
         match self.saved() {

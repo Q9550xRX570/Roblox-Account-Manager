@@ -22,6 +22,7 @@ pub mod groups;
 pub mod headless;
 pub mod instance;
 pub mod launching;
+pub mod limits;
 pub mod multi_roblox;
 pub mod notices;
 pub mod presets;

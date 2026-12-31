@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::features::limits;
 use crate::core::Outcome;
 use crate::features::grid;
 use crate::features::roblox_settings::{RobloxSettings, State};
@@ -29,6 +30,43 @@ impl App {
     pub fn set_installer_fix(&mut self, on: bool) {
         let work = if on { launch::quarantine_installers } else { launch::restore_installers };
         self.core.tasks.run("roblox installers", work, |_, ()| {});
+    }
+
+    /// Turns the limits on or off. They begin with what Roblox has now.
+    pub fn set_limits(&mut self, on: bool) {
+        self.core.save_setting(limits::ENABLED, on);
+        if !on {
+            return;
+        }
+        let service = self.core.roblox_settings.clone();
+        let read = move || {
+            let number = |key| service.value_now(key).and_then(|value| value.parse::<i64>().ok());
+            [number("FramerateCap"), number("SavedQualityLevel")]
+        };
+        self.core.tasks.run("roblox limits", read, |app, values| {
+            let settings = [(limits::FPS, limits::FPS_RANGE), (limits::GRAPHICS, limits::GRAPHICS_RANGE)];
+            for ((key, range), value) in settings.into_iter().zip(values) {
+                if app.core.settings.get(key).is_none()
+                    && let Some(value) = value.filter(|value| range.contains(value))
+                {
+                    app.core.save_setting(key, value);
+                }
+            }
+        });
+    }
+
+    /// Whether accounts are started with the lower limits. Turns the limits on when they are needed.
+    pub fn set_low_performance(&mut self, names: &[String], low: bool) {
+        let (key, value) = limits::change_low(&self.core.settings, names, low);
+        self.core.save_setting(key, value);
+        say!("[INFO] Low Performance {} for {}.", if low { "on" } else { "off" }, names.join(", "));
+        if low && !self.core.settings.flag(limits::ENABLED, false) {
+            self.set_limits(true);
+            let text = "These accounts start with fewer frames per second and lower graphics from now on, the \
+                        others keep what Roblox has now.\n\nThe values are in Settings > Roblox. Clients that are open keep theirs \
+                        until they are started again.";
+            self.core.show_info("Low Performance", text);
+        }
     }
 
     pub fn set_window_grid(&mut self, on: bool) {
