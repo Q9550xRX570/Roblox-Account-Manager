@@ -13,7 +13,7 @@ use crate::ui::icons::Icon;
 use crate::ui::pages::modern::{self, FromRight, NAME, SMALL, several};
 use crate::ui::style::style;
 use crate::ui::text::{self, Elide};
-use crate::ui::widgets::{Field, Menu, SplitButton, area, button, clipped, combo_field, tick, tip};
+use crate::ui::widgets::{Field, Look, Menu, SplitButton, area, button, clipped, combo_field, tick, tip};
 
 impl AccountsPage {
     /// The whole page, below its name.
@@ -57,6 +57,13 @@ impl AccountsPage {
         if small(Icon::Refresh, "Refresh the list").id("refresh").show(ui, row.place(32.0)).clicked() {
             self.rows_key = None;
             core.act(App::refresh_accounts);
+        }
+        let several =
+            button("Multi-Select").icon(Icon::Check).font(Font::regular(12.0)).padding(10.0).tip(super::TICK_TIP);
+        let several = if self.ticking { several.look(Look::Accent).radius(16.0) } else { several };
+        let place = row.place(several.width(ui.painter()));
+        if several.show(ui, place).clicked() {
+            self.ticking = !self.ticking;
         }
         let tabs = row.rest();
         self.group_tabs(core, ui, tabs.with_max_x(tabs.max.x - 4.0));
@@ -464,35 +471,71 @@ mod tests {
         assert!(stage.titles().is_empty(), "picking does not join yet");
     }
 
+    /// The place of an account in both interfaces.
+    fn place(interface: Interface, index: usize) -> Pos2 {
+        match interface {
+            Interface::Classic => pos2(300.0, 164.0 + 28.0 * index as f32),
+            Interface::Modern => FIRST + vec2(NEXT * index as f32, 0.0),
+        }
+    }
+
     #[test]
-    fn several_accounts_are_selected_with_boxes_or_like_files() {
+    fn boxes_add_accounts_only_when_they_are_shown() {
+        for interface in Interface::ALL {
+            let folder = tempfile::tempdir().unwrap();
+            let mut stage = stage(folder.path());
+            stage.app.set_interface(interface);
+            // It was a setting before, which does not matter any more.
+            stage.app.core.save_setting("enable_multi_select", false);
+            stage.settle();
+            stage.click(place(interface, 2));
+            assert_eq!(selected(&mut stage), ["C"], "{interface:?}");
+            stage.app.pages.accounts.ticking = true;
+            stage.click(place(interface, 0));
+            assert_eq!(selected(&mut stage), ["A", "C"]);
+            stage.click(place(interface, 2));
+            assert_eq!(selected(&mut stage), ["A"]);
+        }
+    }
+
+    #[test]
+    fn a_frame_selects_like_in_a_file_manager() {
         for interface in Interface::ALL {
             let folder = tempfile::tempdir().unwrap();
             let mut stage = stage(folder.path());
             stage.app.set_interface(interface);
             stage.settle();
-            // The box and another place of an account.
-            let places = |index: usize| match interface {
-                Interface::Classic => {
-                    let y = 164.0 + 28.0 * index as f32;
-                    [pos2(198.0, y), pos2(300.0, y)]
-                }
-                Interface::Modern => {
-                    let card = pos2(245.0 + NEXT * index as f32, 163.0);
-                    [card + vec2(214.0, 0.0), card + vec2(60.0, 0.0)]
-                }
-            };
-            stage.click(places(2)[0]);
-            assert_eq!(selected(&mut stage), ["A", "C"], "{interface:?}");
-            stage.click(places(0)[0]);
-            assert_eq!(selected(&mut stage), ["C"]);
-            stage.click(places(1)[1]);
-            assert_eq!(selected(&mut stage), ["B"], "a click beside the box selects one");
+            // From the empty room below the accounts.
+            let below = place(interface, 2) + vec2(0.0, 150.0);
+            drag(&mut stage, below, place(interface, 1));
+            assert_eq!(selected(&mut stage), ["B", "C"], "{interface:?}");
+            // From an account that is not selected.
+            drag(&mut stage, place(interface, 0), place(interface, 1));
+            assert_eq!(selected(&mut stage), ["A", "B"]);
+            stage.click(below - vec2(0.0, 40.0));
+            assert!(selected(&mut stage).is_empty());
+        }
+    }
 
-            // Without the setting there is only one.
-            stage.app.core.save_setting(super::super::MULTI_SELECT, false);
-            stage.click(places(2)[0]);
-            assert_eq!(selected(&mut stage), ["C"]);
+    #[test]
+    fn several_accounts_are_sent_together() {
+        for interface in Interface::ALL {
+            let folder = tempfile::tempdir().unwrap();
+            let mut stage = stage(folder.path());
+            stage.app.set_interface(interface);
+            stage.app.core.save_setting("multi_roblox_enabled", true);
+            stage.settle();
+            // An account that is selected already would be moved.
+            stage.click(place(interface, 2));
+            drag(&mut stage, place(interface, 0), place(interface, 1));
+            let (width, height) = stage.windows[&WindowKey::Main].image().dimensions();
+            let button = match interface {
+                Interface::Classic => pos2(290.0, height as f32 - 78.0),
+                Interface::Modern => pos2(width as f32 / 2.0 + 20.0, height as f32 - 121.0),
+            };
+            stage.click(button);
+            assert_eq!(stage.titles(), ["Same Server"], "{interface:?}");
+            assert_eq!(selected(&mut stage), ["A", "B"], "the bar does not change the selection");
         }
     }
 }

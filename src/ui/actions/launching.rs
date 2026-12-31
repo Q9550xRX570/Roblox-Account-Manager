@@ -5,13 +5,15 @@ use std::sync::Arc;
 use crate::core::Outcome;
 use crate::features::games::Game;
 use crate::features::launching::LaunchService;
+use crate::features::multi_roblox;
 use crate::platform::process;
 use crate::roblox::launch::Destination;
 use crate::roblox::{api, is_place_id, share_link};
 use crate::say;
 use crate::ui::app::App;
-use crate::ui::dialogs::{Friends, GamesSelector, Input, PrivateServers};
-use crate::ui::pages::accounts::JoinMode;
+use crate::ui::dialogs::{Friends, GamesSelector, Input, Message, PrivateServers};
+use crate::ui::pages::Page;
+use crate::ui::pages::accounts::{JoinMode, Together};
 
 type Work = Box<dyn FnOnce(&LaunchService, &[String]) -> Outcome + Send>;
 
@@ -174,17 +176,19 @@ impl App {
         if target.is_empty() {
             return self.core.show_error("Missing Username", "Enter the name of the user you want to join.");
         }
-        self.check_and_confirm("Join User", names, move |app, names| {
-            let recent = app.core.recent_users.clone();
-            let work = move |service: &LaunchService, names: &[String]| {
-                service.join_user(names, &target, || {
-                    if let Err(error) = recent.add(&target) {
-                        say!("[WARNING] The recent user could not be saved: {error}");
-                    }
-                })
-            };
-            app.start_launch(names, Box::new(work));
-        });
+        self.check_and_confirm("Join User", names, move |app, names| app.send_to_user(names, target));
+    }
+
+    fn send_to_user(&mut self, names: Vec<String>, target: String) {
+        let recent = self.core.recent_users.clone();
+        let work = move |service: &LaunchService, names: &[String]| {
+            service.join_user(names, &target, || {
+                if let Err(error) = recent.add(&target) {
+                    say!("[WARNING] The recent user could not be saved: {error}");
+                }
+            })
+        };
+        self.start_launch(names, Box::new(work));
     }
 
     pub fn delete_recent_user(&mut self, name: &str) {
@@ -199,6 +203,50 @@ impl App {
             vec![name],
             Box::new(move |service, names| service.launch_all("rejoin", "Joined", names, &target)),
         );
+    }
+
+    /// Asks for the place, the user or the server all selected accounts join.
+    pub fn ask_where_to_send(&mut self, target: Together) {
+        let Some(names) = self.selected_accounts("Please select at least one account.") else { return };
+        if names.len() > 1 && !self.core.settings.flag(multi_roblox::ENABLED, false) {
+            let text = "Multi Roblox is turned off, so every new client closes the one before.\n\n\
+                        Open the Multi Roblox page to turn it on? Choose No to go on without it.";
+            let answer = move |app: &mut App, opens| {
+                if opens { app.open_page(Page::MultiRoblox) } else { app.ask_for_target(target, names) }
+            };
+            return self.core.open(Message::yes_no_cancel("Multi Roblox Is Off", text, answer));
+        }
+        self.ask_for_target(target, names);
+    }
+
+    fn ask_for_target(&mut self, target: Together, names: Vec<String>) {
+        let page = &self.pages.accounts;
+        let (label, known) = match target {
+            Together::Server | Together::Game => ("Place ID of the game:", &page.place_id),
+            Together::User => ("Username:", &page.user),
+            Together::PrivateServer => ("VIP link or share link:", &page.private_server),
+        };
+        let place = page.place_id.trim().to_owned();
+        let input = Input::new(target.name(), label, known.trim(), move |app, answer| {
+            let answer = answer.trim().to_owned();
+            if answer.is_empty() {
+                return;
+            }
+            if matches!(target, Together::Server | Together::Game) && !is_place_id(&answer) {
+                return app.core.show_error("Invalid Place ID", "The Place ID can only contain digits.");
+            }
+            app.accept_invalid(names, move |app, names| match target {
+                Together::Server => {
+                    app.start_launch(names, Box::new(move |service, names| service.join_same_server(names, &answer)));
+                }
+                Together::Game => app.join(names, answer, String::new()),
+                Together::User => app.send_to_user(names, answer),
+                // A link names its game, only a code needs the one in the box.
+                Together::PrivateServer if answer.contains("://") => app.join(names, String::new(), answer),
+                Together::PrivateServer => app.join(names, place, answer),
+            });
+        });
+        self.core.open(input);
     }
 
     fn place_for_server(&mut self) -> Option<String> {

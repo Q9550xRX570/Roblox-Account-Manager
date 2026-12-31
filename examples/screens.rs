@@ -244,7 +244,31 @@ fn accounts(stage: &mut Pictures) {
         stage.click((500.0, 20.0));
     }
     presets(stage, "m_presets", (738.0, 249.0), (640.0, 373.0));
+    together(stage, "together", (500.0, 460.0), (300.0, 200.0));
     join_modes(stage, "join");
+}
+
+/// Draws a frame over several accounts and shows the boxes. Both points are in the list.
+fn together(stage: &mut Pictures, name: &str, from: (f32, f32), to: (f32, f32)) {
+    let button = |pos: (f32, f32), pressed| Event::PointerButton {
+        pos: pos.into(),
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    stage.frame(WindowKey::Main, &[Event::PointerMoved(from.into())]);
+    stage.frame(WindowKey::Main, &[button(from, true)]);
+    stage.frame(WindowKey::Main, &[Event::PointerMoved(to.into())]);
+    stage.frame(WindowKey::Main, &[]);
+    stage.save(WindowKey::Main, &format!("{name}_frame"));
+    stage.frame(WindowKey::Main, &[button(to, false)]);
+    stage.settle();
+    stage.save(WindowKey::Main, name);
+    stage.app.pages.accounts.ticking = true;
+    stage.settle();
+    stage.save(WindowKey::Main, &format!("{name}_boxes"));
+    stage.app.pages.accounts.ticking = false;
+    stage.settle();
 }
 
 /// The button that joins, with everything it can do.
@@ -437,15 +461,8 @@ fn modern(stage: &mut Pictures) {
     }
     join_modes(stage, "n_join");
     presets(stage, "n_m_presets", (964.0, 578.0), (900.0, 403.0));
-    // Sweeps over several cards, the settings have to allow it.
-    let button = |pos, pressed| Event::PointerButton { pos, button: left, pressed, modifiers: Modifiers::NONE };
-    let (from, to) = (pos2(600.0, 163.0), pos2(360.0, 300.0));
-    stage.frame(WindowKey::Main, &[Event::PointerMoved(from)]);
-    stage.frame(WindowKey::Main, &[button(from, true)]);
-    stage.frame(WindowKey::Main, &[Event::PointerMoved(to)]);
-    stage.frame(WindowKey::Main, &[button(to, false)]);
-    stage.settle();
-    stage.save(WindowKey::Main, "n_several");
+    // A frame over several cards.
+    together(stage, "n_several", (600.0, 495.0), (420.0, 240.0));
     stage.page_picture("n_rejoin_empty", Page::AutoRejoin);
     stage.page_picture("n_headless_empty", Page::Headless);
     let names: Vec<String> = stage.app.core.store.accounts().into_iter().map(|account| account.username).collect();

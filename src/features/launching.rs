@@ -230,13 +230,22 @@ impl LaunchService {
     /// Joins the public server with the fewest players.
     pub fn join_small_server(&self, usernames: &[String], place_id: &str) -> Outcome {
         say!("[INFO] join_small_server: {} accounts -> place {place_id}", usernames.len());
-        let job_id = smallest_server(place_id)?;
+        let job_id = smallest_server(place_id, 1)?;
         let target = Destination { place_id: place_id.into(), job_id, ..Destination::default() };
         self.launch_all("join_small_server", "Joined", usernames, &target)
     }
+
+    /// Joins one public server that has room for all accounts.
+    pub fn join_same_server(&self, usernames: &[String], place_id: &str) -> Outcome {
+        say!("[INFO] join_same_server: {} accounts -> place {place_id}", usernames.len());
+        let job_id = smallest_server(place_id, usernames.len() as i64)?;
+        let target = Destination { place_id: place_id.into(), job_id, ..Destination::default() };
+        self.launch_all("join_same_server", "Joined", usernames, &target)
+    }
 }
 
-fn smallest_server(place_id: &str) -> Outcome<String> {
+/// The public server with the fewest players that has room for `room` more.
+fn smallest_server(place_id: &str, room: i64) -> Outcome<String> {
     if !crate::roblox::is_place_id(place_id) {
         return Err(Failure::new(
             "PLACE_ID_INVALID",
@@ -271,7 +280,7 @@ fn smallest_server(place_id: &str) -> Outcome<String> {
     let number = |server: &Value, key: &str| server.get(key).and_then(Value::as_i64);
     let servers = answer.get("data").and_then(Value::as_array).into_iter().flatten();
     let free = servers.filter(|server| {
-        number(server, "playing").unwrap_or(0) < number(server, "maxPlayers").unwrap_or(1)
+        number(server, "playing").unwrap_or(0) + room <= number(server, "maxPlayers").unwrap_or(1)
     });
     let smallest = free.min_by_key(|server| number(server, "playing").unwrap_or(999));
     let Some((server, job_id)) = smallest.and_then(|server| Some((server, server.get("id")?.as_str()?)))
@@ -280,7 +289,11 @@ fn smallest_server(place_id: &str) -> Outcome<String> {
         return Err(Failure::new(
             "NO_JOINABLE_SERVER",
             "No Available Server",
-            "No joinable public server was found for this game.",
+            if room > 1 {
+                format!("No public server of this game has room for {room} accounts.")
+            } else {
+                "No joinable public server was found for this game.".into()
+            },
         )
         .retryable());
     };
@@ -370,12 +383,15 @@ mod tests {
                     {"id":"a","playing":3,"maxPlayers":10}]}"#,
             )
         });
-        assert_eq!(smallest_server("1").unwrap(), "a");
+        assert_eq!(smallest_server("1", 1).unwrap(), "a");
+        assert_eq!(smallest_server("1", 7).unwrap(), "a");
+        let failure = smallest_server("1", 8).unwrap_err();
+        assert_eq!((failure.code.as_str(), failure.message.contains("8 accounts")), ("NO_JOINABLE_SERVER", true));
         set(|_| reply(200, r#"{"data":[]}"#));
-        assert_eq!(smallest_server("1").unwrap_err().code, "NO_JOINABLE_SERVER");
+        assert_eq!(smallest_server("1", 1).unwrap_err().code, "NO_JOINABLE_SERVER");
         set(|_| reply(429, ""));
-        assert_eq!(smallest_server("1").unwrap_err().code, "SERVER_LIST_FAILED");
-        assert_eq!(smallest_server("x&y").unwrap_err().code, "PLACE_ID_INVALID");
+        assert_eq!(smallest_server("1", 1).unwrap_err().code, "SERVER_LIST_FAILED");
+        assert_eq!(smallest_server("x&y", 1).unwrap_err().code, "PLACE_ID_INVALID");
     }
 
     #[test]

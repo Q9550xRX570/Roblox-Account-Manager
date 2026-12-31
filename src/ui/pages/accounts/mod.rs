@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use egui::{Align2, Color32, CursorIcon, Key, PointerButton, Pos2, Rect, Sense, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, Key, PointerButton, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 use cells::Cells;
 
@@ -30,8 +30,8 @@ use crate::ui::widgets::{
 };
 
 const RIGHT_PANEL: f32 = 208.0;
-/// Whether several accounts can be selected, with the boxes, the mouse and the keyboard.
-pub const MULTI_SELECT: &str = "enable_multi_select";
+const TICK_TIP: &str = "Show a box at every account, a click adds it to the selection.\n\
+    The mouse always selects: draw a frame, or use Ctrl and Shift.";
 /// Room for the box in front of an account in the classic list.
 const TICK_ROOM: f32 = 22.0;
 /// The Discord server of this program. The logo is only shown when there is one.
@@ -50,16 +50,20 @@ struct Row {
 }
 
 struct Press {
-    name: String,
-    at: Pos2,
+    /// Nothing between the accounts and below them.
+    name: Option<String>,
+    /// In the contents of the list, which can be scrolled meanwhile.
+    at: Vec2,
     since: f64,
     /// The press landed on something that was selected already.
     on_selection: bool,
-    /// Ctrl or Shift was held.
+    /// Ctrl or Shift was held, or the boxes are shown.
     selecting: bool,
     dragging: bool,
-    /// The selection follows the mouse.
+    /// A frame follows the mouse and selects what it touches.
     sweeping: bool,
+    /// What the frame adds to.
+    before: Vec<String>,
 }
 
 #[derive(PartialEq, Clone, Default)]
@@ -82,6 +86,8 @@ pub struct AccountsPage {
     reveal: Option<usize>,
     press: Option<Press>,
     focus_search: bool,
+    /// Every account has a box, and a click adds it to the selection or takes it out.
+    pub ticking: bool,
 
     pub place_id: String,
     pub private_server: String,
@@ -113,6 +119,7 @@ impl AccountsPage {
             reveal: None,
             press: None,
             focus_search: false,
+            ticking: false,
             place_id: core.settings.text("last_place_id"),
             private_server: core.settings.text("last_private_server"),
             user: core.recent_users.list().into_iter().next().unwrap_or_default(),
@@ -215,7 +222,13 @@ impl AccountsPage {
         let response = field.show(ui, area(left, top + 35.0, width, 34.0));
         self.clear_with_escape(ui, &response);
 
-        self.group_tabs(core, ui, area(left, top + 77.0, width, 30.0));
+        let several = button("Multi-Select").font(Font::regular(10.0)).padding(8.0).tip(TICK_TIP);
+        let several = several.look(Look::GroupTab(self.ticking));
+        let room = several.width(ui.painter());
+        if several.show(ui, area(left + width - room, top + 81.0, room, 22.0)).clicked() {
+            self.ticking = !self.ticking;
+        }
+        self.group_tabs(core, ui, area(left, top + 77.0, width - room - 6.0, 30.0));
         let bottom = rect.max.y - 10.0 - 36.0;
         let list = Rect::from_min_max(pos2(left, top + 115.0), pos2(left + width, bottom - 8.0));
         let list = list_frame(ui, list);
@@ -375,6 +388,10 @@ impl AccountsPage {
         let response = ui.interact(inner, id, Sense::click());
         let cards = Cells::cards(inner.width() - SCROLL_BAR, rows.len());
         let length = if s.modern { cards.height() } else { Cells::list(0.0, rows.len()).height() };
+        // Not while the mouse still selects, it would cover what is below it.
+        let bar = (self.selected.len() > 1 && self.press.is_none()).then(|| bar_place(inner));
+        // The last account can be scrolled out from under the bar.
+        let length = if self.selected.len() > 1 { length + inner.max.y - bar_place(inner).min.y } else { length };
         let mut scroll = Scroll::vertical(ui, "accounts", inner, length);
         let cells = if s.modern { cards } else { Cells::list(scroll.view.width(), rows.len()) };
         if let Some(index) = self.reveal.take() {
@@ -383,8 +400,13 @@ impl AccountsPage {
         }
         let cells = cells.at(scroll.origin());
         self.keys(core, ui, id, cells.columns);
-        self.mouse(core, ui, &rows, &scroll, &cells, id);
+        let pointer = ui.input(|input| input.pointer.latest_pos());
+        let on_bar = bar.zip(pointer).is_some_and(|(bar, at)| bar.contains(at));
+        if !on_bar {
+            self.mouse(core, ui, &rows, &scroll, &cells, id);
+        }
         if response.secondary_clicked()
+            && !on_bar
             && let Some(at) = response.interact_pointer_pos()
             && let Some(row) = cells.hit(at).map(|index| &rows[index])
             && scroll.view.contains(at)
@@ -397,7 +419,7 @@ impl AccountsPage {
         }
 
         let activity = core.settings.flag("presence_indicator", false);
-        let several = core.settings.flag(MULTI_SELECT, true);
+        let several = self.ticking;
         clipped(ui, "accounts", scroll.view, |ui| {
             let first = cells.nearest(scroll.view.min);
             for (index, row) in rows.iter().enumerate().skip(first) {
@@ -414,8 +436,12 @@ impl AccountsPage {
                 }
             }
             self.drop_mark(ui, &cells);
+            self.frame_mark(ui, &scroll);
         });
         scroll.finish(ui);
+        if let Some(bar) = bar {
+            self.send_bar(core, ui, bar);
+        }
     }
 
     fn select_only(&mut self, name: &str) {
@@ -449,7 +475,6 @@ impl AccountsPage {
         if !ui.memory(|memory| memory.has_focus(id)) || core.menu_is_open() {
             return;
         }
-        let several = core.settings.flag(MULTI_SELECT, true);
         ui.memory_mut(|memory| {
             let filter =
                 egui::EventFilter { vertical_arrows: true, horizontal_arrows: columns > 1, ..Default::default() };
@@ -485,13 +510,13 @@ impl AccountsPage {
             };
             (target, input.modifiers.shift, input.modifiers.command && pressed(Key::A))
         });
-        if all && several {
+        if all {
             self.selected = self.rows.iter().map(|row| row.name.clone()).collect();
         }
         if let Some(target) = target {
             let target = target.min(last);
             let name = self.rows[target].name.clone();
-            if shift && several {
+            if shift {
                 self.select_range(&name);
             } else {
                 self.select_only(&name);
@@ -511,7 +536,6 @@ impl AccountsPage {
     ) {
         const HOLD: f64 = 0.2;
         const SLOP: f32 = 8.0;
-        let several = core.settings.flag(MULTI_SELECT, true);
         let (pointer, pressed, down, now, modifiers) = ui.input(|input| {
             (
                 input.pointer.latest_pos(),
@@ -522,74 +546,71 @@ impl AccountsPage {
             )
         });
         let Some(pointer) = pointer else { return };
+        let origin = scroll.origin();
         if pressed && pointer_over(ui, scroll.view) && !core.menu_is_open() {
             ui.memory_mut(|memory| memory.request_focus(id));
-            let Some(row) = cells.hit(pointer).map(|index| &rows[index]) else {
-                if several && !modifiers.command && !modifiers.shift {
-                    self.selected.clear();
-                }
-                return;
-            };
-            let place = cells.hit(pointer).map(|index| cells.place(index));
-            if several && !modifiers.shift && place.is_some_and(|place| tick_place(place).contains(pointer)) {
-                return self.toggle(&row.name);
+            let name = cells.hit(pointer).map(|index| rows[index].name.clone());
+            let on_selection = name.as_ref().is_some_and(|name| self.selected.contains(name));
+            let selecting = self.ticking || modifiers.command || modifiers.shift;
+            let before = if selecting { self.selected.clone() } else { Vec::new() };
+            match &name {
+                Some(name) if modifiers.shift => self.select_range(name),
+                Some(name) if selecting => self.toggle(name),
+                Some(name) if on_selection => self.current = Some(name.clone()),
+                Some(name) => self.select_only(name),
+                None if !selecting => self.selected.clear(),
+                None => {}
             }
-            let on_selection = self.selected.contains(&row.name);
-            let selecting = several && (modifiers.command || modifiers.shift);
-            if several && modifiers.command {
-                self.toggle(&row.name);
-            } else if several && modifiers.shift {
-                self.select_range(&row.name);
-            } else if !on_selection {
-                self.select_only(&row.name);
-            } else {
-                self.current = Some(row.name.clone());
-            }
-            self.press = Some(Press {
-                name: row.name.clone(),
-                at: pointer,
-                since: now,
-                on_selection,
-                selecting,
-                dragging: false,
-                sweeping: false,
-            });
+            let (at, since) = (pointer - origin, now);
+            self.press =
+                Some(Press { name, at, since, on_selection, selecting, dragging: false, sweeping: false, before });
             return;
         }
         let Some(press) = &mut self.press else { return };
-        let moved = (pointer.x - press.at.x).abs() + (pointer.y - press.at.y).abs();
-        if down && !press.dragging && !press.sweeping && !press.selecting {
+        let way = pointer - origin - press.at;
+        let moved = way.x.abs() + way.y.abs();
+        if down && !press.dragging && !press.sweeping {
+            let can_drag = press.name.is_some() && !press.selecting;
             if moved > SLOP {
-                press.dragging = press.on_selection;
-                press.sweeping = !press.on_selection;
-            } else if now - press.since >= HOLD {
+                press.dragging = can_drag && press.on_selection;
+                press.sweeping = !press.dragging;
+            } else if can_drag && now - press.since >= HOLD {
                 press.dragging = true;
-            } else {
+            } else if can_drag {
                 ui.ctx().request_repaint_after_secs((HOLD - (now - press.since)) as f32);
             }
         }
         if !down {
             let Some(press) = self.press.take() else { return };
+            // The bar for the selection can be shown now.
+            ui.ctx().request_repaint();
             if press.dragging && moved > SLOP {
                 self.drop(core, rows, cells.drop_at(pointer).0);
-            } else if press.on_selection && !press.selecting {
-                self.select_only(&press.name);
+            } else if let Some(name) = press.name.filter(|_| press.on_selection && !press.selecting) {
+                self.select_only(&name);
             }
             return;
         }
         if press.sweeping {
-            let name = rows[cells.nearest(pointer).min(rows.len() - 1)].name.clone();
-            if several {
-                self.select_range(&name);
-            } else {
-                self.select_only(&name);
+            let frame = Rect::from_two_pos(origin + press.at, pointer);
+            let mut names = press.before.clone();
+            for index in cells.inside(frame) {
+                if !names.contains(&rows[index].name) {
+                    names.push(rows[index].name.clone());
+                }
             }
+            self.selected = names;
+            // The keyboard goes on where the mouse was.
+            let last = rows.get(cells.nearest(pointer).min(rows.len() - 1)).map(|row| row.name.clone());
+            self.anchor.clone_from(&last);
+            self.current = last;
+            self.sort_selection();
             self.scroll_at_edge(ui, pointer, scroll, cells, rows.len());
             return;
         }
         if press.dragging {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-            let name = press.name.clone();
+            let name = press.name.clone().unwrap_or_default();
             let more = if self.selected.contains(&name) { self.selected.len().max(1) - 1 } else { 0 };
             let label = if more > 0 { format!("{name}  +{more} more") } else { name.clone() };
             let user_id = rows.iter().find(|row| row.name == name).map(|row| row.user_id.clone());
@@ -629,6 +650,49 @@ impl AccountsPage {
         ui.painter().rect_filled(cells.drop_at(pointer).1, 0.0, style().accent);
     }
 
+    /// The frame that selects.
+    fn frame_mark(&self, ui: &Ui, scroll: &Scroll) {
+        let Some(pointer) = ui.input(|input| input.pointer.latest_pos()) else { return };
+        if let Some(press) = self.press.as_ref().filter(|press| press.sweeping) {
+            let color = style().accent;
+            let frame = Rect::from_two_pos(scroll.origin() + press.at, pointer);
+            let line = egui::Stroke::new(1.0, color);
+            ui.painter().rect(frame, 0.0, color.gamma_multiply(0.15), line, egui::StrokeKind::Inside);
+        }
+    }
+
+    /// What can be done with several accounts, at the bottom of the list.
+    fn send_bar(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
+        let s = style();
+        let corner = if s.modern { rect.height() / 2.0 } else { 0.0 };
+        ui.painter().rect(rect, corner, s.solid_panel, egui::Stroke::new(1.0, s.accent), egui::StrokeKind::Inside);
+        // Clicks between the buttons do not reach the list.
+        ui.interact(rect, ui.scope_id().with("send bar"), Sense::click());
+        let (font, padding, gap) = if s.modern { (Font::regular(12.0), 11.0, 6.0) } else { (SMALL, 7.0, 4.0) };
+        let inner = rect.shrink2(vec2(if s.modern { 16.0 } else { 9.0 }, 5.0));
+        let label = format!("{} selected", self.selected.len());
+        let bold = Font::semibold(font.size);
+        let label = text::label(ui.painter(), inner, Align2::LEFT_CENTER, &label, bold, s.text);
+        let mut left = label.max.x + if s.modern { 14.0 } else { 7.0 };
+        for (index, target) in Together::ALL.into_iter().enumerate() {
+            let button = button(target.name()).font(font).padding(padding).tip(target.hint());
+            let button = if index == 0 && s.modern { button.look(Look::Accent) } else { button };
+            let width = button.width(ui.painter());
+            if button.show(ui, area(left, inner.min.y, width, inner.height())).clicked() {
+                core.act(move |app| app.ask_where_to_send(target));
+            }
+            left += width + gap;
+        }
+        let place = area(inner.max.x - inner.height() + 6.0, inner.min.y, inner.height(), inner.height());
+        let clear = button("").id("clear selection").icon(Icon::Close).look(Look::Flat).tip("Clear the selection");
+        if clear.show(ui, place).clicked() {
+            self.selected.truncate(1);
+            self.current = self.selected.first().cloned();
+            self.anchor.clone_from(&self.current);
+            self.ticking = false;
+        }
+    }
+
     fn drop(&mut self, core: &mut Core, rows: &[Row], target: usize) {
         let names = if self.selected.is_empty() { return } else { self.selected.clone() };
         let before = rows.get(target).map(|row| row.name.clone());
@@ -645,6 +709,14 @@ impl AccountsPage {
         let mut menu: Menu<Action> = Menu::default();
         let mode = JoinMode::load(&core.settings);
         menu.add(mode.name(), Box::new(move |app: &mut App| app.join_with(mode)));
+        if several {
+            let mut send: Menu<Action> = Menu::default();
+            for target in Together::ALL {
+                let action: Action = Box::new(move |app| app.ask_where_to_send(target));
+                send.add(target.name(), action).tip(target.hint());
+            }
+            menu.sub("Send Together", send);
+        }
         menu.add("Edit Note", Box::new(App::ask_for_note));
         let names = targets.clone();
         let check: Action = Box::new(move |app| app.check_cookies(names));
@@ -952,9 +1024,45 @@ fn friends_button(core: &mut Core, ui: &Ui, corner: Pos2) {
     }
 }
 
-/// Where a click ticks an account: at the end of a card, in front of an account in the list.
-fn tick_place(cell: Rect) -> Rect {
-    if style().modern { cell.with_min_x(cell.max.x - 34.0) } else { cell.with_max_x(cell.min.x + TICK_ROOM + 6.0) }
+/// Where the bar for several accounts is.
+fn bar_place(list: Rect) -> Rect {
+    if style().modern {
+        let width = list.width().min(440.0);
+        area((list.center().x - width / 2.0).round(), list.max.y - 46.0, width, 42.0)
+    } else {
+        Rect::from_min_max(pos2(list.min.x + 4.0, list.max.y - 38.0), list.max - vec2(4.0, 4.0))
+    }
+}
+
+/// Where several accounts are sent together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Together {
+    Server,
+    Game,
+    User,
+    PrivateServer,
+}
+
+impl Together {
+    pub const ALL: [Self; 4] = [Self::Server, Self::Game, Self::User, Self::PrivateServer];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Server => "Same Server",
+            Self::Game => "Game",
+            Self::User => "User",
+            Self::PrivateServer => "VIP Server",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Server => "All of them join one public server that has room for everybody",
+            Self::Game => "All of them join a game, Roblox chooses the servers",
+            Self::User => "All of them join the server a user plays in",
+            Self::PrivateServer => "All of them join a private server",
+        }
+    }
 }
 
 fn paint_row(core: &Core, ui: &Ui, rect: Rect, row: &Row, selected: bool, several: bool, usage: Option<&Usage>) {

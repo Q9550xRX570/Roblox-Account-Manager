@@ -10,6 +10,7 @@ pub const SIZE: f32 = 16.0;
 pub enum Icon {
     Accounts,
     Friends,
+    Check,
     Refresh,
     Clock,
     Windows,
@@ -50,6 +51,10 @@ impl Icon {
     fn drawing(self) -> Drawing {
         Drawing::Lines(match self {
             Self::Accounts => "M8 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7",
+            Self::Check => {
+                "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z\
+                 M8 12.5l3 3 5.5-6.5"
+            }
             Self::Friends => {
                 "M5 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M2 20c0-4 3-6.5 7-6.5s7 2.5 7 6.5\
                  M16 4.3a4 4 0 0 1 0 7.4M18.5 14.2c2.2 1 3.5 3 3.5 5.8"

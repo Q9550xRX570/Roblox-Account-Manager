@@ -37,6 +37,8 @@ in the README). The port is the finished first step, now the user builds their o
 
 - The user removed the Account Creator, the Roblox downloader and the WebSocket server. A different way for other
   programs to control this one may come later. The Headless Manager stays.
+- Boxes at the accounts are only shown while Multi-Select is pressed, the user finds them ugly otherwise. Selecting with
+  the mouse is always on and has no setting.
 - There is no loading screen, in both interfaces. The program begins with its main window, the user decided that.
 - "Wipe All Data" deletes only known files of the program.
 - A problem that can pass, above all right after Windows has started, never turns a setting off. Multi Roblox waits for

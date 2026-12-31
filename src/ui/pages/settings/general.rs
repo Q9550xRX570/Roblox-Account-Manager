@@ -5,7 +5,6 @@ use crate::features::shortcuts::Place;
 use crate::say;
 use crate::ui::actions::tray;
 use crate::ui::app::{App, Core};
-use crate::ui::pages::accounts::MULTI_SELECT;
 use crate::ui::pages::form::{Form, Number};
 use crate::ui::style::Interface;
 
@@ -83,9 +82,6 @@ impl General {
         });
 
         form.section("ACCOUNTS LIST");
-        let hint = "Select several accounts to join, launch or remove them together.\n\
-            Tick their boxes, or use Ctrl, Shift, Ctrl+A and the mouse like in the file explorer.";
-        form.setting(MULTI_SELECT, true, "Multi-Select (Boxes, Ctrl / Shift + Click)", hint);
         let hint = "Check every saved account cookie with Roblox shortly after the app starts.\n\
             Turn this off to avoid the background requests. Takes effect on the next start.";
         form.setting("validate_cookies_on_startup", true, "Check Cookies on Startup", hint);

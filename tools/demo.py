@@ -75,7 +75,6 @@ def main():
         "active_theme": "builtin:default",
         "theme_migration_version": 1,
         "main_window_size": [width, height],
-        "enable_multi_select": True,
         "last_place_id": GAMES[0][0],
         "presence_indicator": True,
         # Without it the program asks for it first.

@@ -67,6 +67,11 @@ impl Cells {
         (index < self.count && self.place(index).contains(at)).then_some(index)
     }
 
+    /// The accounts a frame touches.
+    pub fn inside(&self, frame: Rect) -> impl Iterator<Item = usize> + '_ {
+        (0..self.count).filter(move |index| self.place(*index).intersects(frame))
+    }
+
     /// Where something that is dropped goes, and the line that shows it.
     pub fn drop_at(&self, at: Pos2) -> (usize, Rect) {
         let inside = (at - self.origin) / self.step();
@@ -122,6 +127,18 @@ mod tests {
         assert_eq!(cells.hit(cells.place(6).center() + vec2(300.0, 0.0)), None);
         assert_eq!(Cells::cards(100.0, 4).columns, 1);
         assert_eq!(Cells::cards(-50.0, 4).columns, 1);
+    }
+
+    #[test]
+    fn a_frame_takes_what_it_touches() {
+        let cells = Cells::cards(700.0, 7).at(pos2(20.0, 50.0));
+        let frame = |from: Pos2, to: Pos2| cells.inside(Rect::from_two_pos(from, to)).collect::<Vec<_>>();
+        // From the room below the last card up to the middle of the second row.
+        assert_eq!(frame(pos2(400.0, 400.0), cells.place(3).center()), [3, 4, 6]);
+        assert!(frame(pos2(500.0, 400.0), cells.place(6).right_center() + vec2(3.0, 0.0)).is_empty());
+        let list = Cells::list(300.0, 5);
+        let taken = Rect::from_two_pos(pos2(50.0, ROW * 1.5), pos2(60.0, ROW * 3.5));
+        assert_eq!(list.inside(taken).collect::<Vec<_>>(), [1, 2, 3]);
     }
 
     #[test]
