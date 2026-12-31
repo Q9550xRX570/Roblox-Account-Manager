@@ -410,6 +410,11 @@ fn themes(stage: &mut Pictures) {
 fn misc(stage: &mut Pictures) {
     stage.app.pages.settings.open(Section::Misc);
     stage.page_picture("s_3_misc", Page::Settings);
+    let folder = tempfile::tempdir().unwrap();
+    stage.app.core.auto_backup.turn_on(folder.path(), "only for pictures").unwrap();
+    stage.settle();
+    stage.section_picture("s_3_misc_backup");
+    stage.app.core.auto_backup.turn_off().unwrap();
     stage.dialog_picture("i_switchenc", App::ask_for_encryption);
     stage.dialog_picture("q_wipe", App::ask_to_wipe);
 }

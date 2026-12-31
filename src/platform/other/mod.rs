@@ -25,6 +25,15 @@ pub fn native_error(title: &str, message: &str) {
     eprintln!("{title}: {message}");
 }
 
+/// The program is only for Windows, here the bytes are only made unreadable for people.
+pub fn protect(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    Ok(bytes.iter().map(|byte| byte ^ 0x5A).collect())
+}
+
+pub fn unprotect(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    protect(bytes)
+}
+
 pub fn hide_console(_command: &mut Command) {}
 
 /// Starts a program without waiting for it.

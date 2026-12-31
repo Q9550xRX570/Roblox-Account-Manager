@@ -1,6 +1,7 @@
 //! Encryption, backups and the folder with the data.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::accounts::encryption::Method;
 use crate::core::paths::Locations;
@@ -11,6 +12,11 @@ use crate::ui::app::App;
 use crate::ui::dialogs::{Choice, Input, Message};
 use crate::ui::pages::setup::SetupPage;
 use crate::ui::style::Interface;
+
+/// The timer of the automatic backup. The start of the program is busy enough without it.
+pub(super) const BACKUP: &str = "auto backup";
+pub(super) const BACKUP_START: Duration = Duration::from_secs(60);
+const BACKUP_PAUSE: Duration = Duration::from_secs(30 * 60);
 
 const ALL_FILES: (&str, &[&str]) = ("All files", &["*"]);
 const BACKUPS: (&str, &[&str]) = ("Account backup", &["rambak"]);
@@ -165,6 +171,63 @@ impl App {
                 app.core.show_info("Export Accounts", text);
             }
             Err(failure) => app.core.show_failure(&failure),
+        });
+    }
+
+    /// Asks where automatic backups go and for their password, or turns them off.
+    pub fn set_auto_backup(&mut self, on: bool) {
+        if on {
+            let request = FileRequest::folder("Choose the Folder for Backups");
+            return self.core.choose_file(request, Self::ask_for_backup_password);
+        }
+        self.core.backup_problem.clear();
+        if let Err(failure) = self.core.auto_backup.turn_off() {
+            self.core.show_failure(&failure);
+        }
+    }
+
+    fn ask_for_backup_password(&mut self, folder: PathBuf) {
+        let label = "Password for the backups (min. 8 characters):";
+        let question = Input::new("Automatic Backup", label, "", move |app, password| {
+            let again = Input::new("Automatic Backup", "Repeat the password:", "", move |app, again| {
+                if again != password {
+                    let warning = Message::warning("Password Mismatch", "Passwords do not match.");
+                    return app.core.open(warning.then(move |app| app.ask_for_backup_password(folder)));
+                }
+                let backups = app.core.auto_backup.clone();
+                let work = move || backups.turn_on(&folder, &password);
+                app.core.tasks.run("auto backup", work, |app, result| match result {
+                    Ok(()) => {
+                        let text = "The first backup is saved. From now on there is one each day when they have \
+                                    changed, the newest five are kept.\n\nRemember the password. It is needed to open \
+                                    a backup with Import Accounts, and nobody can restore it.";
+                        app.core.backup_problem.clear();
+                        app.core.show_info("Automatic Backup", text);
+                    }
+                    Err(failure) => app.core.show_failure(&failure),
+                });
+            });
+            app.core.open(again.secret());
+        });
+        self.core.open(question.secret());
+    }
+
+    /// Makes a backup when it is time, and looks again later.
+    pub(super) fn back_up(&mut self) {
+        self.core.restart_timer(BACKUP, BACKUP_PAUSE, Self::back_up);
+        if self.core.auto_backup.folder().is_none() {
+            return;
+        }
+        let backups = self.core.auto_backup.clone();
+        let work = move || backups.run(chrono::Local::now().naive_local());
+        self.core.tasks.run("auto backup", work, |app, result| match result {
+            Ok(true) => app.core.backup_problem.clear(),
+            Ok(false) => {}
+            // The folder can be on a drive that comes back, so it stays on and is tried again.
+            Err(failure) => {
+                say!("[WARNING] Automatic backup: {} {}", failure.code, failure.message);
+                app.core.backup_problem = failure.message;
+            }
         });
     }
 

@@ -1,5 +1,6 @@
 //! The work that goes on in the background: what runs from the start and how it ends.
 
+use super::data::{BACKUP, BACKUP_START};
 use crate::features::headless;
 use crate::roblox::launch;
 use crate::say;
@@ -34,6 +35,7 @@ impl App {
         self.apply_saved_roblox_settings();
         self.check_chromium();
         self.update_schedule();
+        self.core.restart_timer(BACKUP, BACKUP_START, Self::back_up);
         if self.core.settings.flag(tray::SETTING, false) {
             self.start_tray(tray::START_TRIES);
         }
@@ -43,6 +45,8 @@ impl App {
     pub fn stop_services(&mut self) {
         self.tray = None;
         self.notice_icon = None;
+        self.core.stop_timer(BACKUP);
+        self.core.stop_timer("schedule");
         self.release_grid_keys();
         self.core.cookies.stop();
         self.core.browsers.stop();

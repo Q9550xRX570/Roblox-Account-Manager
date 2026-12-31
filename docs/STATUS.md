@@ -17,6 +17,8 @@ Keep this short: remove what is finished and settled, the history is in git.
   interfaces (`enable_multi_select`). Everything that joins uses all of them.
 - The page Clients: every open client with its account, game, time, memory and processor, to close it or to join again. It
   only looks while it can be seen.
+- Automatic backup (Settings > Misc): once a day when the accounts have changed, to a chosen folder, the newest five that it
+  made itself are kept. Its password is protected by the Windows account (DPAPI) in `auto_backup.json`.
 - Schedule (menu of the button that joins): presets start and end at times on chosen days while the program is open. Up to
   ten minutes late after the computer was asleep. Only clients are closed that the schedule started since the program is open.
 - Presets start from the menu of the icon next to the clock and from shortcuts on the desktop (`--preset <name>`). When the

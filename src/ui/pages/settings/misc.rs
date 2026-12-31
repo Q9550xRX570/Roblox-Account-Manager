@@ -4,6 +4,7 @@ use crate::core::paths::Locations;
 use crate::features::chromium;
 use crate::ui::app::{App, Core};
 use crate::ui::pages::form::{Form, GAP};
+use crate::ui::style::style;
 use crate::ui::widgets::{Look, area, button};
 
 const BROWSERS: [(&str, &str, &str); 4] = [
@@ -100,6 +101,21 @@ impl Misc {
             You can choose whether accounts that already exist are replaced.";
         if form.wide_button("Import Accounts", |button| button.tip(hint)).clicked() {
             form.core.act(App::choose_backup);
+        }
+        let folder = form.core.auto_backup.folder();
+        let hint = "Save the accounts once a day to a folder you choose, protected by a password.\n\
+            Only when they have changed. The newest five backups are kept.";
+        if let Some(on) = form.check_box("Automatic Backup", folder.is_some(), true, hint) {
+            form.core.act(move |app| app.set_auto_backup(on));
+        }
+        if let Some(folder) = folder {
+            let problem = form.core.backup_problem.clone();
+            if problem.is_empty() {
+                let day = form.core.auto_backup.last_day().unwrap_or_default();
+                form.about_option(&format!("Last one: {day}, in {}", folder.display()));
+            } else {
+                form.words(&format!("The last one did not work: {problem}"), style().warning);
+            }
         }
         let hint = "Permanently delete all saved accounts, settings, and cached data.\nThis action cannot be undone.";
         if form.wide_button("Wipe All Data", |button| button.look(Look::Erase).tip(hint)).clicked() {

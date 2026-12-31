@@ -25,6 +25,7 @@ use crate::accounts::store::AccountStore;
 use crate::core::{Failure, Settings, paths};
 use crate::features::activity::ActivityMonitor;
 use crate::features::anti_afk::AntiAfk;
+use crate::features::auto_backup::AutoBackup;
 use crate::features::auto_rejoin::AutoRejoin;
 use crate::features::avatars::Avatars;
 use crate::features::bitwarden::Bitwarden;
@@ -124,6 +125,9 @@ pub struct Core {
     pub bitwarden: Arc<Bitwarden>,
     pub client_list: Arc<ClientList>,
     pub notices: Notices,
+    pub auto_backup: Arc<AutoBackup>,
+    /// Why the last automatic backup did not work, empty otherwise.
+    pub backup_problem: String,
     pub owners: Arc<Owners>,
     pub activity: Arc<ActivityMonitor>,
     pub auto_rejoin: Arc<AutoRejoin>,
@@ -329,6 +333,8 @@ impl App {
             activity: Arc::new(ActivityMonitor::new(store.clone(), owners.clone())),
             auto_rejoin,
             notices: Notices::default(),
+            auto_backup: Arc::new(AutoBackup::open(data_dir, store.clone())),
+            backup_problem: String::new(),
             client_list: Arc::new(ClientList::new(store.clone(), owners.clone())),
             owners,
             launcher,

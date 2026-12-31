@@ -38,7 +38,7 @@ pub use screen::{
     placement_of, resize_window, restore_size, round_corners, send_input, set_title, show_window, stack_window,
     title_of, window_exists, windows_of, work_area,
 };
-pub use security::{FileLock, NamedMutex, TrustedProgram, is_admin, restart_as_admin, signer_of};
+pub use security::{FileLock, NamedMutex, TrustedProgram, is_admin, protect, restart_as_admin, signer_of, unprotect};
 pub use tray::Tray;
 pub use video::Videos;
 

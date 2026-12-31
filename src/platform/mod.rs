@@ -15,5 +15,5 @@ pub mod tray;
 mod system;
 pub use system::{
     Instance, Videos, active_window, choose_file, copy_secret, hide_console, machine, native_error, open_link,
-    set_program_id, shows_animations, system_name, text_smoothing,
+    protect, set_program_id, shows_animations, system_name, text_smoothing, unprotect,
 };

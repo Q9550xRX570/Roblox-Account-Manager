@@ -16,7 +16,10 @@ use windows::Win32::Foundation::{
     INVALID_HANDLE_VALUE, LocalFree, SetLastError,
 };
 use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
-use windows::Win32::Security::Cryptography::{CERT_NAME_ATTR_TYPE, CertGetNameStringW};
+use windows::Win32::Security::Cryptography::{
+    CERT_NAME_ATTR_TYPE, CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CertGetNameStringW, CryptProtectData,
+    CryptUnprotectData,
+};
 use windows::Win32::Security::WinTrust::{
     WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CACHE_ONLY_URL_RETRIEVAL,
     WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY,
@@ -34,6 +37,37 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, w};
 
 use super::{CREATE_NO_WINDOW, kill_process};
+
+/// Runs a function of Windows that turns some bytes into others.
+fn convert(
+    bytes: &[u8],
+    work: impl FnOnce(&CRYPT_INTEGER_BLOB, &mut CRYPT_INTEGER_BLOB) -> windows::core::Result<()>,
+) -> io::Result<Vec<u8>> {
+    let input = CRYPT_INTEGER_BLOB { cbData: bytes.len() as u32, pbData: bytes.as_ptr().cast_mut() };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    work(&input, &mut output)?;
+    // SAFETY: Windows has given this memory to the program, it is copied before it is freed.
+    unsafe {
+        let result = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+        LocalFree(Some(HLOCAL(output.pbData.cast())));
+        Ok(result)
+    }
+}
+
+/// Encrypts something so only this Windows account can read it.
+pub fn protect(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    // SAFETY: the input is only read and lives until the call returns.
+    convert(bytes, |input, output| unsafe {
+        CryptProtectData(input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, output)
+    })
+}
+
+pub fn unprotect(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    // SAFETY: the input is only read and lives until the call returns.
+    convert(bytes, |input, output| unsafe {
+        CryptUnprotectData(input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, output)
+    })
+}
 
 pub fn is_admin() -> bool {
     // SAFETY: has no requirements.
@@ -322,6 +356,16 @@ impl Drop for TrustedProgram {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protected_bytes_can_be_read_again() {
+        for bytes in [&b"pass word"[..], b""] {
+            let hidden = protect(bytes).unwrap();
+            assert_ne!(hidden, bytes);
+            assert_eq!(unprotect(&hidden).unwrap(), bytes);
+        }
+        assert!(unprotect(b"something else").is_err());
+    }
 
     #[test]
     fn arguments_arrive_unchanged() {
