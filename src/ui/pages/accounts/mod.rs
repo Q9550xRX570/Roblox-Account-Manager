@@ -684,6 +684,15 @@ impl AccountsPage {
             }
             left += width + gap;
         }
+        // The classic list has no room for it, it is in the menu of the accounts as well.
+        if s.modern {
+            let hint = "Make them connections (friends) of one of them";
+            let button = button("Connect").font(font).padding(padding).tip(hint);
+            let width = button.width(ui.painter());
+            if button.show(ui, area(left, inner.min.y, width, inner.height())).clicked() {
+                core.act(App::ask_to_connect);
+            }
+        }
         let place = area(inner.max.x - inner.height() + 6.0, inner.min.y, inner.height(), inner.height());
         let clear = button("").id("clear selection").icon(Icon::Close).look(Look::Flat).tip("Clear the selection");
         if clear.show(ui, place).clicked() {
@@ -717,6 +726,8 @@ impl AccountsPage {
                 send.add(target.name(), action).tip(target.hint());
             }
             menu.sub("Send Together", send);
+            let hint = "The others become connections (friends) of one of them";
+            menu.add("Connect Accounts", Box::new(App::ask_to_connect)).tip(hint);
         }
         menu.add("Edit Note", Box::new(App::ask_for_note));
         let names = targets.clone();
@@ -1034,7 +1045,7 @@ fn friends_button(core: &mut Core, ui: &Ui, corner: Pos2) {
 /// Where the bar for several accounts is.
 fn bar_place(list: Rect) -> Rect {
     if style().modern {
-        let width = list.width().min(440.0);
+        let width = list.width().min(520.0);
         area((list.center().x - width / 2.0).round(), list.max.y - 46.0, width, 42.0)
     } else {
         Rect::from_min_max(pos2(list.min.x + 4.0, list.max.y - 38.0), list.max - vec2(4.0, 4.0))

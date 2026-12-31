@@ -280,6 +280,52 @@ fn ask_presence(user_ids: &[u64], cookie: &str) -> Result<Vec<Value>, Unanswered
     answer.ok_or(Unanswered::NoAnswer)
 }
 
+/// Why a request for a connection did not work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// Both are connected already.
+    Already,
+    Limited,
+    /// Roblox asks whether a person does this, only the website can show that.
+    Check,
+    /// What Roblox says.
+    Other(String),
+}
+
+/// Asks another user for a connection.
+pub fn ask_for_connection(target: u64, cookie: &str) -> Result<(), Refused> {
+    let request = Request::post(format!("https://friends.roblox.com/v1/users/{target}/request-friendship"));
+    connection(&request.json(&json!({"friendshipOriginSourceType": "Unknown"})), cookie)
+}
+
+/// Accepts the request of another user.
+pub fn accept_connection(requester: u64, cookie: &str) -> Result<(), Refused> {
+    let request = Request::post(format!("https://friends.roblox.com/v1/users/{requester}/accept-friend-request"));
+    connection(&request.json(&json!({})), cookie)
+}
+
+fn connection(request: &Request, cookie: &str) -> Result<(), Refused> {
+    let reply = send_with_token(&request.clone().cookie(cookie), cookie).map_err(|problem| match problem {
+        Unanswered::Limited(_) => Refused::Limited,
+        Unanswered::SignedOut => Refused::Other("Roblox refused the cookie, sign in again".into()),
+        Unanswered::NoAnswer => Refused::Other("Roblox did not answer".into()),
+    })?;
+    if reply.ok() {
+        return Ok(());
+    }
+    if reply.header("rblx-challenge-id").is_some() {
+        return Err(Refused::Check);
+    }
+    let answer = reply.json().unwrap_or_default();
+    let error = &answer["errors"][0];
+    Err(match (reply.status, error["code"].as_i64()) {
+        (429, _) => Refused::Limited,
+        (400, Some(5)) => Refused::Already,
+        (401, _) => Refused::Other("Roblox refused the cookie, sign in again".into()),
+        (status, _) => Refused::Other(error["message"].as_str().map_or(format!("HTTP {status}"), str::to_owned)),
+    })
+}
+
 /// Somebody with both names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Named {

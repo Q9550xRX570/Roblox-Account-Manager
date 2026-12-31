@@ -12,6 +12,7 @@ pub mod categories;
 pub mod chromium;
 pub mod client_list;
 pub mod clients;
+pub mod connect;
 pub mod cookies;
 pub mod diagnostics;
 pub mod friends;

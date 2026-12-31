@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::core::Outcome;
+use crate::features::connect;
 use crate::features::games::Game;
 use crate::features::launching::LaunchService;
 use crate::features::multi_roblox;
@@ -11,7 +12,7 @@ use crate::roblox::launch::Destination;
 use crate::roblox::{api, is_place_id, share_link};
 use crate::say;
 use crate::ui::app::App;
-use crate::ui::dialogs::{Friends, GamesSelector, Input, Message, PrivateServers};
+use crate::ui::dialogs::{Choice, Friends, GamesSelector, Input, Message, PrivateServers};
 use crate::ui::pages::Page;
 use crate::ui::pages::accounts::{JoinMode, Together};
 
@@ -217,6 +218,24 @@ impl App {
             return self.core.open(Message::yes_no_cancel("Multi Roblox Is Off", text, answer));
         }
         self.ask_for_target(target, names);
+    }
+
+    /// Asks which of the selected accounts the others connect with.
+    pub fn ask_to_connect(&mut self) {
+        let Some(names) = self.selected_accounts("Please select at least two accounts.") else { return };
+        if names.len() < 2 || names.len() > connect::MOST + 1 {
+            let text = format!("Select 2 to {} accounts, one of them gets the requests.", connect::MOST + 1);
+            return self.core.show_error("Connect Accounts", text);
+        }
+        let text = "The others send a connection request to this account, and it accepts them:";
+        self.core.open(Choice::new("Connect Accounts", text, names.clone(), 0, move |app, index| {
+            let (store, target) = (app.core.store.clone(), names[index].clone());
+            let work = move || connect::connect(&store, &target, &names);
+            app.core.tasks.run("connect accounts", work, |app, result| match result {
+                Ok(text) => app.core.show_info("Connect Accounts", text),
+                Err(failure) => app.core.show_failure(&failure),
+            });
+        }));
     }
 
     fn ask_for_target(&mut self, target: Together, names: Vec<String>) {

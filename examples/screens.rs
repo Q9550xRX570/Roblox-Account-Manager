@@ -269,6 +269,7 @@ fn together(stage: &mut Pictures, name: &str, from: (f32, f32), to: (f32, f32)) 
     stage.save(WindowKey::Main, &format!("{name}_boxes"));
     stage.app.pages.accounts.ticking = false;
     stage.settle();
+    stage.dialog_picture(&format!("{name}_connect"), App::ask_to_connect);
 }
 
 /// The button that joins, with everything it can do.
