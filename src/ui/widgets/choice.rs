@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use egui::{Align2, AsIdSalt, Color32, EventFilter, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, AsIdSalt, Color32, EventFilter, Painter, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::motion::animate;
 use super::{area, tip};
@@ -69,6 +69,22 @@ impl<'a> CheckBox<'a> {
         label(ui, rect, self.caption, self.font, color);
         tip(ui, &response, self.tip);
         changed
+    }
+}
+
+/// Only the box, for controls that handle the mouse themselves.
+pub fn tick(painter: &Painter, center: Pos2, checked: bool) {
+    let s = style();
+    let mark = area((center.x - BOX / 2.0).round(), (center.y - BOX / 2.0).round(), BOX, BOX);
+    let (fill, line) = if checked { (s.accent_bright, s.accent_bright) } else { (s.input, s.line) };
+    if !s.modern {
+        return super::framed(painter, mark, fill, line);
+    }
+    let line = if checked { line } else { s.hover };
+    painter.rect(mark, 4.0, fill, Stroke::new(1.0, line), StrokeKind::Inside);
+    if checked {
+        let points = [vec2(3.8, 7.8), vec2(6.4, 10.4), vec2(11.2, 5.0)].map(|at| mark.min + at);
+        painter.add(egui::Shape::line(points.to_vec(), Stroke::new(1.6, s.on_accent)));
     }
 }
 

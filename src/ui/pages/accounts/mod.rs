@@ -26,10 +26,14 @@ use crate::ui::style::style;
 use crate::ui::text;
 use crate::ui::widgets::{
     Field, Look, Menu, SCROLL_BAR, Scroll, SplitButton, area, button, clipped, combo_field, list_frame, pointer_over,
-    strip, tip,
+    strip, tick, tip,
 };
 
 const RIGHT_PANEL: f32 = 208.0;
+/// Whether several accounts can be selected, with the boxes, the mouse and the keyboard.
+pub const MULTI_SELECT: &str = "enable_multi_select";
+/// Room for the box in front of an account in the classic list.
+const TICK_ROOM: f32 = 22.0;
 /// The Discord server of this program. The logo is only shown when there is one.
 const DISCORD: Option<&str> = None;
 
@@ -389,6 +393,7 @@ impl AccountsPage {
         }
 
         let activity = core.settings.flag("presence_indicator", false);
+        let several = core.settings.flag(MULTI_SELECT, true);
         clipped(ui, "accounts", scroll.view, |ui| {
             let first = cells.nearest(scroll.view.min);
             for (index, row) in rows.iter().enumerate().skip(first) {
@@ -399,9 +404,9 @@ impl AccountsPage {
                 let selected = self.selected.contains(&row.name);
                 let usage = activity.then(|| self.activity.get(&row.name)).flatten();
                 if s.modern {
-                    modern::paint_card(core, ui, place, row, selected, usage);
+                    modern::paint_card(core, ui, place, row, selected, several, usage);
                 } else {
-                    paint_row(core, ui, place, row, selected, usage);
+                    paint_row(core, ui, place, row, selected, several, usage);
                 }
             }
             self.drop_mark(ui, &cells);
@@ -440,7 +445,7 @@ impl AccountsPage {
         if !ui.memory(|memory| memory.has_focus(id)) || core.menu_is_open() {
             return;
         }
-        let several = core.settings.flag("enable_multi_select", false);
+        let several = core.settings.flag(MULTI_SELECT, true);
         ui.memory_mut(|memory| {
             let filter =
                 egui::EventFilter { vertical_arrows: true, horizontal_arrows: columns > 1, ..Default::default() };
@@ -502,7 +507,7 @@ impl AccountsPage {
     ) {
         const HOLD: f64 = 0.2;
         const SLOP: f32 = 8.0;
-        let several = core.settings.flag("enable_multi_select", false);
+        let several = core.settings.flag(MULTI_SELECT, true);
         let (pointer, pressed, down, now, modifiers) = ui.input(|input| {
             (
                 input.pointer.latest_pos(),
@@ -521,6 +526,10 @@ impl AccountsPage {
                 }
                 return;
             };
+            let place = cells.hit(pointer).map(|index| cells.place(index));
+            if several && !modifiers.shift && place.is_some_and(|place| tick_place(place).contains(pointer)) {
+                return self.toggle(&row.name);
+            }
             let on_selection = self.selected.contains(&row.name);
             let selecting = several && (modifiers.command || modifiers.shift);
             if several && modifiers.command {
@@ -921,7 +930,21 @@ impl Copied {
     }
 }
 
-fn paint_row(core: &Core, ui: &Ui, rect: Rect, row: &Row, selected: bool, usage: Option<&Usage>) {
+/// Where a click ticks an account: at the end of a card, in front of an account in the list.
+fn tick_place(cell: Rect) -> Rect {
+    if style().modern { cell.with_min_x(cell.max.x - 34.0) } else { cell.with_max_x(cell.min.x + TICK_ROOM + 6.0) }
+}
+
+fn paint_row(core: &Core, ui: &Ui, rect: Rect, row: &Row, selected: bool, several: bool, usage: Option<&Usage>) {
+    let rect = if several {
+        if selected {
+            ui.painter().rect_filled(rect.with_max_x(rect.min.x + TICK_ROOM), 0.0, style().select);
+        }
+        tick(ui.painter(), pos2(rect.min.x + 17.0, rect.center().y), selected);
+        rect.with_min_x(rect.min.x + TICK_ROOM)
+    } else {
+        rect
+    };
     let line = AccountRow::new(core, ui, rect, &row.user_id, selected, row.flagged);
     let s = &line.style;
     if usage.is_some() {

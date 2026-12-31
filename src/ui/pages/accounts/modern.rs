@@ -13,7 +13,7 @@ use crate::ui::icons::Icon;
 use crate::ui::pages::modern::{self, FromRight, NAME, SMALL, several};
 use crate::ui::style::style;
 use crate::ui::text::{self, Elide};
-use crate::ui::widgets::{Field, Menu, SplitButton, area, button, clipped, combo_field, tip};
+use crate::ui::widgets::{Field, Menu, SplitButton, area, button, clipped, combo_field, tick, tip};
 
 impl AccountsPage {
     /// The whole page, below its name.
@@ -222,7 +222,15 @@ fn recent_menu(games: &[Game]) -> Menu<Action> {
     menu
 }
 
-pub(super) fn paint_card(core: &Core, ui: &Ui, rect: Rect, row: &Row, selected: bool, usage: Option<&Usage>) {
+pub(super) fn paint_card(
+    core: &Core,
+    ui: &Ui,
+    rect: Rect,
+    row: &Row,
+    selected: bool,
+    several: bool,
+    usage: Option<&Usage>,
+) {
     let s = style();
     let response = ui.interact(rect, ui.scope_id().with(("card", &row.name)), Sense::hover());
     ui.painter().add(modern::card(rect, selected, response.contains_pointer()));
@@ -249,7 +257,10 @@ pub(super) fn paint_card(core: &Core, ui: &Ui, rect: Rect, row: &Row, selected: 
     };
     let badge = if row.plus { 20.0 } else { 0.0 };
     let left = picture.max.x + 11.0;
-    let right = rect.max.x - 10.0;
+    let right = rect.max.x - if several { 34.0 } else { 10.0 };
+    if several {
+        tick(&painter, pos2(rect.max.x - 20.0, rect.center().y), selected);
+    }
     // Without a second line the name is in the middle.
     let top = rect.center().y - if label.is_empty() { 8.0 } else { 17.0 };
     let line = Rect::from_min_max(pos2(left, top), pos2(right - badge, top + 16.0));
@@ -450,5 +461,37 @@ mod tests {
         stage.click((700.0, 560.0 - 3.0 - 23.0 - 5.0 - 12.0));
         assert_eq!(stage.app.pages.accounts.user, "First");
         assert!(stage.titles().is_empty(), "picking does not join yet");
+    }
+
+    #[test]
+    fn several_accounts_are_selected_with_boxes_or_like_files() {
+        for interface in Interface::ALL {
+            let folder = tempfile::tempdir().unwrap();
+            let mut stage = stage(folder.path());
+            stage.app.set_interface(interface);
+            stage.settle();
+            // The box and another place of an account.
+            let places = |index: usize| match interface {
+                Interface::Classic => {
+                    let y = 164.0 + 28.0 * index as f32;
+                    [pos2(198.0, y), pos2(300.0, y)]
+                }
+                Interface::Modern => {
+                    let card = pos2(245.0 + NEXT * index as f32, 163.0);
+                    [card + vec2(214.0, 0.0), card + vec2(60.0, 0.0)]
+                }
+            };
+            stage.click(places(2)[0]);
+            assert_eq!(selected(&mut stage), ["A", "C"], "{interface:?}");
+            stage.click(places(0)[0]);
+            assert_eq!(selected(&mut stage), ["C"]);
+            stage.click(places(1)[1]);
+            assert_eq!(selected(&mut stage), ["B"], "a click beside the box selects one");
+
+            // Without the setting there is only one.
+            stage.app.core.save_setting(super::super::MULTI_SELECT, false);
+            stage.click(places(2)[0]);
+            assert_eq!(selected(&mut stage), ["C"]);
+        }
     }
 }
