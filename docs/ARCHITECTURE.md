@@ -26,7 +26,7 @@ are in `features/diagnostics.rs` and used everywhere, and `platform` returns `ui
    interface and the colors of the theme itself, `App` does not exist yet.
 4. `ui/host.rs` runs the event loop with `Program` (`ui/program.rs`), which goes from the password window to `App`.
    The main window is the first one after that, nothing is shown while the services start. The host paints a window
-   before it becomes visible, so none is ever empty.
+   before it becomes visible and shows the same frame again right after, because Windows forgets the hidden one.
 5. `App::start_services` (`ui/actions/services.rs`) starts what the settings ask for, `stop_services` ends it and undoes
    changes at Windows or Roblox. Both have to know every service.
 6. `ui/pages/setup.rs` is the first page while `is_needed` says so: it asks for the interface, with a picture of each

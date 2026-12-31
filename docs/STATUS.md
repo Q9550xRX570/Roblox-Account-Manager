@@ -23,7 +23,8 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Browser sign-in (`src/features/browser`) was only tried with headless Chromium. Chrome and Edge use the same protocol,
   Firefox uses WebDriver BiDi and was never tried.
 - The start without the loading screen on real Windows: the main window has to come to the front and take the keyboard,
-  also after the password window. It does in Wine.
+  also after the password window, and must not flash white. In Wine it does the first two, and what is behind it can be
+  seen for about 30 ms before its contents.
 - Video backgrounds (`src/platform/windows/video.rs`) and showing the window again from the tray, by a person on real
   Windows. Wine can not play the test video, the test in that file runs in GitHub Actions.
 - Backgrounds with a picture or video together with Modern.
@@ -47,6 +48,9 @@ Keep this short: remove what is finished and settled, the history is in git.
 - A new way for other programs to control this one, in place of the WebSocket server.
 
 ## Measured
+
+From the start of the program to the main window: 0.30 s, with the loading screen it was 0.87 s. From the password to
+the main window: 0.08 s instead of 0.68 s (development build, Wine, cloud machine).
 
 Drawing one frame of 1000 x 620 took 0.6 to 1.1 ms in Classic and 2.5 to 3.8 ms in Modern (development build, cloud
 machine). Frames are only drawn when something changes. GitHub Actions fails when the idle program uses more than 2 s of
