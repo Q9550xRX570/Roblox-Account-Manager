@@ -47,8 +47,10 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Round corners of the Modern windows, Windows 11 cuts them. Wine and the pictures do not show them, Windows 10 has none.
 - The login page when Roblox is overloaded ("priority shed"): it is loaded again up to five times within a minute. Only
   tried with an own server.
-- Filling in the login page of Roblox: it stayed empty for the user once, probably because the page moved on to `/tr/login`.
+- Filling in the login page of Roblox: Roblox shows two different ones. The newer one, with buttons for Google and
+  Apple, has other names, there the fields are found by their place. The page itself was only seen in a picture.
   It is filled in until it stays, and sent once. The console says so when it does not work.
+- After a login by hand the account is added on whatever page Roblox shows next. Before only some pages counted.
 - The check "are you a person" of Roblox at a second login ended on a 404 page (`/tr/captcha_close`), seen by the user. The
   login page is opened and filled in again then, the user presses the button. Not tried with Roblox. Never get around the check.
 - Video backgrounds (`src/platform/windows/video.rs`) and showing the window again from the tray, by a person on real

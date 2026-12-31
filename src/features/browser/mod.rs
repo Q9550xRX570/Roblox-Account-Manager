@@ -106,14 +106,31 @@ fn ends_check(url: &str) -> bool {
     rest.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/').rsplit('/').next() == Some("captcha_close")
 }
 
-/// The parts of the login page, by their names and by what they are.
+/// The parts of the login page. Roblox shows people different ones, and the newer one does not have the known names.
+/// There the field in front of the password is the one for the user, and the first button with words behind it is the
+/// one that signs in.
 const FORM: &str = "
-    var pass = document.getElementById('login-password') || document.querySelector('input[type=password]');
-    var user = document.getElementById('login-username')
-        || document.querySelector('input[autocomplete~=username], input[name=username]');
+    function seen(element) { return element.getClientRects().length > 0; }
+    function behind(one, other) { return one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING; }
+    var inputs = Array.from(document.querySelectorAll('input')).filter(seen);
+    var pass = document.getElementById('login-password')
+        || inputs.find(function(input) { return input.type === 'password'; })
+        || inputs.find(function(input) { return /current-password/.test(input.autocomplete); });
+    var user = document.getElementById('login-username') || pass && inputs.filter(function(input) {
+        return input !== pass && /^(text|email|tel)$/.test(input.type)
+            && behind(input, pass) && !input.closest('header, nav, [role=search]');
+    }).pop();
     var button = document.getElementById('login-button')
-        || pass && pass.form && pass.form.querySelector('button[type=submit]');
+        || pass && Array.from(document.querySelectorAll('button, [role=button]')).find(function(one) {
+            return seen(one) && behind(pass, one) && one.textContent.trim() !== '';
+        });
+    var works = button && !button.disabled && button.getAttribute('aria-disabled') !== 'true';
 ";
+/// What a login page looks like that could not be filled in, without anything that was typed.
+const DESCRIBE: &str = "[location.pathname].concat(Array.from(document.querySelectorAll('input')).slice(0, 12)
+    .map(function(input) {
+        return [input.type, input.id, input.name, input.autocomplete, input.value ? 'written' : 'empty'].join('/');
+    })).join(' ')";
 
 /// Writes into empty fields of the login page. Answers `ready` when both are written and the button works, `filled`
 /// when it is not that far, and `absent` or `other` when there is nothing to do.
@@ -125,7 +142,7 @@ fn fill_script(username: &str, password: &str) -> String {
         {FORM}
         if (!user || !pass) return 'absent';
         var name = {username}, word = {password};
-        if (user.value === name && pass.value === word) return button && !button.disabled ? 'ready' : 'filled';
+        if (user.value === name && pass.value === word) return works ? 'ready' : 'filled';
         var isOwn = (user.value === '' || user.value === name) && (pass.value === '' || pass.value === word);
         // Later the user has emptied them, to write something else.
         window.ramSince = window.ramSince || Date.now();
@@ -178,7 +195,8 @@ impl Filling {
         }
         if !self.submitted && !self.warned && self.since.elapsed() >= Duration::from_secs(20) {
             self.warned = true;
-            say!("[WARNING] The login page could not be filled in, its state is {state}. Please sign in by hand.");
+            let page = session.evaluate(DESCRIBE).unwrap_or_default();
+            say!("[WARNING] The login page could not be filled in, please sign in by hand. State {state}, page {page}");
         }
         Ok(())
     }
@@ -351,6 +369,7 @@ impl Browsers {
         })()";
         let deadline = Instant::now() + LOGIN_TIME;
         let mut stranded: Option<Instant> = None;
+        let (mut looked, mut refused, mut refusals) = (Instant::now(), None, 0);
         while Instant::now() < deadline {
             match session.evaluate(LOOK) {
                 Ok(page) => {
@@ -361,6 +380,20 @@ impl Browsers {
                         && let Ok(Some(cookie)) = session.cookie(COOKIE)
                     {
                         return Ok(cookie);
+                    }
+                    // Roblox can go on to any page after the login, so the cookie counts. It is tried on other pages.
+                    if looked.elapsed() >= Duration::from_secs(1) {
+                        looked = Instant::now();
+                        if let Ok(Some(cookie)) = session.cookie(COOKIE)
+                            && refused.as_ref() != Some(&cookie)
+                        {
+                            if api::authenticated_user(&cookie).is_some() {
+                                return Ok(cookie);
+                            }
+                            // Once more later, Roblox can need a moment.
+                            refused = (refusals >= 5).then_some(cookie);
+                            refusals = if refused.is_some() { 0 } else { refusals + 1 };
+                        }
                     }
                     if !ends_check(page[0].as_str().unwrap_or_default()) {
                         stranded = None;
@@ -560,6 +593,14 @@ mod tests {
             <script>setTimeout(function() {\
                 document.querySelectorAll('input').forEach(function(field) { field.value = ''; });\
             }, 300);</script>";
+        // Neither known names nor a form, a search and an eye in the field, like the newer page of Roblox.
+        const NEWER: &str = "<header><input type=text placeholder=search><button>Sign Up</button></header>\
+            <div><label>User</label><input id=r1 type=text><label>Password</label><input id=r2 type=password>\
+            <button aria-label=eye><svg></svg></button><button id=go disabled>Sign In</button>\
+            <button>Google</button><button>Apple</button></div>\
+            <script>var go = document.getElementById('go'), one = document.getElementById('r1');\
+                document.getElementById('r2').oninput = function() { go.disabled = !(one.value && this.value); };\
+                go.onclick = function() { window.sent = (window.sent || 0) + 1; };</script>";
         let program = PathBuf::from("/opt/pw-browsers/chromium");
         if cfg!(windows) || !program.exists() {
             return;
@@ -568,18 +609,20 @@ mod tests {
             "/login" => FIRST,
             "/tr/login" => SECOND,
             "/plain/login" => FIELDS,
+            "/new/login" => NEWER,
             _ => "",
         });
         let browser = Browser { label: "Chromium", program, is_firefox: false };
         let mut session = Session::start(&browser, &["--headless", "--no-sandbox", "--no-proxy-server"]).unwrap();
-        for path in ["/login", "/plain/login"] {
+        for path in ["/login", "/new/login", "/plain/login"] {
             session.open(&format!("{address}{path}")).unwrap();
             let mut filling = Filling::new("a'\"b", "</script>\\");
             for _ in 0..30 {
                 filling.look(&mut session).unwrap();
                 thread::sleep(Duration::from_millis(100));
             }
-            let state = "Array.from(document.querySelectorAll('input')).map(function(field) { return field.value; })
+            let state = "Array.from(document.querySelectorAll('input:not([placeholder])'))
+                .map(function(field) { return field.value; })
                 .concat(window.sent)";
             assert_eq!(session.evaluate(state).unwrap(), serde_json::json!(["a'\"b", "</script>\\", 1]), "{path}");
         }
@@ -631,5 +674,31 @@ mod tests {
         assert_eq!(session.evaluate("!!document.getElementById('login-username')").unwrap(), true);
         session.open(&address).unwrap();
         assert_eq!(browsers.wait_until_ready(&mut session, &[0]).unwrap_err().code, "ROBLOX_BUSY");
+    }
+
+    /// Uses the browser of the development machine. Without one there is nothing to test.
+    #[test]
+    fn a_login_counts_on_every_page() {
+        use crate::net::testing::{reply, set};
+        let program = PathBuf::from("/opt/pw-browsers/chromium");
+        if cfg!(windows) || !program.exists() {
+            return;
+        }
+        let address = serve(|_| "<p>charts</p>");
+        let folder = tempfile::tempdir().unwrap();
+        let store = Arc::new(AccountStore::open(folder.path(), None).unwrap());
+        let browsers = Browsers::new(folder.path(), store, Settings::new(folder.path()));
+        let browser = Browser { label: "Chromium", program, is_firefox: false };
+        let mut session = Session::start(&browser, &["--headless", "--no-sandbox", "--no-proxy-server"]).unwrap();
+        session.open(&format!("{address}/tr/charts")).unwrap();
+        session.set_cookie(COOKIE, "signed in").unwrap();
+        // The first answer is too early.
+        let asked = std::cell::Cell::new(0);
+        set(move |_| {
+            asked.set(asked.get() + 1);
+            if asked.get() == 1 { reply(401, "") } else { reply(200, r#"{"id": 7, "name": "Somebody"}"#) }
+        });
+        let mut password = String::new();
+        assert_eq!(browsers.wait_for_cookie(&mut session, &mut password, None).unwrap(), "signed in");
     }
 }
