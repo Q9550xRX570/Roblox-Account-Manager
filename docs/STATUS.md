@@ -47,6 +47,8 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Round corners of the Modern windows, Windows 11 cuts them. Wine and the pictures do not show them, Windows 10 has none.
 - The login page when Roblox is overloaded ("priority shed"): it is loaded again up to five times within a minute. Only
   tried with an own server.
+- The check "are you a person" of Roblox at a second login ended on a 404 page (`/tr/captcha_close`), seen by the user. The
+  login page is opened and filled in again then, the user presses the button. Not tried with Roblox. Never get around the check.
 - Video backgrounds (`src/platform/windows/video.rs`) and showing the window again from the tray, by a person on real
   Windows. Wine can not play the test video, the test in that file runs in GitHub Actions.
 - Backgrounds with a picture or video together with Modern.

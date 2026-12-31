@@ -433,7 +433,10 @@ mod tests {
                  <button id=login-button onclick='window.clicked=1'>x</button>",
             )
             .unwrap();
-        session.run(&super::super::login_script("a'\"b", "</script>\\")).unwrap();
+        session.run(&super::super::login_script("a'\"b", "</script>\\", false)).unwrap();
+        thread::sleep(Duration::from_millis(500));
+        assert_eq!(session.evaluate("window.clicked || 0").unwrap(), 0, "only filled in");
+        session.run(&super::super::login_script("a'\"b", "</script>\\", true)).unwrap();
         thread::sleep(Duration::from_millis(900));
         let values = "['login-username', 'login-password']
             .map(function(id) { return document.getElementById(id).value; }).concat(window.clicked)";

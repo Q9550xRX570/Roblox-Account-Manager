@@ -66,6 +66,8 @@ impl Drop for Open<'_> {
 /// One browser window in which somebody signs in.
 struct SignIn {
     script: String,
+    /// Fills the page in again without signing in, after Roblox has asked whether somebody is a person.
+    refill: String,
     /// Saved unless another one is typed.
     password: String,
     /// Which of several windows it is.
@@ -98,6 +100,12 @@ fn is_signed_in(url: &str) -> bool {
         && PAGES.iter().any(|page| path.contains(page))
 }
 
+/// Whether a page is the last one of the check for people. Roblox shows an error there in some languages.
+fn ends_check(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://www.roblox.com/") else { return false };
+    rest.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/').rsplit('/').next() == Some("captcha_close")
+}
+
 /// Shared by the scripts that fill in fields.
 const FILL: &str = "
     function fill(element, value) {
@@ -107,7 +115,8 @@ const FILL: &str = "
     }
 ";
 
-fn login_script(username: &str, password: &str) -> String {
+/// Fills in the login page. Presses the button only when it `submits`.
+fn login_script(username: &str, password: &str, submits: bool) -> String {
     let [username, password] = [username, password].map(|text| Value::from(text).to_string());
     format!(
         "{FILL}
@@ -118,7 +127,7 @@ fn login_script(username: &str, password: &str) -> String {
         if (user && pass && button) {{
             fill(user, {username});
             fill(pass, {password});
-            setTimeout(function() {{ button.click(); }}, 300);
+            if ({submits}) setTimeout(function() {{ button.click(); }}, 300);
         }} else if (left > 0) {{
             setTimeout(function() {{ attempt(left - 1); }}, 250);
         }}
@@ -230,7 +239,7 @@ impl Browsers {
         }
 
         let mut password = order.password;
-        let cookie = self.wait_for_cookie(&mut session, &mut password)?;
+        let cookie = self.wait_for_cookie(&mut session, &mut password, &order.refill)?;
         let mut user = None;
         // Nobody wants to sign in again because Roblox was busy for a moment.
         for pause in [1, 2, 4, 8, 0] {
@@ -271,14 +280,15 @@ impl Browsers {
             }
         }
         if let Ok(Value::Bool(true)) = session.evaluate(IS_BUSY) {
-            let text = "Roblox has too much to do right now and does not show its login page. Try again in a few minutes.";
+            let text =
+                "Roblox has too much to do right now and does not show its login page. Try again in a few minutes.";
             return Err(Failure::new("ROBLOX_BUSY", "Roblox Is Busy", text).retryable());
         }
         Ok(())
     }
 
     /// Also keeps the password that is typed, so it can be saved with the account.
-    fn wait_for_cookie(&self, session: &mut Session, password: &mut String) -> Outcome<String> {
+    fn wait_for_cookie(&self, session: &mut Session, password: &mut String, refill: &str) -> Outcome<String> {
         const LOOK: &str = "(function() {
             var field = ['login-password', 'signup-password', 'signup-v2-password', 'password']
                 .map(function(id) { return document.getElementById(id); })
@@ -286,6 +296,7 @@ impl Browsers {
             return [location.href, field ? field.value : ''];
         })()";
         let deadline = Instant::now() + LOGIN_TIME;
+        let mut stranded: Option<Instant> = None;
         while Instant::now() < deadline {
             match session.evaluate(LOOK) {
                 Ok(page) => {
@@ -296,6 +307,25 @@ impl Browsers {
                         && let Ok(Some(cookie)) = session.cookie(COOKIE)
                     {
                         return Ok(cookie);
+                    }
+                    if !ends_check(page[0].as_str().unwrap_or_default()) {
+                        stranded = None;
+                    } else if stranded.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(3) {
+                        stranded = None;
+                        // The check can have worked although its last page is missing.
+                        if let Ok(Some(cookie)) = session.cookie(COOKIE) {
+                            return Ok(cookie);
+                        }
+                        say!("[WARNING] The check of Roblox ended on a missing page, the login page is opened again.");
+                        if let Err(Problem::Closed) = session.open(LOGIN) {
+                            return Err(closed());
+                        }
+                        // The user presses the button, so nothing is tried again and again.
+                        if !refill.is_empty()
+                            && let Err(Problem::Closed) = session.run(refill)
+                        {
+                            return Err(closed());
+                        }
                     }
                 }
                 Err(Problem::Closed) => return Err(closed()),
@@ -311,7 +341,13 @@ impl Browsers {
     }
 
     pub fn add_account(&self, javascript: &str) -> Outcome<String> {
-        let order = SignIn { script: javascript.to_owned(), password: String::new(), index: 0, count: 1 };
+        let order = SignIn {
+            script: javascript.to_owned(),
+            refill: String::new(),
+            password: String::new(),
+            index: 0,
+            count: 1,
+        };
         self.sign_in(&self.find()?, order)
     }
 
@@ -325,8 +361,8 @@ impl Browsers {
         let slots = self.settings.integer("import_browser_count", MOST_BROWSERS as i64, 1..=MOST_BROWSERS as i64);
         let order = |index: usize, slot, count| {
             let (username, password) = &pairs[index];
-            let script = login_script(username, password);
-            SignIn { script, password: password.clone(), index: slot, count }
+            let [script, refill] = [true, false].map(|submits| login_script(username, password, submits));
+            SignIn { script, refill, password: password.clone(), index: slot, count }
         };
         let (names, failure) = self.sign_in_all(&browser, pairs.len(), slots as usize, order);
         if names.is_empty() {
@@ -431,8 +467,18 @@ mod tests {
     }
 
     #[test]
+    fn the_last_page_of_the_check_is_known() {
+        for url in ["https://www.roblox.com/tr/captcha_close?state=a/b", "https://www.roblox.com/captcha_close/"] {
+            assert!(ends_check(url), "{url}");
+        }
+        for url in ["https://www.roblox.com/tr/login?x=captcha_close", "https://example.com/captcha_close", ""] {
+            assert!(!ends_check(url), "{url}");
+        }
+    }
+
+    #[test]
     fn texts_cannot_leave_their_place_in_a_script() {
-        let script = login_script("a'\"b", "x\\\"); alert(1); (\"");
+        let script = login_script("a'\"b", "x\\\"); alert(1); (\"", true);
         assert!(script.contains(r#"fill(user, "a'\"b");"#));
         assert!(script.contains(r#"fill(pass, "x\\\"); alert(1); (\"");"#));
     }
