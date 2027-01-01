@@ -118,7 +118,7 @@ pub struct Core {
     pub presets: Arc<Presets>,
     pub schedule: Schedule,
     /// Since when presets run that the schedule has started, and their accounts.
-    pub scheduled: HashMap<String, (f64, Vec<String>)>,
+    pub scheduled: HashMap<String, Vec<String>>,
     pub launcher: Arc<LaunchService>,
     pub cookies: Arc<CookieChecker>,
     pub avatars: Arc<Avatars>,

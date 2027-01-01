@@ -125,8 +125,19 @@ impl App {
 
     /// Starts a game. Without a place the private server link has to name it.
     pub(super) fn join(&mut self, names: Vec<String>, place_id: String, private_server: String) {
+        self.join_for(None, names, place_id, private_server);
+    }
+
+    /// Like [`Self::join`], for a preset of the schedule when it has a name.
+    pub(super) fn join_for(
+        &mut self,
+        preset: Option<String>,
+        names: Vec<String>,
+        place_id: String,
+        private_server: String,
+    ) {
         if !place_id.is_empty() {
-            return self.join_known(names, place_id.clone(), private_server, place_id);
+            return self.join_known(preset, names, place_id.clone(), private_server, place_id);
         }
         let cookie = names.first().and_then(|name| self.core.store.get(name)).map(|account| account.cookie);
         let link = private_server.clone();
@@ -134,7 +145,7 @@ impl App {
             "resolve server",
             move || share_link::resolve(&link, cookie.as_deref()),
             move |app, target| match target {
-                Some(target) => app.join_known(names, String::new(), private_server, target.place_id),
+                Some(target) => app.join_known(preset, names, String::new(), private_server, target.place_id),
                 None => app.core.show_error(
                     "Invalid Private Server",
                     "Could not resolve a Place ID from the Private Server Link.",
@@ -143,7 +154,14 @@ impl App {
         );
     }
 
-    fn join_known(&mut self, names: Vec<String>, place_id: String, private_server: String, shown: String) {
+    fn join_known(
+        &mut self,
+        preset: Option<String>,
+        names: Vec<String>,
+        place_id: String,
+        private_server: String,
+        shown: String,
+    ) {
         match names.as_slice() {
             [name] => say!("[INFO] Joining place {shown} for {name}"),
             _ => say!("[INFO] Joining place {shown} for {} accounts", names.len()),
@@ -152,7 +170,9 @@ impl App {
         let target = Destination { place_id, private_server, job_id: String::new() };
         self.start_launch(
             names,
-            Box::new(move |service, names| service.launch_all("join_place", "Joined", names, &target)),
+            Box::new(move |service, names| {
+                service.launch_for(preset.as_deref(), "join_place", "Joined", names, &target)
+            }),
         );
         let recent = self.core.recent.clone();
         let limit = self.core.settings.integer("max_recent_games", 10, 5..=50) as usize;
@@ -316,15 +336,19 @@ impl App {
     }
 
     pub(super) fn start_home(&mut self, names: Vec<String>) {
+        self.start_home_for(None, names);
+    }
+
+    pub(super) fn start_home_for(&mut self, preset: Option<String>, names: Vec<String>) {
         match names.as_slice() {
             [name] => say!("[INFO] Launching Roblox Home for {name}"),
             _ => say!("[INFO] Launching Roblox Home for {} accounts", names.len()),
         }
         self.start_launch(
             names,
-            Box::new(|service, names| {
+            Box::new(move |service, names| {
                 let home = Destination::default();
-                service.launch_all("launch_home", "Launched Roblox Home for", names, &home)
+                service.launch_for(preset.as_deref(), "launch_home", "Launched Roblox Home for", names, &home)
             }),
         );
     }

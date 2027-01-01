@@ -20,14 +20,36 @@ const STOPS_BATCH: [&str; 2] = ["MULTI_ROBLOX_NOT_READY", "MULTI_ROBLOX_STOPPED"
 
 type Check = Box<dyn Fn() -> Outcome + Send + Sync>;
 
+/// Who starts an account.
+#[derive(Clone, Copy)]
+enum By<'a> {
+    User,
+    /// The schedule, with the name of its preset.
+    Schedule(&'a str),
+    /// Auto-Rejoin, for whoever was the last one.
+    Rejoin,
+}
+
+/// A client that belongs to the schedule.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scheduled {
+    pub user_id: String,
+    /// The number in the command line of the client.
+    pub tracker: String,
+    /// When it was launched, in seconds since 1970.
+    pub time: f64,
+}
+
 pub struct LaunchService {
     store: Arc<AccountStore>,
     settings: Settings,
     turn: Mutex<()>,
     /// Several accounts that are started one after the other. Ends itself when all of them are started.
     batches: Mutex<Vec<Stop>>,
-    /// Where the accounts went the last time, and when.
-    targets: Mutex<HashMap<String, (f64, Destination)>>,
+    /// Where the accounts went the last time, when, and the number of the launch.
+    targets: Mutex<HashMap<String, (f64, Destination, String)>>,
+    /// The last launch for the schedule, by preset and account.
+    scheduled: Mutex<HashMap<(String, String), Scheduled>>,
     /// Waits until Multi Roblox allows another client.
     pub gate: Check,
     /// Writes the saved Roblox settings.
@@ -51,8 +73,8 @@ impl LaunchService {
     pub fn new(store: Arc<AccountStore>, settings: Settings) -> Self {
         let nothing = || -> Check { Box::new(|| Ok(())) };
         let (turn, batches) = (Mutex::new(()), Mutex::default());
-        let (targets, limits) = (Mutex::default(), None);
-        Self { store, settings, turn, batches, targets, gate: nothing(), prepare: nothing(), limits }
+        let (targets, scheduled, limits) = (Mutex::default(), Mutex::default(), None);
+        Self { store, settings, turn, batches, targets, scheduled, gate: nothing(), prepare: nothing(), limits }
     }
 
     fn batches(&self) -> MutexGuard<'_, Vec<Stop>> {
@@ -91,7 +113,12 @@ impl LaunchService {
         }
     }
 
+    /// Starts an account again, for Auto-Rejoin.
     pub fn launch(&self, username: &str, target: &Destination) -> Outcome<Launched> {
+        self.start(username, target, By::Rejoin)
+    }
+
+    fn start(&self, username: &str, target: &Destination, by: By) -> Outcome<Launched> {
         let _turn = self.turn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         (self.gate)()?;
         let Some(account) = self.store.get(username) else {
@@ -111,19 +138,62 @@ impl LaunchService {
         let started = launch::launch(username, &account.cookie, target, &self.launcher())?;
         // Roblox accepted the cookie for this launch, so it works.
         let mut targets = self.targets.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        targets.insert(username.to_owned(), (started.time, target.clone()));
+        let last = (started.time, target.clone(), started.tracker.clone());
+        let before = targets.insert(username.to_owned(), last).map(|(.., tracker)| tracker);
         drop(targets);
         let user_id = self.store.record_launch(username, &account.cookie, &started.tracker, started.time);
+        let launch = Scheduled { user_id: user_id.clone(), tracker: started.tracker.clone(), time: started.time };
+        let mut scheduled = self.scheduled();
+        match by {
+            By::User => {}
+            By::Schedule(preset) => _ = scheduled.insert((preset.to_owned(), username.to_owned()), launch),
+            By::Rejoin => {
+                let is_same = |name: &str, last: &Scheduled| name == username && before.as_ref() == Some(&last.tracker);
+                let same = scheduled.iter_mut().filter(|((_, name), last)| is_same(name, last));
+                same.for_each(|(_, last)| *last = launch.clone());
+            }
+        }
+        drop(scheduled);
         Ok(Launched { started, user_id })
+    }
+
+    fn scheduled(&self) -> MutexGuard<'_, HashMap<(String, String), Scheduled>> {
+        self.scheduled.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ends a preset of the schedule. Returns its launch of each account, and whether the account was not launched by
+    /// somebody else after it.
+    pub fn end_scheduled(&self, preset: &str) -> Vec<(String, Scheduled, bool)> {
+        let ended: Vec<_> = self.scheduled().extract_if(|(name, _), _| name == preset).collect();
+        let targets = self.targets.lock().unwrap_or_else(PoisonError::into_inner);
+        let ended = ended.into_iter().map(|((_, username), launch)| {
+            let is_last = targets.get(&username).is_none_or(|(.., tracker)| *tracker == launch.tracker);
+            (username, launch, is_last)
+        });
+        ended.collect()
     }
 
     /// When this program has started an account the last time, and where it went.
     pub fn last_target(&self, username: &str) -> Option<(f64, Destination)> {
-        self.targets.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(username).cloned()
+        let targets = self.targets.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        targets.get(username).map(|(time, target, _)| (*time, target.clone()))
     }
 
     /// Starts one account after the other. `action` begins the summary, for example "Joined".
     pub fn launch_all(&self, task: &str, action: &str, usernames: &[String], target: &Destination) -> Outcome {
+        self.launch_for(None, task, action, usernames, target)
+    }
+
+    /// Like [`Self::launch_all`], for a preset of the schedule when it has a name.
+    pub fn launch_for(
+        &self,
+        preset: Option<&str>,
+        task: &str,
+        action: &str,
+        usernames: &[String],
+        target: &Destination,
+    ) -> Outcome {
+        let by = preset.map_or(By::User, By::Schedule);
         let sorted = self.limits.as_ref().map(|limits| limits.sorted(usernames));
         let usernames = sorted.as_deref().unwrap_or(usernames);
         let mut failures: Vec<(&String, Failure)> = Vec::new();
@@ -134,7 +204,7 @@ impl LaunchService {
             self.batches().push(batch.0.clone());
         }
         for (index, username) in usernames.iter().enumerate() {
-            match self.launch(username, target) {
+            match self.start(username, target, by) {
                 Ok(_) => {
                     say!("[SUCCESS] {task} {username}: OK");
                     worked += 1;
@@ -345,6 +415,36 @@ mod tests {
         assert!(failure.detail.ends_with("gone: ACCOUNT_NOT_FOUND - The account 'gone' is no longer available."));
         let single = service.launch_all("join", "Joined", &names(&["gone"]), &Destination::default());
         assert_eq!(single.unwrap_err().code, "ACCOUNT_NOT_FOUND");
+    }
+
+    #[test]
+    fn the_schedule_knows_its_own_launches() {
+        let folder = tempfile::tempdir().unwrap();
+        let world = crate::platform::fake::World::new(folder.path());
+        world.install_roblox(100);
+        let service = service(folder.path());
+        for name in ["A", "B"] {
+            let record = serde_json::json!({"cookie": name, "user_id": if name == "A" { 11 } else { 22 }});
+            service.store.insert(name, record.as_object().unwrap().clone(), false).unwrap();
+        }
+        set(|request| {
+            let has_token = request.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("x-csrf-token"));
+            let (status, name) = if has_token { (200, "rbx-authentication-ticket") } else { (403, "x-csrf-token") };
+            crate::net::testing::reply_with(status, name, "T")
+        });
+        let game = Destination { place_id: "1".into(), ..Destination::default() };
+        let number = |name: &str| service.targets.lock().unwrap()[name].2.clone();
+        service.launch_for(Some("Night"), "join", "Joined", &names(&["A", "B"]), &game).unwrap();
+        // Auto-Rejoin goes on with the session of the schedule. What the user starts afterwards is another one.
+        service.launch("A", &game).unwrap();
+        let (rejoined, first) = (number("A"), number("B"));
+        service.launch_all("join", "Joined", &names(&["B"]), &game).unwrap();
+        service.launch("B", &game).unwrap();
+        let mut ended = service.end_scheduled("Night");
+        ended.sort_by(|(a, ..), (b, ..)| a.cmp(b));
+        let ended: Vec<_> = ended.iter().map(|(name, launch, last)| (name.as_str(), &launch.tracker, *last)).collect();
+        assert_eq!(ended, [("A", &rejoined, true), ("B", &first, false)]);
+        assert!(service.end_scheduled("Night").is_empty());
     }
 
     #[test]

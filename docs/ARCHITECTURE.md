@@ -68,7 +68,10 @@ Every start of a game goes through `features/launching.rs`, one client at a time
 2. `prepare`: the saved Roblox settings are written.
 3. `roblox/launch.rs` gets a ticket with the cookie and starts the chosen launcher.
 4. The store remembers the launch. `features/clients.rs` (`Owners`) finds out from it and from the logs of Roblox which
-   client belongs to which account. Headless Manager, window titles, activity and Auto-Rejoin depend on that.
+   client belongs to which account. Headless Manager, window titles, activity and Auto-Rejoin depend on that. A client
+   that was started outside of the program is only a guess at first: close or hide it only with `Owner::is_sure`.
+5. Launches of the schedule are remembered with their number (`Scheduled`), so its end closes them and no others.
+   Auto-Rejoin goes on with the session of whoever has launched last.
 
 ## Cookies
 

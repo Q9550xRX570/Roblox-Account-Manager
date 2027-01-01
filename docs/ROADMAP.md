@@ -23,21 +23,15 @@ its folder, Handle64 needs the signature of its maker, logs hide cookies and pas
 
 ## Problems found in January 2027
 
-All code was read. The three critical ones are fixed: renewed cookies, a power failure while the encryption changes, slow
-games and Auto-Rejoin. The user decides about these. "Tried" means that a test has shown it, the others were only read.
+All code was read. The critical ones and those of medium weight are fixed. The user decides about these. "Tried" means that
+a test has shown it, the others were only read.
 
 | | Where | What happens |
 | --- | --- | --- |
-| O1 | `ui/actions/schedule.rs`, `end_scheduled` | The end of a schedule closes the last client of an account, also when the user has started that one. The window of the schedule promises the opposite. Tried |
-| O2 | `platform/windows/processes.rs`, `kill_process` | Closing a client ends its child programs, also a browser that a link in Roblox has opened |
-| O3 | `features/clients.rs`, `clients_of` | A client that was started outside of the program gets its owner by guessing in the first seconds. Auto-Rejoin and the Headless Manager take that for certain and can close or hide the wrong one. Tried |
-| O4 | `ui/actions/accounts.rs` | Deleting, notes and groups of several accounts save once for each account, on the thread of the interface. The backup only has the last deleted account then |
-| O5 | `theme/media.rs`, `gif` | The size of a picture is not limited. A prepared GIF of 35 bytes in a theme asks for 17 GB and ends the program, at every start when the theme is saved. Tried |
 | D1 | `core/settings.rs`, `fresh` | Settings that could not be read for a moment cannot be saved until the next start. Tried |
 | D2 | `core/paths.rs`, `preferred_data_dir` | When `profile.json` cannot be read, the default folder opens without a word |
 | D3 | `platform/windows/machine.rs` | Nothing limits how long the start waits for the hardware. An incomplete answer of PowerShell makes a key that no later start finds |
 | D4 | `features/shortcuts.rs` | The shortcut of a preset with `\` at the end of its name does not work |
-| D5 | `ui/actions/schedule.rs`, `START` | A client that needs more than two minutes to start, because Roblox is updated, is not closed by the schedule |
 | D6 | `ui/actions/multi_roblox.rs` | A new start as administrator starts the preset of the shortcut a second time |
 | D7 | `ui/actions/data.rs` | Changing the encryption runs on the thread of the interface |
 | D8 | `ui/actions/accounts.rs`, `export_lines` | A failed export is only in the console |

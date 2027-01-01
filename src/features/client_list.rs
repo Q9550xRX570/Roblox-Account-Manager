@@ -6,6 +6,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::activity::{names_by_id, processor_share};
 use super::clients::{self, Owners};
+use super::launching::Scheduled;
 use crate::accounts::store::AccountStore;
 use crate::platform::process::{self, Identity};
 
@@ -78,6 +79,25 @@ impl ClientList {
     }
 }
 
+/// The clients of one launch. Their number tells it, without one the first client after the launch is taken.
+pub fn started_by(owners: &Owners, launch: &Scheduled) -> Vec<Identity> {
+    /// A client without a number starts at most this many seconds after it was launched.
+    const START: f64 = 120.0;
+    let running: Vec<Identity> = clients::running().iter().map(|client| client.identity).collect();
+    let trackers: Vec<Option<String>> = running.iter().map(|client| clients::tracker(client.pid)).collect();
+    let numbered = running.iter().zip(&trackers).filter(|(_, tracker)| tracker.as_ref() == Some(&launch.tracker));
+    let numbered: Vec<Identity> = numbered.map(|(client, _)| *client).collect();
+    if !numbered.is_empty() || launch.user_id.is_empty() {
+        return numbered;
+    }
+    let own = owners.clients_of(&launch.user_id);
+    let others = running.iter().zip(trackers).filter(|(client, tracker)| {
+        let passed = client.started() - launch.time;
+        tracker.is_none() && own.contains(client) && (-1.0..=START).contains(&passed)
+    });
+    others.map(|(client, _)| *client).take(1).collect()
+}
+
 /// Closes clients that still run. Returns how many could not be closed.
 pub fn close(clients: &[Identity]) -> usize {
     // The number of a client that has ended can belong to another program by now.
@@ -91,6 +111,26 @@ mod tests {
 
     use super::*;
     use crate::platform::fake;
+
+    #[test]
+    fn only_the_clients_of_a_launch_are_found() {
+        let folder = tempfile::tempdir().unwrap();
+        let world = fake::World::new(folder.path());
+        let owners = Owners::new(crate::accounts::store::testing::store(folder.path()));
+        let launch = |tracker: &str| Scheduled { user_id: "11".into(), tracker: tracker.into(), time: 1000.0 };
+        let first = world.start(1, 1300.0, "roblox-player:1+browsertrackerid:777+x");
+        world.start(2, 1001.0, "roblox-player:1+browsertrackerid:888+x");
+        // Roblox was updated first, so the client came late. The number is enough.
+        assert_eq!(started_by(&owners, &launch("777")), [first]);
+        assert!(started_by(&owners, &launch("999")).is_empty(), "the other ones were started by somebody else");
+        let third = world.start(3, 1002.0, "");
+        world.start(4, 1060.0, "");
+        for (time, name) in [(1003, "c"), (1061, "d")] {
+            world.log(time, name, "userid:11,");
+            world.keep_open(if name == "c" { 3 } else { 4 }, name);
+        }
+        assert_eq!(started_by(&owners, &launch("999")), [third]);
+    }
 
     #[test]
     fn every_client_is_listed_and_can_be_closed() {
