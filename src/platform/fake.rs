@@ -255,9 +255,10 @@ pub fn links() -> Vec<String> {
     state().links.clone()
 }
 
-pub fn ping(address: Ipv4Addr, _longest: Duration) -> Option<Duration> {
+pub fn ping(address: Ipv4Addr, _longest: Duration) -> Result<Duration, u32> {
     let state = state();
-    state.pings.iter().find(|(known, _)| *known == address).map(|(_, time)| Duration::from_millis(*time))
+    let known = state.pings.iter().find(|(known, _)| *known == address);
+    known.map(|(_, time)| Duration::from_millis(*time)).ok_or(super::network::NO_REPLY)
 }
 
 pub fn write_log(time: i64, name: &str, text: &str) {

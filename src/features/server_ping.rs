@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use regex_lite::Regex;
 
 use super::clients;
-use crate::platform::network::ping;
+use crate::platform::network::{NO_REPLY, ping};
 use crate::platform::process::Identity;
 use crate::roblox::servers::is_public;
 
@@ -40,11 +40,35 @@ fn place(address: Ipv4Addr) -> Place {
     [a, b, c]
 }
 
+/// Milliseconds, or the number Windows has for the reason there are none.
+pub type Ping = Result<u32, u32>;
+
+/// How a ping went, for the log.
+pub fn describe(ping: Ping) -> String {
+    match ping {
+        Ok(ping) => format!("answers in {ping} ms"),
+        Err(NO_REPLY) => format!("does not answer (no reply within {} ms)", LONGEST.as_millis()),
+        Err(error) => format!("does not answer (Windows error {error})"),
+    }
+}
+
+/// The website of Roblox, to compare with the servers of the games: whether pings work at all from this computer.
+pub fn website() -> Option<Ipv4Addr> {
+    if cfg!(test) {
+        return Some(Ipv4Addr::new(128, 116, 250, 4));
+    }
+    let addresses = ("www.roblox.com", 443).to_socket_addrs().ok()?;
+    addresses.into_iter().find_map(|address| match address.ip() {
+        IpAddr::V4(address) => Some(address),
+        IpAddr::V6(_) => None,
+    })
+}
+
 #[derive(Clone, Copy)]
 struct Answer {
     at: Instant,
-    /// Nothing when the server does not answer.
-    ping: Option<u32>,
+    /// Nothing as long as nobody knows.
+    ping: Option<Ping>,
     /// Somebody asks again right now.
     asking: bool,
 }
@@ -62,30 +86,32 @@ pub struct Pings {
     logs: Mutex<HashMap<Identity, Reading>>,
 }
 
-fn measure(address: Ipv4Addr) -> Option<u32> {
+pub fn measure(address: Ipv4Addr) -> Ping {
     let mut best: Option<Duration> = None;
+    let mut reason = NO_REPLY;
     for number in 0..TRIES {
         match ping(address, LONGEST) {
-            Some(time) => best = Some(best.map_or(time, |best| best.min(time))),
+            Ok(time) => best = Some(best.map_or(time, |best| best.min(time))),
             // One message can get lost.
-            None if number > 0 && best.is_none() => return None,
-            None => {}
+            Err(error) if number > 0 && best.is_none() => return Err(error),
+            Err(error) => reason = error,
         }
     }
-    best.map(|time| time.as_millis() as u32)
+    best.map(|time| time.as_millis() as u32).ok_or(reason)
 }
 
 impl Pings {
-    /// Milliseconds to a server, and whether nobody has asked before. Waits for the answer.
-    pub fn of(&self, address: Ipv4Addr) -> (Option<u32>, bool) {
-        // While somebody else still asks for the first time there is no answer yet.
-        let is_known = |answer: &&Answer| answer.at.elapsed() < FRESH && !(answer.asking && answer.ping.is_none());
-        let known = lock(&self.answers).get(&place(address)).filter(is_known).copied();
-        if let Some(known) = known {
-            return (known.ping, false);
+    /// The ping of a server, and whether nobody has asked before. Waits for the answer.
+    pub fn of(&self, address: Ipv4Addr) -> (Ping, bool) {
+        let known = lock(&self.answers).get(&place(address)).filter(|answer| answer.at.elapsed() < FRESH).copied();
+        // While somebody else still asks there may be no answer yet, or an old one without a ping.
+        if let Some(known) = known.filter(|known| !known.asking || matches!(known.ping, Some(Ok(_))))
+            && let Some(ping) = known.ping
+        {
+            return (ping, false);
         }
         let ping = measure(address);
-        lock(&self.answers).insert(place(address), Answer { at: Instant::now(), ping, asking: false });
+        lock(&self.answers).insert(place(address), Answer { at: Instant::now(), ping: Some(ping), asking: false });
         (ping, true)
     }
 
@@ -94,20 +120,20 @@ impl Pings {
         let mut answers = lock(&self.answers);
         let known = answers.get(&place(address)).copied();
         if known.is_some_and(|known| known.asking || known.at.elapsed() < FRESH) {
-            return known?.ping;
+            return known?.ping?.ok();
         }
         let ping = known.and_then(|known| known.ping);
         answers.insert(place(address), Answer { at: Instant::now(), ping, asking: true });
         drop(answers);
         let pings = self.clone();
         let work = move || {
-            let answer = Answer { ping: measure(address), at: Instant::now(), asking: false };
+            let answer = Answer { ping: Some(measure(address)), at: Instant::now(), asking: false };
             lock(&pings.answers).insert(place(address), answer);
         };
         if thread::Builder::new().name("ping".into()).spawn(work).is_err() {
             lock(&self.answers).remove(&place(address));
         }
-        ping
+        ping?.ok()
     }
 
     /// Milliseconds to the server each client plays on, as far as they are known.
@@ -172,9 +198,16 @@ mod tests {
         let world = World::new(folder.path());
         world.answer_ping(FAR, 120);
         let pings = Pings::default();
-        assert_eq!(pings.of(FAR), (Some(120), true));
-        assert_eq!(pings.of(Ipv4Addr::new(128, 116, 48, 90)), (Some(120), false));
-        assert_eq!(pings.of(Ipv4Addr::new(128, 116, 49, 33)), (None, true), "nobody answers there");
+        assert_eq!(pings.of(FAR), (Ok(120), true));
+        assert_eq!(pings.of(Ipv4Addr::new(128, 116, 48, 90)), (Ok(120), false));
+        assert_eq!(pings.of(Ipv4Addr::new(128, 116, 49, 33)), (Err(NO_REPLY), true), "nobody answers there");
+    }
+
+    #[test]
+    fn the_log_says_why_there_is_no_ping() {
+        assert_eq!(describe(Ok(38)), "answers in 38 ms");
+        assert_eq!(describe(Err(NO_REPLY)), "does not answer (no reply within 1000 ms)");
+        assert_eq!(describe(Err(1231)), "does not answer (Windows error 1231)");
     }
 
     #[test]

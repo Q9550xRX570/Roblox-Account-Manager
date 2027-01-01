@@ -10,9 +10,9 @@ Keep this short: remove what is finished and settled, the history is in git.
   once as well.
 - Launch presets: accounts and a game with a name, in the menu of the button that joins. At most 20. While several
   accounts are launched one after the other, the same menu has "Stop Launching".
-- The button that joins has four ways: a Place ID, a user, a Job ID or a small server. Its menu decides which one, the
-  choice is saved (`join_button`). Picking does not join yet. For a user the box of the game becomes one for the name, its
-  arrow has the last ten users, and the icon beside it opens the friends of the account, who plays is first.
+- The button that joins works with a Place ID, a user, a Job ID or a small server. Its menu decides which one, the choice is
+  saved (`join_button`). Picking does not join yet. For a user the box of the game becomes one for the name, its arrow has
+  the last ten users, and the icon beside it opens the friends of the account, who plays is first.
 - Several accounts are selected like files, always: a frame drawn with the mouse, Ctrl, Shift and Ctrl+A. The button
   Multi-Select shows a box at every account until it is pressed again. With more than one a bar at the bottom of the list
   sends them together: to one public server with room for all, a game, a user or a private server.
@@ -56,14 +56,18 @@ Keep this short: remove what is finished and settled, the history is in git.
   - A browser with `--remote-debugging-port=0` tells every page that a program controls it (`navigator.webdriver`), the
     same browser started by hand does not. Measured with Chromium. Do not hide this, and never get around the check.
   - Until then the login page is opened and filled in again, the user presses the button.
+- Join Lowest Ping finds no server. First try with a real account, January 2027: Roblox told the addresses, so the
+  question to `gamejoin.roblox.com` and the cookie work. Five places in a row (128.116.x.x) did not reply to a ping in time.
+  - Not known: whether Roblox never answers there, or the provider, a firewall or a VPN drops it. Since then the log says
+    why each ping failed and compares with www.roblox.com. Without a measured ping nothing is launched.
+  - Another way to measure is a decision of the user. Ideas: the time of a TCP connection to the web server of Roblox at
+    the same place (the address with .3 at the end, port 443, seen in public lists, never tried), or only the region.
 
 ## Not tested
 
 - Real Roblox servers and real accounts: launching, Auto-Rejoin, cookie checks, Multi Roblox, Headless Manager.
-- Join Lowest Ping (`features/nearest.rs`) with Roblox: how `gamejoin.roblox.com` answers was only read about, and nobody
-  knows yet whether its servers answer a ping. Without a measured ping it says why and launches nothing. The console has
-  lines with "Lowest ping". Ping of the Clients page (`features/server_ping.rs`): the lines of the log are from real logs
-  of 2026 on other systems.
+- Ping of the Clients page (`features/server_ping.rs`): the lines of the log are from real logs of 2026 on other systems. It
+  asks the same kind of address as Join Lowest Ping, so it may stay empty for the same reason.
 - Same Server with real accounts: how long the presence shows the old server, what a client does when its server is full
   (it may wait in place of going somewhere else, then it counts as "not in the game" after three minutes), and whether the
   answer "full" has the numbers 5, 6 or 22. The list of servers of Forsaken was seen: 9 places, 93 of 100 had two players.

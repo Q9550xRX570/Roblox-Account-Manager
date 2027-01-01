@@ -60,8 +60,8 @@ pub fn choose_file(_request: &FileRequest, _owner: isize) -> Option<PathBuf> {
     None
 }
 
-pub fn ping(_address: std::net::Ipv4Addr, _longest: std::time::Duration) -> Option<std::time::Duration> {
-    None
+pub fn ping(_address: std::net::Ipv4Addr, _longest: std::time::Duration) -> Result<std::time::Duration, u32> {
+    Err(super::network::NO_REPLY)
 }
 
 /// Nobody measures the graphics card here.

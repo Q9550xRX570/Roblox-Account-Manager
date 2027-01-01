@@ -81,6 +81,9 @@ with the cookie of the first account), and `platform::network::ping` measures it
 server after the other, with a pause and a limit, and only when the user presses the button. Servers whose addresses begin
 the same are at the same place and are measured once in 30 seconds.
 
+When nobody answers, the log has the reason of Windows for every place, and the ping of www.roblox.com to compare: if that one
+answers, pings work from this computer and only the servers of the game are silent.
+
 ## Same server
 
 `features/same_server.rs` brings several accounts into one public server, for "Same Server" and "Join Lowest Ping" while

@@ -116,6 +116,11 @@ fn split(text: &str) -> Vec<(&str, Option<Value>)> {
 }
 
 impl Template {
+    /// Begins with a value and has only one line, so it can also fit texts it was not made for.
+    fn is_loose(&self) -> bool {
+        self.parts[0].is_empty() && self.parts.iter().all(|part| !part.contains('\n'))
+    }
+
     /// The values of a text that was made with this template.
     fn values<'a>(&self, text: &'a str) -> Option<Vec<&'a str>> {
         let (first, last) = (self.parts.first()?, self.parts.last()?);
@@ -154,9 +159,15 @@ impl Texts {
         if let Some(found) = self.whole.get(text) {
             return Some(found.clone().into_owned());
         }
-        let found = self.templates.iter().find_map(|template| Some((template, template.values(text)?)));
-        if let Some((template, values)) = found {
-            return Some(template.fill(self, &values));
+        // `{0}, {1}` also fits two paragraphs with a comma in the first one, so paragraphs are looked for before it.
+        let has_lines = text.contains('\n');
+        let filled = |is_late: bool| {
+            let mut templates = self.templates.iter().filter(|template| (has_lines && template.is_loose()) == is_late);
+            let found = templates.find_map(|template| Some((template, template.values(text)?)));
+            found.map(|(template, values)| template.fill(self, &values))
+        };
+        if let Some(found) = filled(false) {
+            return Some(found);
         }
         // Some messages are put together from several ones.
         for gap in ["\n\n", "\n"] {
@@ -168,7 +179,7 @@ impl Texts {
                 }
             }
         }
-        None
+        filled(true)
     }
 }
 
@@ -266,6 +277,13 @@ mod tests {
         // Two messages in one.
         let both = "Close the client of Nova?\n\nAuto-Rejoin stops for Nova, otherwise it would join again.";
         assert!(turkish(both).ends_with("?\n\nNova için Otomatik Katılma durur, yoksa yeniden girerdi."));
+        // A comma in the first one does not make it a list.
+        let both = "The servers do not answer a ping from this computer, so nobody knows which one is the nearest. Nothing \
+                    was launched. A firewall or a VPN can be the reason.\n\nThe other ways to join work as usual.";
+        let shown = turkish(both);
+        assert!(
+            shown.starts_with("Sunucular bu") && shown.ends_with("\n\nDiğer katılma yolları her zamanki gibi çalışır.")
+        );
         let progress = turkish("Try 2 of 4. 3 of 7 are together. Waiting until the others have loaded...");
         assert!(progress.starts_with("Deneme 2/4. 7 hesaptan 3 tanesi birlikte."), "{progress}");
         assert_eq!(turkish("Nobody has translated this"), "Nobody has translated this");

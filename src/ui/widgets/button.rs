@@ -365,6 +365,10 @@ impl SplitButton<'_> {
             if look == Look::Accent { paint.text } else { paint.icon },
         );
         let label = Rect::from_min_max(pos2(inner.min.x + 20.0, inner.min.y), inner.max);
+        // Translations can be longer. A little smaller is easier to read than a text with a gap.
+        let sizes = [12.0, 11.5, 11.0, 10.5, 10.0].map(|size| Font { size, ..font });
+        let fitting = sizes.into_iter().find(|font| text::width(painter, self.text, *font) <= label.width());
+        let font = fitting.unwrap_or(font);
         text::elided(painter, label, Align2::LEFT_CENTER, self.text, font, paint.text, Elide::Middle);
         glow(ui, id, rect, radius, hovered, pressed);
         if !self.tip.is_empty() {

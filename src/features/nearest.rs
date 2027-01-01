@@ -1,6 +1,8 @@
 //! Finds the public server that answers this computer the fastest.
 
-use super::server_ping::Pings;
+use std::net::Ipv4Addr;
+
+use super::server_ping::{self, Pings};
 use crate::core::{Failure, Outcome, Settings, Stop};
 use crate::roblox::servers::{self, NoAddress, PAUSE};
 use crate::say;
@@ -16,6 +18,28 @@ pub const ENOUGH_RANGE: std::ops::RangeInclusive<i64> = 5..=300;
 
 /// After so many servers in a row that help nobody, the others will not help either.
 const GIVE_UP: u32 = 5;
+
+/// An address for the log. The end is left out, it belongs to a single server.
+fn place(address: Ipv4Addr) -> String {
+    let [a, b, c, _] = address.octets();
+    format!("{a}.{b}.{c}.x")
+}
+
+/// Tells in the log whether only the servers of the games are silent, or everything from this computer.
+fn compare_with_website() {
+    let text = match server_ping::website() {
+        Some(address) => {
+            let ping = server_ping::measure(address);
+            let meaning = match ping {
+                Ok(_) => "Pings work from this computer, only the servers of the game are silent",
+                Err(_) => "Nobody knows whether pings are blocked on the way or Roblox never answers them",
+            };
+            format!("www.roblox.com ({}) {}. {meaning}", place(address), server_ping::describe(ping))
+        }
+        None => "the address of www.roblox.com was not found".into(),
+    };
+    say!("[INFO] Lowest ping: to compare, {text}.");
+}
 
 /// Returns the Job ID of a server with room for `accounts`, or nothing when it was stopped. The servers in `without` are
 /// left out. Without a measured ping it fails, a server that is only near on paper helps nobody.
@@ -78,11 +102,9 @@ pub fn find(
         let (ping, is_new) = pings.of(address);
         if is_new {
             places += 1;
-            let [a, b, c, _] = address.octets();
-            let text = ping.map_or("does not answer".into(), |ping| format!("answers in {ping} ms"));
-            say!("[INFO] Lowest ping: {a}.{b}.{c}.x {text}.");
+            say!("[INFO] Lowest ping: {} {}.", place(address), server_ping::describe(ping));
         }
-        let Some(ping) = ping else {
+        let Ok(ping) = ping else {
             silent += u32::from(is_new);
             if silent == GIVE_UP && best.is_none() {
                 break;
@@ -97,6 +119,10 @@ pub fn find(
         }
     }
     let Some((ping, server)) = best else {
+        say!("[WARNING] Lowest ping: nothing measured. {asked} servers asked, {places} places, {silent} silent.");
+        if silent > 0 {
+            compare_with_website();
+        }
         let text = if silent > 0 {
             "The servers do not answer a ping from this computer, so nobody knows which one is the nearest. Nothing was \
              launched. A firewall or a VPN can be the reason."
@@ -117,7 +143,6 @@ mod tests {
     use crate::net::testing::{reply, set};
     use crate::platform::fake::World;
     use std::cell::RefCell;
-    use std::net::Ipv4Addr;
     use std::rc::Rc;
 
     /// Servers with their players and the third number of their address. Without one Roblox does not tell it.
