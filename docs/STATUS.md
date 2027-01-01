@@ -16,8 +16,10 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Several accounts are selected like files, always: a frame drawn with the mouse, Ctrl, Shift and Ctrl+A. The button
   Multi-Select shows a box at every account until it is pressed again. With more than one a bar at the bottom of the list
   sends them together: to one public server with room for all, a game, a user or a private server.
-- The page Clients: every open client with its account, game, time, memory and processor, to close it or to join again. It
-  only looks while it can be seen.
+- The page Clients: every open client with its account, game, time, memory, processor and ping, to close it or to join
+  again. It only looks while it can be seen.
+- Join Lowest Ping, the fifth way of the button that joins: all selected accounts go to the public server with room for them
+  that answers this computer the fastest. Settings > Roblox > Servers says how many are compared and which ping is enough.
 - Connect Accounts (menu of several accounts): the others send a connection request to one of them, which accepts. Only
   between saved accounts and at most ten, never make it work with strangers. A check of Roblox ends it.
 - FPS and graphics of Roblox (Settings > Roblox > Performance), with lower values for accounts marked Low Performance in
@@ -53,6 +55,10 @@ Keep this short: remove what is finished and settled, the history is in git.
 ## Not tested
 
 - Real Roblox servers and real accounts: launching, Auto-Rejoin, cookie checks, Multi Roblox, Headless Manager.
+- Join Lowest Ping (`features/nearest.rs`) with Roblox: how `gamejoin.roblox.com` answers was only read about, and nobody
+  knows yet whether its servers answer a ping. Without a measured ping it says why and launches nothing. The console has
+  lines with "Lowest ping". Ping of the Clients page (`features/server_ping.rs`): the lines of the log are from real logs
+  of 2026 on other systems.
 - Cookies that Roblox renews: only an invented answer was tried. The console says "Roblox has renewed the cookie of ...".
 - How long games need to load on the computer of the user. Auto-Rejoin gives a client 90 seconds (`LOADING`) before "not
   in the game" counts. Before it closed slow ones again and again.

@@ -7,7 +7,9 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use super::activity::{names_by_id, processor_share};
 use super::clients::{self, Owners};
 use super::launching::Scheduled;
+use super::server_ping::{self, Pings};
 use crate::accounts::store::AccountStore;
+use crate::core::Settings;
 use crate::platform::process::{self, Identity};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +21,8 @@ pub struct Client {
     pub username: String,
     pub memory_mb: f64,
     pub cpu_percent: f64,
+    /// Milliseconds to the server, when they are known and wanted.
+    pub ping: Option<u32>,
 }
 
 impl Client {
@@ -45,13 +49,15 @@ impl Client {
 pub struct ClientList {
     store: Arc<AccountStore>,
     owners: Arc<Owners>,
+    settings: Settings,
+    pings: Arc<Pings>,
     /// Processor time of the last look.
     before: Mutex<HashMap<Identity, (Instant, u64)>>,
 }
 
 impl ClientList {
-    pub fn new(store: Arc<AccountStore>, owners: Arc<Owners>) -> Self {
-        Self { store, owners, before: Mutex::default() }
+    pub fn new(store: Arc<AccountStore>, owners: Arc<Owners>, settings: Settings, pings: Arc<Pings>) -> Self {
+        Self { store, owners, settings, pings, before: Mutex::default() }
     }
 
     /// Oldest first.
@@ -59,6 +65,9 @@ impl ClientList {
         let running = clients::running();
         let names = names_by_id(&self.store);
         let owners = self.owners.of(&running);
+        let identities: Vec<Identity> = running.iter().map(|client| client.identity).collect();
+        let shows_ping = self.settings.flag(server_ping::SHOWN, true);
+        let pings = if shows_ping { self.pings.of_clients(&identities) } else { HashMap::new() };
         let now = Instant::now();
         let mut before = self.before.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let list = running.iter().map(|client| {
@@ -71,6 +80,7 @@ impl ClientList {
                 cpu_percent: before
                     .get(&client.identity)
                     .map_or(0.0, |last| processor_share(*last, (now, client.time))),
+                ping: pings.get(&client.identity).copied(),
             }
         });
         let list = list.collect();
@@ -144,7 +154,8 @@ mod tests {
             world.work(pid, 100, 0.0);
         }
         world.start(3, 9000.0, "");
-        let clients = ClientList::new(store.clone(), Arc::new(Owners::new(store))).look();
+        let settings = Settings::new(folder.path());
+        let clients = ClientList::new(store.clone(), Arc::new(Owners::new(store)), settings, Arc::default()).look();
         let names: Vec<String> = clients.iter().map(Client::name).collect();
         assert_eq!(names, ["A", "User 99", "Unknown account"]);
         assert_eq!(clients[0].memory_mb, 100.0);

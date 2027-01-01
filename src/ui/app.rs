@@ -346,7 +346,12 @@ impl App {
             notices: Notices::default(),
             auto_backup: Arc::new(AutoBackup::open(data_dir, store.clone())),
             backup_problem: String::new(),
-            client_list: Arc::new(ClientList::new(store.clone(), owners.clone())),
+            client_list: Arc::new(ClientList::new(
+                store.clone(),
+                owners.clone(),
+                settings.clone(),
+                launcher.pings.clone(),
+            )),
             owners,
             launcher,
             cookies: Arc::new(cookies),

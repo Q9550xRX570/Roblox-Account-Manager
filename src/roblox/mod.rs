@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod launch;
+pub mod servers;
 pub mod share_link;
 
 /// Digits only, not zero. What Roblox uses for places and users.

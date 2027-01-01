@@ -5,6 +5,7 @@
 pub mod fake;
 pub mod files;
 pub mod keys;
+pub mod network;
 pub mod process;
 pub mod screen;
 pub mod security;

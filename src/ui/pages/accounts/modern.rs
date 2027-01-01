@@ -82,7 +82,7 @@ impl AccountsPage {
                 area(end + 10.0, middle - 18.0, width, 36.0)
             };
             let mode = JoinMode::load(&core.settings);
-            let label = if mode == JoinMode::Place { "Join" } else { mode.name() };
+            let label = if mode == JoinMode::Place { "Join" } else { mode.label(core) };
             // The symbol, the arrow and the room around them.
             let join = place((text::width(ui.painter(), label, Font::bold(12.0)).ceil() + 60.0).max(118.0));
             let server = place((inner.width() * 0.24).min(230.0));
@@ -419,13 +419,36 @@ mod tests {
         let mode = |stage: &Stage| JoinMode::load(&stage.app.core.settings);
         assert_eq!(mode(&stage), JoinMode::Place);
         stage.click((964.0, 578.0));
-        // Above the bar: two entries, a line, the presets, a line and the four ways to join.
-        stage.click((900.0, 420.0));
+        // Above the bar: two entries, a line, the presets, a line and the five ways to join.
+        stage.click((900.0, 397.0));
         assert!(!stage.app.core.menu_is_open());
         assert_eq!(mode(&stage), JoinMode::User);
         assert!(stage.titles().is_empty(), "picking does not join yet");
         stage.click((900.0, 578.0));
         assert_eq!(stage.titles(), ["Missing Username"]);
+    }
+
+    #[test]
+    fn the_button_says_that_the_servers_are_measured() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = stage(folder.path());
+        stage.app.core.save_setting(JoinMode::SETTING, "nearest_server");
+        stage.app.pages.accounts.place_id = "1".into();
+        stage.settle();
+        stage.click((900.0, 578.0));
+        // There is no internet in a test, so it ends with an explanation and nothing is launched.
+        assert!(stage.wait(|app| !app.core.launcher.is_searching()));
+        for _ in 0..1000 {
+            if !stage.titles().is_empty() {
+                break;
+            }
+            stage.settle();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(stage.titles(), ["Server List Could Not Be Loaded"]);
+        assert_eq!(JoinMode::NearestServer.label(&stage.app.core), "Join Lowest Ping");
+        let _search = stage.app.core.launcher.search().unwrap();
+        assert_eq!(JoinMode::NearestServer.label(&stage.app.core), "Measuring...");
     }
 
     #[test]
@@ -436,6 +459,7 @@ mod tests {
                 ("user", "Missing Username"),
                 ("job_id", "Missing Info"),
                 ("small_server", "Missing Info"),
+                ("nearest_server", "Missing Info"),
                 ("unknown", "Missing Place ID"),
             ] {
                 let folder = tempfile::tempdir().unwrap();

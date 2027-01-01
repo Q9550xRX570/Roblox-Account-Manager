@@ -215,7 +215,8 @@ fn clients(stage: &mut Pictures, name: &str) {
         let account = accounts.get(index).cloned().unwrap_or_default();
         let created = (now - minutes * 60 + 11_644_473_600) * 10_000_000;
         let identity = Identity { pid: 100 + index as u32, created };
-        Client { identity, user_id: account.user_id, username: account.username, memory_mb, cpu_percent }
+        let ping = (index < 2).then_some(38 + 9 * index as u32);
+        Client { identity, user_id: account.user_id, username: account.username, memory_mb, cpu_percent, ping }
     };
     let list = vec![client(0, 135, 812.0, 4.2), client(1, 42, 640.0, 3.1), client(900, 7, 455.0, 1.4)];
     stage.app.pages.clients.set(list);
@@ -243,7 +244,7 @@ fn accounts(stage: &mut Pictures) {
         stage.save(WindowKey::Main, name);
         stage.click((500.0, 20.0));
     }
-    presets(stage, "m_presets", (738.0, 249.0), (640.0, 373.0));
+    presets(stage, "m_presets", (738.0, 249.0), (640.0, 401.0));
     together(stage, "together", (500.0, 460.0), (300.0, 200.0));
     join_modes(stage, "join");
 }

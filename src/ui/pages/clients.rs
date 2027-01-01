@@ -37,7 +37,8 @@ impl Default for ClientsPage {
 fn describe(core: &Core, client: &Client) -> String {
     let time = client.open_for(SystemTime::now());
     let game = core.game_of(&client.username, client.identity).map(|game| format!("{game}, ")).unwrap_or_default();
-    format!("{game}{time}, {:.0} MB, {:.1}%", client.memory_mb, client.cpu_percent)
+    let ping = client.ping.map(|ping| format!(", ping {ping} ms")).unwrap_or_default();
+    format!("{game}{time}, {:.0} MB, {:.1}%{ping}", client.memory_mb, client.cpu_percent)
 }
 
 impl ClientsPage {

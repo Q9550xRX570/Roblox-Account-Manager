@@ -805,7 +805,7 @@ impl AccountsPage {
             self.game_fields(core, ui, rect);
         }
 
-        let join = SplitButton { text: mode.name(), icon: Icon::Enter, primary: true, tip: "" };
+        let join = SplitButton { text: mode.label(core), icon: Icon::Enter, primary: true, tip: "" };
         let pressed = join.show(ui, at(199.0, 36.0));
         if pressed.clicked {
             core.act(move |app| app.join_with(mode));
@@ -976,10 +976,11 @@ pub enum JoinMode {
     User,
     JobId,
     SmallServer,
+    NearestServer,
 }
 
 impl JoinMode {
-    pub const ALL: [Self; 4] = [Self::Place, Self::User, Self::JobId, Self::SmallServer];
+    pub const ALL: [Self; 5] = [Self::Place, Self::User, Self::JobId, Self::SmallServer, Self::NearestServer];
     pub const SETTING: &str = "join_button";
 
     pub fn load(settings: &Settings) -> Self {
@@ -994,6 +995,7 @@ impl JoinMode {
             Self::User => "user",
             Self::JobId => "job_id",
             Self::SmallServer => "small_server",
+            Self::NearestServer => "nearest_server",
         }
     }
 
@@ -1003,7 +1005,13 @@ impl JoinMode {
             Self::User => "Join User",
             Self::JobId => "Join Job ID",
             Self::SmallServer => "Join Small Server",
+            Self::NearestServer => "Join Lowest Ping",
         }
+    }
+
+    /// The text of the button, which also tells that something takes a while.
+    fn label(self, core: &Core) -> &'static str {
+        if self == Self::NearestServer && core.launcher.is_searching() { "Measuring..." } else { self.name() }
     }
 }
 

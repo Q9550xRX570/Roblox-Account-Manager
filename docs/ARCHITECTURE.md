@@ -73,6 +73,14 @@ Every start of a game goes through `features/launching.rs`, one client at a time
 5. Launches of the schedule are remembered with their number (`Scheduled`), so its end closes them and no others.
    Auto-Rejoin goes on with the session of whoever has launched last.
 
+## Lowest ping
+
+The `ping` in the list of servers is the one of the people who play there, so it says nothing about this computer. Instead
+`roblox/servers.rs` asks for the address of a server like a client that wants to join (`join-game-instance`, not documented,
+with the cookie of the first account), and `platform::network::ping` measures it. `features/nearest.rs` does that one
+server after the other, with a pause and a limit, and only when the user presses the button. Servers whose addresses begin
+the same are at the same place and are measured once in 30 seconds.
+
 ## Cookies
 
 Roblox renews the cookie of an account every few hours or days with any of its answers, and refuses the old one some

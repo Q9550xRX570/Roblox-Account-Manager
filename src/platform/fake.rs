@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -50,6 +51,8 @@ struct State {
     shortcuts: Vec<Shortcut>,
     /// What programs have open: the ID, the value and the description.
     handles: Vec<(u32, String, String)>,
+    /// Computers that answer, and after how many milliseconds.
+    pings: Vec<(Ipv4Addr, u64)>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -67,6 +70,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     locks: Vec::new(),
     shortcuts: Vec::new(),
     handles: Vec::new(),
+    pings: Vec::new(),
 });
 /// Only one test at a time can have programs.
 static TURN: Mutex<()> = Mutex::new(());
@@ -205,6 +209,11 @@ impl World {
         state.handles.iter().filter(|(owner, ..)| *owner == pid).map(|(_, value, _)| value.clone()).collect()
     }
 
+    /// Lets a computer answer after some milliseconds.
+    pub fn answer_ping(&self, address: Ipv4Addr, time: u64) {
+        state().pings.push((address, time));
+    }
+
     /// The programs that were ended, in order.
     pub fn ended(&self) -> Vec<u32> {
         state().ended.clone()
@@ -224,6 +233,11 @@ pub fn start(pid: u32, time: f64, line: &str) -> Identity {
     let program = Program { running, line: line.to_owned(), description: None, stuck: false };
     state().programs.push(program);
     running.identity
+}
+
+pub fn ping(address: Ipv4Addr, _longest: Duration) -> Option<Duration> {
+    let state = state();
+    state.pings.iter().find(|(known, _)| *known == address).map(|(_, time)| Duration::from_millis(*time))
 }
 
 pub fn write_log(time: i64, name: &str, text: &str) {

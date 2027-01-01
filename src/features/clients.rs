@@ -147,6 +147,15 @@ pub fn logs(from: i64, to: i64) -> Vec<Log> {
     found
 }
 
+/// The log of a client, by its number or because the client has it open.
+pub fn log_of(client: Identity) -> Option<PathBuf> {
+    let (start, tracker) = (client.started().floor() as i64, tracker(client.pid));
+    let logs = logs(start, start + LOG_DELAY);
+    let numbered = logs.iter().find(|log| tracker.is_some() && log.tracker == tracker);
+    let found = numbered.or_else(|| logs.iter().find(|log| process::file_users(&log.path).contains(&client.pid)));
+    found.map(|log| log.path.clone())
+}
+
 /// How sure it is that a user plays in a client, the best last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Evidence {

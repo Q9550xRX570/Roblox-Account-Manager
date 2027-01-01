@@ -38,7 +38,6 @@ a test has shown it, the others were only read.
 | D9 | `ui/dialogs/private_servers.rs` | When this window closes below its own error message, the main window stays blocked |
 | D10 | `ui/app.rs`, `Tasks::run` | After a panic in the background the button that started it does nothing until the next start |
 | D11 | `features/browser/mod.rs`, `sign_in` | Who signs in as somebody else on a filled in page gets the password of the first account saved |
-| D12 | `features/launching.rs` | More than three requests for the list of servers in a minute give an error that does not say why |
 | D13 | `features/bitwarden.rs`, `unlock` | Every problem is called a wrong master password |
 | D14 | `features/updater.rs`, `replace` | Without power between the two renames only the `.old` file is left |
 

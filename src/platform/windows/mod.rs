@@ -22,6 +22,7 @@ mod files;
 mod instance;
 mod keys;
 pub mod machine;
+mod ping;
 mod processes;
 mod screen;
 mod security;
@@ -32,6 +33,7 @@ pub use color_pick::ColorPick;
 pub use files::{choose_file, create_shortcut, desktop};
 pub use instance::Instance;
 pub use keys::{GlobalShortcut, is_shortcut, key_of};
+pub use ping::ping;
 pub use processes::{command_line, description, file_users, kill_process, processes, trim_memory};
 pub use screen::{
     conceal_window, cursor, focus_window, foreground_window, frame_of, hide_window, maximize_window, place_window,

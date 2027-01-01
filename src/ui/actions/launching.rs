@@ -105,6 +105,7 @@ impl App {
             JoinMode::User => self.join_user(),
             JoinMode::JobId => self.ask_for_job_id(),
             JoinMode::SmallServer => self.join_small_server(),
+            JoinMode::NearestServer => self.join_nearest_server(),
         }
     }
 
@@ -327,6 +328,26 @@ impl App {
                 names,
                 Box::new(move |service, names| service.join_small_server(names, &place_id)),
             );
+        });
+    }
+
+    pub fn join_nearest_server(&mut self) {
+        let Some(names) = self.selected_accounts("Please select at least one account.") else { return };
+        let Some(place_id) = self.place_for_server() else { return };
+        self.check_and_confirm("Join Lowest Ping", names, move |app, names| {
+            let Some(search) = app.core.launcher.search() else { return };
+            let accounts = names.clone();
+            let work = move || search.run(&accounts, &place_id);
+            app.core.tasks.run("lowest ping", work, |app, found| match found {
+                Ok(Some(target)) => {
+                    let launch = move |service: &LaunchService, names: &[String]| {
+                        service.launch_all("join_nearest_server", "Joined", names, &target)
+                    };
+                    app.start_launch(names, Box::new(launch));
+                }
+                Ok(None) => {}
+                Err(failure) => app.core.show_failure(&failure),
+            });
         });
     }
 

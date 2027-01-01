@@ -2,17 +2,18 @@
 //! game goes through [`LaunchService`], so only one client starts at a time.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 
-use serde_json::Value;
-
 use super::limits::Limits;
+use super::nearest;
+use super::server_ping::Pings;
 use crate::accounts::store::AccountStore;
 use crate::core::{Failure, Outcome, Settings, Stop, StopGuard};
-use crate::net::{NetError, Request};
 use crate::roblox::api::{self, Unanswered};
 use crate::roblox::launch::{self, Destination, Launcher, Started};
+use crate::roblox::servers;
 use crate::say;
 
 /// Codes of failures that every other account would run into as well.
@@ -56,6 +57,9 @@ pub struct LaunchService {
     pub prepare: Check,
     /// Frames per second and graphics for each account.
     pub limits: Option<Arc<Limits>>,
+    /// How far servers are away.
+    pub pings: Arc<Pings>,
+    searching: AtomicBool,
 }
 
 /// A client that was started and the account it belongs to.
@@ -73,8 +77,9 @@ impl LaunchService {
     pub fn new(store: Arc<AccountStore>, settings: Settings) -> Self {
         let nothing = || -> Check { Box::new(|| Ok(())) };
         let (turn, batches) = (Mutex::new(()), Mutex::default());
-        let (targets, scheduled, limits) = (Mutex::default(), Mutex::default(), None);
-        Self { store, settings, turn, batches, targets, scheduled, gate: nothing(), prepare: nothing(), limits }
+        let (targets, scheduled, limits, pings) = (Mutex::default(), Mutex::default(), None, Arc::default());
+        let (gate, prepare, searching) = (nothing(), nothing(), AtomicBool::new(false));
+        Self { store, settings, turn, batches, targets, scheduled, gate, prepare, limits, pings, searching }
     }
 
     fn batches(&self) -> MutexGuard<'_, Vec<Stop>> {
@@ -321,67 +326,67 @@ impl LaunchService {
         let target = Destination { place_id: place_id.into(), job_id, ..Destination::default() };
         self.launch_all("join_same_server", "Joined", usernames, &target)
     }
+
+    /// Begins to look for the server with the lowest ping. Nothing while another search runs.
+    pub fn search(self: &Arc<Self>) -> Option<Search> {
+        if self.searching.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        let stop = StopGuard::default();
+        // "Stop Launching" also ends the search.
+        self.batches().push(stop.0.clone());
+        Some(Search { service: self.clone(), stop })
+    }
+
+    pub fn is_searching(&self) -> bool {
+        self.searching.load(Ordering::Acquire)
+    }
+}
+
+/// A search for the server with the lowest ping. It has ended when this is dropped.
+pub struct Search {
+    service: Arc<LaunchService>,
+    stop: StopGuard,
+}
+
+impl Drop for Search {
+    fn drop(&mut self) {
+        self.service.searching.store(false, Ordering::Release);
+    }
+}
+
+impl Search {
+    /// Finds a server with room for all accounts. Nothing when the user has stopped it.
+    pub fn run(self, usernames: &[String], place_id: &str) -> Outcome<Option<Destination>> {
+        let service = &self.service;
+        say!("[INFO] join_nearest_server: {} accounts -> place {place_id}", usernames.len());
+        let accounts = usernames.iter().filter_map(|name| service.store.get(name));
+        let Some(cookie) = accounts.map(|account| account.cookie).find(|cookie| !cookie.is_empty()) else {
+            let text = "None of the accounts has a cookie. Roblox only tells accounts where its servers are.";
+            return Err(Failure::new("COOKIE_MISSING", "Account Cookie Missing", text));
+        };
+        let room = usernames.len() as i64;
+        let found = nearest::find(&service.settings, &service.pings, place_id, &cookie, room, &self.stop.0)?;
+        Ok(found.map(|job_id| Destination { place_id: place_id.into(), job_id, ..Destination::default() }))
+    }
 }
 
 /// The public server with the fewest players that has room for `room` more.
 fn smallest_server(place_id: &str, room: i64) -> Outcome<String> {
-    if !crate::roblox::is_place_id(place_id) {
-        return Err(Failure::new(
-            "PLACE_ID_INVALID",
-            "Invalid Place ID",
-            "The Place ID can only contain digits.",
-        ));
-    }
-    let failed = |detail: String| {
-        Failure::new(
-            "SERVER_LIST_FAILED",
-            "Server List Could Not Be Loaded",
-            "Roblox could not return the public server list.",
-        )
-        .detail(detail)
-        .retryable()
-    };
-    let url = format!("https://games.roblox.com/v1/games/{place_id}/servers/Public?sortOrder=Asc&limit=100");
-    let reply = Request::get(&url).timeout(10).send().map_err(|error| match error {
-        NetError::Timeout(detail) => Failure::new(
-            "SERVER_LIST_TIMEOUT",
-            "Server List Timed Out",
-            "Roblox did not return the server list in time.",
-        )
-        .detail(detail)
-        .retryable(),
-        error => failed(error.to_string()),
-    })?;
-    if !reply.ok() {
-        return Err(failed(format!("HTTP {}", reply.status)));
-    }
-    let answer = reply.json().map_err(|error| failed(error.to_string()))?;
-    let number = |server: &Value, key: &str| server.get(key).and_then(Value::as_i64);
-    let servers = answer.get("data").and_then(Value::as_array).into_iter().flatten();
-    let free = servers.filter(|server| {
-        number(server, "playing").unwrap_or(0) + room <= number(server, "maxPlayers").unwrap_or(1)
-    });
-    let smallest = free.min_by_key(|server| number(server, "playing").unwrap_or(999));
-    let Some((server, job_id)) = smallest.and_then(|server| Some((server, server.get("id")?.as_str()?)))
-    else {
+    let mut servers = servers::emptiest(place_id)?;
+    servers.retain(|server| server.has_room_for(room));
+    let Some(server) = servers.into_iter().min_by_key(|server| server.playing) else {
         say!("[WARNING] join_small_server: No joinable servers found for place {place_id}");
-        return Err(Failure::new(
-            "NO_JOINABLE_SERVER",
-            "No Available Server",
-            if room > 1 {
-                format!("No public server of this game has room for {room} accounts.")
-            } else {
-                "No joinable public server was found for this game.".into()
-            },
-        )
-        .retryable());
+        let text = if room > 1 {
+            format!("No public server of this game has room for {room} accounts.")
+        } else {
+            "No joinable public server was found for this game.".into()
+        };
+        return Err(Failure::new("NO_JOINABLE_SERVER", "No Available Server", text).retryable());
     };
-    say!(
-        "[INFO] join_small_server: Joining server {job_id} ({}/{} players)",
-        number(server, "playing").unwrap_or(0),
-        number(server, "maxPlayers").unwrap_or(0)
-    );
-    Ok(job_id.to_owned())
+    let players = format!("{}/{} players", server.playing, server.most);
+    say!("[INFO] join_small_server: Joining server {} ({players})", server.job_id);
+    Ok(server.job_id)
 }
 
 #[cfg(test)]
@@ -448,6 +453,22 @@ mod tests {
     }
 
     #[test]
+    fn one_search_runs_at_a_time() {
+        let folder = tempfile::tempdir().unwrap();
+        let service = Arc::new(service(folder.path()));
+        let search = service.search().unwrap();
+        assert!(service.is_searching() && service.is_busy() && service.search().is_none());
+        assert_eq!(search.run(&names(&["A"]), "1").unwrap_err().code, "COOKIE_MISSING");
+        assert!(!service.is_searching() && !service.is_busy());
+        let record = serde_json::json!({"cookie": "c"});
+        service.store.insert("A", record.as_object().unwrap().clone(), false).unwrap();
+        let search = service.search().unwrap();
+        service.stop_batches();
+        set(|_| reply(200, r#"{"data":[{"id":"a","playing":1,"maxPlayers":9}]}"#));
+        assert_eq!(search.run(&names(&["A"]), "1").unwrap(), None);
+    }
+
+    #[test]
     fn a_closed_gate_ends_the_batch() {
         let folder = tempfile::tempdir().unwrap();
         let mut service = service(folder.path());
@@ -499,7 +520,7 @@ mod tests {
         set(|_| reply(200, r#"{"data":[]}"#));
         assert_eq!(smallest_server("1", 1).unwrap_err().code, "NO_JOINABLE_SERVER");
         set(|_| reply(429, ""));
-        assert_eq!(smallest_server("1", 1).unwrap_err().code, "SERVER_LIST_FAILED");
+        assert_eq!(smallest_server("1", 1).unwrap_err().code, "SERVER_LIST_LIMITED");
         assert_eq!(smallest_server("x&y", 1).unwrap_err().code, "PLACE_ID_INVALID");
     }
 

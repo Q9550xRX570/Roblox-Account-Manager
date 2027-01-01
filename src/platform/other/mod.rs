@@ -60,6 +60,10 @@ pub fn choose_file(_request: &FileRequest, _owner: isize) -> Option<PathBuf> {
     None
 }
 
+pub fn ping(_address: std::net::Ipv4Addr, _longest: std::time::Duration) -> Option<std::time::Duration> {
+    None
+}
+
 pub fn processes(_names: &[&str]) -> Vec<Running> {
     Vec::new()
 }

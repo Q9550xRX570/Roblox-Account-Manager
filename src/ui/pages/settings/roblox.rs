@@ -1,7 +1,7 @@
 //! How Roblox is started, its windows and its files.
 
 use super::roblox_editor::Editor;
-use crate::features::{grid, limits};
+use crate::features::{grid, limits, nearest, server_ping};
 use crate::platform::files::FileRequest;
 use crate::platform::keys::Shortcut;
 use crate::ui::app::{App, Core};
@@ -89,6 +89,41 @@ impl Roblox {
             });
         }
         form.about("Right-click accounts and choose Low Performance for those that only wait.");
+
+        form.section("SERVERS");
+        let about = "\"Join Lowest Ping\" is in the menu of the join button. It asks Roblox where its servers are and \
+                     measures them from this computer, which takes a few seconds.";
+        form.about(about);
+        for (key, caption, hint, default, range, suffix) in [
+            (
+                nearest::MOST,
+                "Servers to Compare",
+                "More servers find a lower ping, but need more time.\nRoblox is asked once for each of them.",
+                nearest::MOST_DEFAULT,
+                nearest::MOST_RANGE,
+                "",
+            ),
+            (
+                nearest::ENOUGH,
+                "Good Enough Ping",
+                "A server with this ping or a lower one is joined at once,\nwithout looking at the others.",
+                nearest::ENOUGH_DEFAULT,
+                nearest::ENOUGH_RANGE,
+                " ms",
+            ),
+        ] {
+            form.number(Number {
+                key,
+                caption,
+                hint,
+                default: default as f64,
+                range: *range.start() as f64..=*range.end() as f64,
+                suffix,
+                ..Number::default()
+            });
+        }
+        let hint = "How far the server of every open client is away.\nIt is measured while the Clients page is open.";
+        form.setting(server_ping::SHOWN, true, "Ping on the Clients Page", hint);
 
         form.section("FIXES");
         let hint = "Moves RobloxPlayerInstaller.exe out of each Roblox version folder\n\
