@@ -276,6 +276,8 @@ pub struct App {
     pub pages: Pages,
     pub main: MainWindow,
     receiver: Receiver<Job>,
+    /// A result or a timer has come since the windows were drawn.
+    has_news: bool,
     quit: bool,
     /// The icon next to the clock, while the windows can hide there.
     pub(super) tray: Option<Tray>,
@@ -401,6 +403,7 @@ impl App {
             pages,
             main,
             receiver,
+            has_news: false,
             quit: false,
             tray: None,
             notice_icon: None,
@@ -437,6 +440,7 @@ impl App {
             job(self);
             any = true;
         }
+        self.has_news |= any;
         self.run_actions();
         any
     }
@@ -447,8 +451,13 @@ impl App {
             let Some(index) = due else { break };
             let timer = self.core.timers.swap_remove(index);
             (timer.action)(self);
+            self.has_news = true;
         }
         self.run_actions();
+        self.next_timer()
+    }
+
+    fn next_timer(&self) -> Option<Instant> {
         self.core.timers.iter().map(|timer| timer.at).min()
     }
 
@@ -546,6 +555,14 @@ impl Shell for App {
         self.run_timers(now)
     }
 
+    fn next_tick(&self) -> Option<Instant> {
+        self.next_timer()
+    }
+
+    fn has_news(&mut self) -> bool {
+        std::mem::take(&mut self.has_news)
+    }
+
     fn requests(&mut self) -> Vec<(WindowKey, WindowRequest)> {
         std::mem::take(&mut self.core.requests)
     }
@@ -559,6 +576,24 @@ impl Shell for App {
 mod tests {
     use crate::net::{Request, testing};
     use crate::ui::headless;
+
+    #[test]
+    fn a_new_timer_is_known_at_once_and_only_news_are_drawn() {
+        use crate::ui::host::Shell;
+        use std::time::{Duration, Instant};
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = headless::testing::stage(folder.path());
+        let app = &mut stage.app;
+        let now = Instant::now();
+        app.tick(now);
+        app.has_news();
+        app.core.restart_timer("test", Duration::from_millis(350), |_| {});
+        assert!(app.next_tick().is_some_and(|at| at <= Instant::now() + Duration::from_millis(350)));
+        app.tick(now);
+        assert!(!app.has_news(), "nothing has happened yet");
+        app.tick(now + Duration::from_secs(1));
+        assert!(app.has_news() && !app.has_news());
+    }
 
     #[test]
     fn a_panic_in_the_background_frees_what_waits() {

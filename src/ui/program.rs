@@ -111,7 +111,7 @@ impl Program {
         if self.smoke_test {
             app.core.after(Duration::from_millis(500), App::quit);
         } else {
-            start(&mut app);
+            start(&mut app, self.waker.clone());
         }
         if let Some(path) = recovered {
             let text = format!(
@@ -160,16 +160,16 @@ impl Program {
 }
 
 /// Everything that works next to the windows. The smoke test and the tests leave it out.
-fn start(app: &mut App) {
+fn start(app: &mut App, waker: Waker) {
     app.start_services();
     updater::restore(&app.core.program);
     updater::clean_up(app.core.program.clone());
     browser::clean_up();
     app.core.after(Duration::from_millis(500), App::check_for_updates_at_start);
     app.core.after(Duration::from_millis(2500), App::check_cookies_at_start);
-    let tasks = app.core.tasks.clone();
     diagnostics::pulse();
-    diagnostics::watch_interface(move || tasks.post(|_| diagnostics::pulse()));
+    // The interface answers whenever it is woken. Without a result nothing is drawn.
+    diagnostics::watch_interface(move || waker.wake());
     say!("[INFO] UI ready");
 }
 
@@ -217,6 +217,15 @@ impl Shell for Program {
         }
         let app = self.app.as_mut()?;
         app.tick(now)
+    }
+
+    fn next_tick(&self) -> Option<Instant> {
+        self.app.as_ref().and_then(App::next_tick)
+    }
+
+    fn has_news(&mut self) -> bool {
+        // The password window does not say what its work has changed.
+        self.app.as_mut().is_none_or(App::has_news)
     }
 
     fn key(&mut self, window: WindowKey, input: &KeyInput) -> bool {
@@ -315,6 +324,17 @@ mod tests {
         assert_eq!((main.key, message.title.as_str()), (WindowKey::Main, "Accounts Recovered"));
         assert_eq!(message.owner, Some(WindowKey::Main));
         assert!(message.modal);
+    }
+
+    #[test]
+    fn leaving_the_password_window_ends_the_program() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut program = program(folder.path(), None);
+        program.locked = Some(Unlock::new(folder.path().to_owned(), || {}));
+        assert!(!windows(&mut program).is_empty() && !program.finished());
+        program.news(unlock::PASSWORD, WindowNews::CloseRequested);
+        // The host asks again right after the windows, which are gone.
+        assert!(windows(&mut program).is_empty() && program.finished());
     }
 
     #[test]

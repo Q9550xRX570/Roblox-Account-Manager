@@ -40,6 +40,12 @@ pub trait Shell {
     /// Runs finished background work and due timers. Returns when to call again.
     fn tick(&mut self, now: Instant) -> Option<Instant>;
 
+    /// When [`Self::tick`] has to be called next. A click or a key can have started a new timer.
+    fn next_tick(&self) -> Option<Instant>;
+
+    /// Whether something has happened in [`Self::tick`] since the last question, so the windows are drawn again.
+    fn has_news(&mut self) -> bool;
+
     /// A key before the interface gets it. Returns whether the interface should not.
     fn key(&mut self, window: WindowKey, input: &KeyInput) -> bool;
 
@@ -191,6 +197,11 @@ impl<S: Shell> Host<S> {
             return;
         }
         let wanted = self.shell.windows(&self.ctx);
+        // The password window can have been left just now. Without windows nothing would ask again.
+        if self.shell.finished() {
+            event_loop.exit();
+            return;
+        }
         let owners: Vec<_> = self.open.iter().map(|(key, open)| (*key, open.spec.owner)).collect();
         let gone = closing(&owners, |key| wanted.iter().any(|spec| spec.key == key));
 
@@ -464,6 +475,14 @@ impl<S: Shell> Host<S> {
         self.arrange(event_loop);
     }
 
+    fn tick(&mut self, event_loop: &ActiveEventLoop, now: Instant) {
+        self.wake_at = self.shell.tick(now);
+        if self.shell.has_news() {
+            self.repaint_all();
+        }
+        self.arrange(event_loop);
+    }
+
     fn repaint_all(&mut self) {
         for open in self.open.values_mut() {
             open.repaint_at = Some(Instant::now());
@@ -578,9 +597,7 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Wake) {
         match event {
             Wake::Tick => {
-                self.wake_at = self.shell.tick(Instant::now());
-                self.repaint_all();
-                self.arrange(event_loop);
+                self.tick(event_loop, Instant::now());
             }
             Wake::Repaint(id, at) => {
                 for (key, open) in &mut self.open {
@@ -668,10 +685,9 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
+        self.wake_at = self.shell.next_tick();
         if self.wake_at.is_some_and(|at| at <= now) {
-            self.wake_at = self.shell.tick(now);
-            self.repaint_all();
-            self.arrange(event_loop);
+            self.tick(event_loop, now);
         }
         let mut next = self.wake_at;
         for open in self.open.values_mut() {
