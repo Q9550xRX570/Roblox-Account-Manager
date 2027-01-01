@@ -1,7 +1,6 @@
 //! Encrypts the account file. The format is the one of the Python version, both can
 //! open each other's files.
 
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -281,17 +280,13 @@ impl EncryptionConfig {
         self.values().clone()
     }
 
-    pub fn restore(&self, values: Map<String, Value>) -> io::Result<()> {
-        *self.values() = values;
-        self.save()
-    }
-
-    fn save(&self) -> io::Result<()> {
-        let value = Value::Object(self.snapshot());
-        atomic::write_json(&self.path, &value, ".encryption.", true).or_else(|error| {
-            say!("[WARNING] Safe config save failed: {error}. Writing the file directly.");
-            fs::write(&self.path, text::pretty(&value))
-        })
+    /// Saves other values. When that fails the ones before stay, here and in the file, which has the only salt.
+    pub fn replace(&self, values: Map<String, Value>) -> io::Result<()> {
+        if *self.values() != values {
+            atomic::write_json(&self.path, &Value::Object(values.clone()), ".encryption.", true)?;
+            *self.values() = values;
+        }
+        Ok(())
     }
 
     pub fn is_setup_complete(&self) -> bool {
@@ -318,20 +313,16 @@ impl EncryptionConfig {
     }
 
     pub fn set(&self, method: Method, salt: Option<&str>) -> io::Result<()> {
-        {
-            let mut values = self.values();
-            values.insert("encryption_enabled".into(), (method != Method::None).into());
-            values.insert(
-                "encryption_method".into(),
-                if method == Method::None { Value::Null } else { method.name().into() },
-            );
-            values.insert("setup_completed".into(), true.into());
-            values.shift_remove("salt");
-            if let Some(salt) = salt {
-                values.insert("salt".into(), salt.into());
-            }
+        let mut values = self.snapshot();
+        values.insert("encryption_enabled".into(), (method != Method::None).into());
+        let name = if method == Method::None { Value::Null } else { method.name().into() };
+        values.insert("encryption_method".into(), name);
+        values.insert("setup_completed".into(), true.into());
+        values.shift_remove("salt");
+        if let Some(salt) = salt {
+            values.insert("salt".into(), salt.into());
         }
-        self.save()
+        self.replace(values)
     }
 }
 
@@ -409,7 +400,7 @@ mod tests {
     #[test]
     fn old_password_hash_is_dropped() {
         let folder = tempfile::tempdir().unwrap();
-        fs::write(
+        std::fs::write(
             folder.path().join("encryption_config.json"),
             r#"{"encryption_enabled": true, "encryption_method": "password", "password_hash": "x"}"#,
         )

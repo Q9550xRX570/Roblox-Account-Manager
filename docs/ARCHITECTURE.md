@@ -105,6 +105,10 @@ Write files only with `core/atomic.rs` or `Stored`: a file is replaced as a whol
 it open, and never overwritten when it could not be read. Damaged settings and lists are moved to `<name>.corrupt`,
 damaged accounts stay untouched and the backup is used.
 
+A new way of encryption is written in this order: `saved_accounts.json.bak`, `encryption_config.json`,
+`saved_accounts.json`. The settings have the only salt, and like this one of the two account files always fits them.
+`atomic::testing::refuse` lets any of these writes fail in tests.
+
 ## How to add something
 
 **A setting.** Add a line to the section in `src/ui/pages/settings`: `form.setting(key, default, name, hint)` or

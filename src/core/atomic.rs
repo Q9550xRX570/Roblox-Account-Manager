@@ -38,6 +38,8 @@ pub fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
 
 /// Gives a finished file the name of the one it replaces.
 pub fn replace(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    testing::count()?;
     patiently(|| fs::rename(from, to))
 }
 
@@ -86,6 +88,27 @@ pub fn quarantine(path: &Path) {
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     say!("[WARNING] {name} could not be read. It was moved to {name}.corrupt.");
+}
+
+#[cfg(test)]
+pub mod testing {
+    use std::cell::RefCell;
+    use std::io;
+    use std::ops::Range;
+
+    thread_local!(static FILES: RefCell<(u32, Range<u32>)> = const { RefCell::new((0, 0..0)) });
+
+    /// Counts the files this thread writes from now on. Those with these numbers fail, like with a full disk.
+    pub fn refuse(files: Range<u32>) {
+        FILES.set((0, files));
+    }
+
+    pub(super) fn count() -> io::Result<()> {
+        FILES.with_borrow_mut(|(count, refused)| {
+            *count += 1;
+            if refused.contains(&(*count - 1)) { Err(io::Error::other("refused by the test")) } else { Ok(()) }
+        })
+    }
 }
 
 #[cfg(test)]

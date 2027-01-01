@@ -88,8 +88,6 @@ struct State {
     encryptor: Option<Encryptor>,
     /// The accounts came from the backup, do not overwrite it with the damaged file.
     using_backup: bool,
-    /// The backup has to be written with the current encryption.
-    refresh_backup: bool,
     launches: VecDeque<(String, Launch)>,
 }
 
@@ -146,7 +144,6 @@ impl AccountStore {
                 locked_secure: None,
                 encryptor,
                 using_backup: false,
-                refresh_backup: false,
                 launches: VecDeque::new(),
             }),
             version: AtomicU64::new(0),
@@ -199,30 +196,20 @@ impl AccountStore {
     }
 
     fn save(&self, state: &mut State) -> io::Result<()> {
-        let payload = json!({
-            "accounts": state.accounts,
-            "secure_settings": state.locked_secure.as_ref().unwrap_or(&state.secure),
-        });
-        let document = match &state.encryptor {
-            Some(encryptor) => json!({"encrypted": true, "data": encryptor.seal(&payload)}),
-            None => payload,
-        };
-        let contents = text::pretty(&document).into_bytes();
+        let contents = contents(state, state.encryptor.as_ref());
         let mut backup = Some(contents.clone());
-        if !state.refresh_backup {
-            if state.using_backup {
-                backup = None;
-            } else if self.file.exists() {
-                match read(&self.file, state.encryptor.as_ref(), false) {
-                    Ok(previous) if previous.encrypted == state.encryptor.is_some() => {
-                        backup = Some(previous.bytes);
-                    }
-                    Ok(_) => {}
-                    // The main file was damaged from outside, keep a good backup.
-                    Err(_) => {
-                        if read(&self.backup, state.encryptor.as_ref(), true).is_ok() {
-                            backup = None;
-                        }
+        if state.using_backup {
+            backup = None;
+        } else if self.file.exists() {
+            match read(&self.file, state.encryptor.as_ref(), false) {
+                Ok(previous) if previous.encrypted == state.encryptor.is_some() => {
+                    backup = Some(previous.bytes);
+                }
+                Ok(_) => {}
+                // The main file was damaged from outside, keep a good backup.
+                Err(_) => {
+                    if read(&self.backup, state.encryptor.as_ref(), true).is_ok() {
+                        backup = None;
                     }
                 }
             }
@@ -232,7 +219,6 @@ impl AccountStore {
         }
         write(&self.file, &contents)?;
         state.using_backup = false;
-        state.refresh_backup = false;
         Ok(())
     }
 
@@ -492,39 +478,43 @@ impl AccountStore {
             }
         };
 
+        // The computer can turn off at any moment, and the settings have the only salt. So the accounts are saved in
+        // the old way first, and then in an order in which one of the two files always fits the settings.
+        let failed = |error: io::Error| error.to_string();
+        self.save(&mut state).map_err(failed)?;
+        let old_backup = fs::read(&self.backup).map_err(failed)?;
         let old_config = self.config.snapshot();
-        let old_backup = match fs::read(&self.backup) {
-            Ok(bytes) => Some(bytes),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error.to_string()),
-        };
-        let old_encryptor = std::mem::replace(&mut state.encryptor, encryptor);
-        let old_flags = (state.using_backup, state.refresh_backup);
-        // The old backup may be readable for everyone or need the old salt.
-        state.refresh_backup = true;
-        let saved = self
-            .config
-            .set(method, salt.as_deref())
-            .and_then(|()| self.save(&mut state));
+        let contents = contents(&state, encryptor.as_ref());
+        write(&self.backup, &contents).map_err(failed)?;
+        let saved = self.config.set(method, salt.as_deref()).and_then(|()| write(&self.file, &contents));
         if let Err(error) = saved {
-            state.encryptor = old_encryptor;
-            (state.using_backup, state.refresh_backup) = old_flags;
-            let restored = match &old_backup {
-                Some(bytes) => write(&self.backup, bytes),
-                None if self.backup.exists() => fs::remove_file(&self.backup),
-                None => Ok(()),
-            };
-            if let Err(error) = restored {
-                say!("[ERROR] Could not restore the previous account backup: {error}");
+            if self.config.replace(old_config).is_ok() {
+                if let Err(error) = write(&self.backup, &old_backup) {
+                    say!("[ERROR] Could not restore the previous account backup: {error}");
+                }
+                return Err(error.to_string());
             }
-            if let Err(error) = self.config.restore(old_config) {
-                say!("[ERROR] Could not restore the previous encryption config: {error}");
-            }
-            return Err(error.to_string());
+            // Without a way back the new settings stay. The next save writes the file that is missing.
+            say!("[WARNING] saved_accounts.json could not be written, only its backup: {error}");
+            state.using_backup = true;
         }
+        state.encryptor = encryptor;
         say!("[SUCCESS] Switched to {} encryption", method.name());
         Ok(())
     }
+}
+
+/// The accounts like they are in the file.
+fn contents(state: &State, encryptor: Option<&Encryptor>) -> Vec<u8> {
+    let payload = json!({
+        "accounts": state.accounts,
+        "secure_settings": state.locked_secure.as_ref().unwrap_or(&state.secure),
+    });
+    let document = match encryptor {
+        Some(encryptor) => json!({"encrypted": true, "data": encryptor.seal(&payload)}),
+        None => payload,
+    };
+    text::pretty(&document).into_bytes()
 }
 
 /// Writes next to the file first, so the accounts are never cut off half way.
@@ -778,6 +768,43 @@ mod tests {
         assert_eq!(open(folder.path()).names(), ["A"]);
         store.insert("B", record("2"), true).unwrap();
         assert_eq!(open(folder.path()).names(), ["A", "B"]);
+    }
+
+    #[test]
+    fn a_problem_while_switching_loses_nothing() {
+        let ways = [Method::None, Method::Hardware, Method::Password];
+        let pairs = ways.iter().flat_map(|old| ways.iter().map(move |new| (*old, *new)));
+        // Without power nothing is written any more, and a virus scanner can keep a single file open.
+        let problems = (0..=5).flat_map(|first| [first..u32::MAX, first..first + 1]);
+        let cases =
+            pairs.filter(|(old, new)| old != new).flat_map(|pair| problems.clone().map(move |files| (pair, files)));
+        for ((old, new), files) in cases {
+            let case = format!("{old:?} to {new:?} without the files {files:?}");
+            let folder = tempfile::tempdir().unwrap();
+            // Only one of the two ways needs the password.
+            let next_start = || {
+                let store = AccountStore::open(folder.path(), Some("p"));
+                store.unwrap_or_else(|error| panic!("{case}: {error}"))
+            };
+            let store = open(folder.path());
+            store.insert("A", record("1"), true).unwrap();
+            store.switch_encryption(old, Some("p")).unwrap();
+            store.insert("B", record("2"), true).unwrap();
+
+            atomic::testing::refuse(files.clone());
+            let switched = store.switch_encryption(new, Some("p")).is_ok();
+            atomic::testing::refuse(0..0);
+            assert_eq!(next_start().names(), ["A", "B"], "{case}");
+
+            // With the settings and the backup written it goes on, when there is no way back.
+            assert_eq!(switched, files.start == 5 || files == (4..u32::MAX), "{case}");
+            let method = if switched { new } else { old };
+            assert_eq!(store.encryption_method(), method, "{case}");
+            store.insert("C", record("3"), true).unwrap();
+            let store = next_start();
+            assert_eq!((store.names().len(), store.encryption_method()), (3, method), "{case}");
+            assert!(store.recovered_from().is_none(), "{case}");
+        }
     }
 
     #[test]
