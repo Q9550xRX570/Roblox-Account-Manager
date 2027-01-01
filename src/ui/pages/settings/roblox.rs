@@ -1,7 +1,7 @@
 //! How Roblox is started, its windows and its files.
 
 use super::roblox_editor::Editor;
-use crate::features::{grid, limits, nearest, server_ping};
+use crate::features::{grid, limits, nearest, same_server, server_ping};
 use crate::platform::files::FileRequest;
 use crate::platform::keys::Shortcut;
 use crate::ui::app::{App, Core};
@@ -110,6 +110,15 @@ impl Roblox {
                 nearest::ENOUGH_DEFAULT,
                 nearest::ENOUGH_RANGE,
                 " ms",
+            ),
+            (
+                same_server::TRIES,
+                "Tries for the Same Server",
+                "How often accounts are sent until all of them are in one server.\nWho ends up somewhere else is sent again, \
+                 and without room\nall of them go to another server.",
+                same_server::TRIES_DEFAULT,
+                same_server::TRIES_RANGE,
+                "",
             ),
         ] {
             form.number(Number {

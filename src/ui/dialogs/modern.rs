@@ -85,6 +85,7 @@ mod tests {
     use crate::core::Failure;
     use crate::features::auto_rejoin::Config;
     use crate::features::headless::auto_hide;
+    use crate::features::same_server::{Doing, Progress, Stage as Way};
     use crate::features::updater::Release;
     use crate::theme::Rgb;
     use crate::ui::app::App;
@@ -143,6 +144,11 @@ mod tests {
             |app| app.core.open(BitwardenLogins::new(Vec::new())),
             App::open_schedule,
             |app| app.core.open(Friends::with("A", Vec::new())),
+            |app| {
+                let accounts = vec![("A".into(), Way::Together), ("B".into(), Way::Loading)];
+                app.core.same_server.show(Progress { accounts, attempt: 1, tries: 4, doing: Doing::Checking });
+                app.show_same_server();
+            },
         ]
     }
 

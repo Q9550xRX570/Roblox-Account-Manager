@@ -7,12 +7,13 @@ use crate::features::connect;
 use crate::features::games::Game;
 use crate::features::launching::LaunchService;
 use crate::features::multi_roblox;
+use crate::features::same_server::{Choose, Doing, NOT_TOGETHER, Progress, Stage};
 use crate::platform::process;
 use crate::roblox::launch::Destination;
 use crate::roblox::{api, is_place_id, share_link};
 use crate::say;
 use crate::ui::app::App;
-use crate::ui::dialogs::{Choice, Friends, GamesSelector, Input, Message, PrivateServers};
+use crate::ui::dialogs::{Choice, Friends, GamesSelector, Input, Message, PrivateServers, SameServerProgress};
 use crate::ui::pages::Page;
 use crate::ui::pages::accounts::{JoinMode, Together};
 
@@ -276,6 +277,9 @@ impl App {
                 return app.core.show_error("Invalid Place ID", "The Place ID can only contain digits.");
             }
             app.accept_invalid(names, move |app, names| match target {
+                Together::Server if app.can_bring_together(&names) => {
+                    app.bring_together(names, answer, Choose::Emptiest);
+                }
                 Together::Server => {
                     app.start_launch(names, Box::new(move |service, names| service.join_same_server(names, &answer)));
                 }
@@ -335,6 +339,9 @@ impl App {
         let Some(names) = self.selected_accounts("Please select at least one account.") else { return };
         let Some(place_id) = self.place_for_server() else { return };
         self.check_and_confirm("Join Lowest Ping", names, move |app, names| {
+            if app.can_bring_together(&names) {
+                return app.bring_together(names, place_id, Choose::Nearest);
+            }
             let Some(search) = app.core.launcher.search() else { return };
             let accounts = names.clone();
             let work = move || search.run(&accounts, &place_id);
@@ -349,6 +356,43 @@ impl App {
                 Err(failure) => app.core.show_failure(&failure),
             });
         });
+    }
+
+    /// Without Multi Roblox every client closes the one before, so nobody can wait for the others.
+    fn can_bring_together(&self, names: &[String]) -> bool {
+        names.len() > 1 && self.core.settings.flag(multi_roblox::ENABLED, false)
+    }
+
+    /// Sends several accounts into one server and looks whether they arrive. A window shows how far it is.
+    fn bring_together(&mut self, names: Vec<String>, place_id: String, choose: Choose) {
+        let service = self.core.same_server.clone();
+        if service.is_running() {
+            let text = "Other accounts are brought together right now. Wait until they are, or stop it first.";
+            self.core.show_error("Same Server", text);
+            return self.show_same_server();
+        }
+        let accounts = names.iter().map(|name| (name.clone(), Stage::Waiting)).collect();
+        // The window does not show the last run until the new one has begun.
+        service.show(Progress { accounts, attempt: 1, tries: 1, doing: Doing::Searching });
+        self.show_same_server();
+        self.core.tasks.run("same server", move || service.run(&names, &place_id, choose), |app, result| {
+            let Err(failure) = result else { return };
+            // The window says who is missing, but not why an account could not be started.
+            let progress = app.core.same_server.progress();
+            let has_reason = progress.is_none_or(|progress| {
+                progress.accounts.iter().any(|(_, stage)| matches!(stage, Stage::Failed | Stage::Closed))
+            });
+            let is_shown = app.core.dialogs.find::<SameServerProgress>().is_some();
+            if !is_shown || has_reason || failure.code != NOT_TOGETHER {
+                app.core.show_failure(&failure);
+            }
+        });
+    }
+
+    pub fn show_same_server(&mut self) {
+        let Some(progress) = self.core.same_server.progress() else { return };
+        self.core.dialogs.close::<SameServerProgress>();
+        self.core.open(SameServerProgress::new(progress.accounts.len()));
     }
 
     pub fn launch_home(&mut self) {

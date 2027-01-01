@@ -23,7 +23,7 @@ use crate::core::Failure;
 use crate::platform::files::{self, FileRequest};
 use crate::say;
 use crate::ui::app::{App, Core};
-use crate::ui::dialogs::{Friends, PrivateServers, Update};
+use crate::ui::dialogs::{Friends, PrivateServers, SameServerProgress, Update};
 
 impl Core {
     /// Lets the user pick a file or folder in the window of the system.
@@ -62,6 +62,7 @@ impl App {
             "start multi roblox" | "stop multi roblox" => {
                 (self.pages.multi_roblox.busy, self.pages.multi_roblox.attempt) = (false, None);
             }
+            "same server" => self.core.dialogs.close::<SameServerProgress>(),
             "friends" => self.core.dialogs.close::<Friends>(),
             "private servers" | "private server link" => self.core.dialogs.close::<PrivateServers>(),
             "update" => self.core.dialogs.close::<Update>(),

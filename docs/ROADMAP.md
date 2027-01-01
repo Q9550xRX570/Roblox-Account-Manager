@@ -43,12 +43,6 @@ search). Friends, presence, connections and private servers need a cookie and we
 
 ## Ideas for features, not decided
 
-- **Seven accounts in one server of Forsaken** (Place ID 18687417158, 9 players, private servers are not allowed there).
-  Today all of them get the Job ID of the emptiest server with room, and nobody looks where they end up. Wanted: look at
-  the presence of every account with its own cookie, send those that are somewhere else again, and take another server
-  when there is no room. The list of servers can be asked three times a minute (`x-ratelimit-limit: 3;w=60`), so it is no
-  way to check. Measured without an account: 200 servers had at most two players, a minute later at least 75 % of them
-  still had this room, after two minutes 65 %, after three 58 %.
 - **Less stutter with more than five games** on 6 GB of graphics memory. Nobody has measured the cause. First show the
   graphics memory of every client (`GPU Process Memory` in the counters of Windows), then decide. "Boost Roblox RAM Limit"
   can be a cause itself: every 15 seconds it pushes the memory of big clients out.

@@ -44,6 +44,7 @@ use crate::features::limits::Limits;
 use crate::features::multi_roblox::MultiRoblox;
 use crate::features::notices::Notices;
 use crate::features::presets::Presets;
+use crate::features::same_server::SameServer;
 use crate::features::schedule::Schedule;
 use crate::features::ram_boost::RamBoost;
 use crate::features::renamer::Renamer;
@@ -124,6 +125,7 @@ pub struct Core {
     /// The encryption changes right now.
     pub encrypting: bool,
     pub launcher: Arc<LaunchService>,
+    pub same_server: Arc<SameServer>,
     pub cookies: Arc<CookieChecker>,
     pub avatars: Arc<Avatars>,
     pub plus: Arc<PlusChecker>,
@@ -313,6 +315,11 @@ impl App {
         let launcher = Arc::new(launcher);
         let owners = Arc::new(Owners::new(store.clone()));
         let (status, windows, note) = (tasks.clone(), tasks.clone(), tasks.clone());
+        let progress = tasks.clone();
+        let same_server =
+            SameServer::new(store.clone(), settings.clone(), launcher.clone(), owners.clone(), move || {
+                progress.refresh();
+            });
         let headless = HeadlessManager::new(store.clone(), owners.clone(), settings.clone(), move || {
             windows.refresh();
         });
@@ -358,6 +365,7 @@ impl App {
             )),
             owners,
             launcher,
+            same_server: Arc::new(same_server),
             cookies: Arc::new(cookies),
             avatars: Arc::new(Avatars::new(data_dir, store.clone(), settings.clone())),
             plus: Arc::new(PlusChecker::new(store.clone(), settings.clone())),

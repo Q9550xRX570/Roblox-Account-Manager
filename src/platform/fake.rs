@@ -181,7 +181,7 @@ impl World {
 
     /// The links that were opened, in order.
     pub fn links(&self) -> Vec<String> {
-        state().links.clone()
+        links()
     }
 
     pub fn make_admin(&self) {
@@ -233,6 +233,11 @@ pub fn start(pid: u32, time: f64, line: &str) -> Identity {
     let program = Program { running, line: line.to_owned(), description: None, stuck: false };
     state().programs.push(program);
     running.identity
+}
+
+/// Like [`World::links`], for answers that depend on them.
+pub fn links() -> Vec<String> {
+    state().links.clone()
 }
 
 pub fn ping(address: Ipv4Addr, _longest: Duration) -> Option<Duration> {

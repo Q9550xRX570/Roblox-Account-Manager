@@ -50,6 +50,7 @@ impl App {
         self.release_grid_keys();
         self.core.cookies.stop();
         self.core.browsers.stop();
+        self.core.same_server.stop();
         self.core.auto_rejoin.stop_all();
         // Both put windows back, Anti-AFK needs the Headless Manager for it.
         self.core.anti_afk.finish();

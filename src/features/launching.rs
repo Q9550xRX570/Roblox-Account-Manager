@@ -1,7 +1,7 @@
 //! Starting Roblox for one or many accounts. Every part of the program that opens a
 //! game goes through [`LaunchService`], so only one client starts at a time.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
@@ -17,7 +17,7 @@ use crate::roblox::servers;
 use crate::say;
 
 /// Codes of failures that every other account would run into as well.
-const STOPS_BATCH: [&str; 2] = ["MULTI_ROBLOX_NOT_READY", "MULTI_ROBLOX_STOPPED"];
+pub(super) const STOPS_BATCH: [&str; 2] = ["MULTI_ROBLOX_NOT_READY", "MULTI_ROBLOX_STOPPED"];
 
 type Check = Box<dyn Fn() -> Outcome + Send + Sync>;
 
@@ -31,7 +31,7 @@ enum By<'a> {
     Rejoin,
 }
 
-/// A client that belongs to the schedule.
+/// Everything that tells which client belongs to a launch.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scheduled {
     pub user_id: String,
@@ -60,6 +60,21 @@ pub struct LaunchService {
     /// How far servers are away.
     pub pings: Arc<Pings>,
     searching: AtomicBool,
+    /// Accounts somebody brings to a server right now, Auto-Rejoin leaves them alone.
+    held: Mutex<HashSet<String>>,
+}
+
+/// The accounts are free again when this is dropped.
+pub struct Held<'a> {
+    service: &'a LaunchService,
+    usernames: Vec<String>,
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let mut held = self.service.held();
+        self.usernames.iter().for_each(|name| _ = held.remove(name));
+    }
 }
 
 /// A client that was started and the account it belongs to.
@@ -79,7 +94,28 @@ impl LaunchService {
         let (turn, batches) = (Mutex::new(()), Mutex::default());
         let (targets, scheduled, limits, pings) = (Mutex::default(), Mutex::default(), None, Arc::default());
         let (gate, prepare, searching) = (nothing(), nothing(), AtomicBool::new(false));
-        Self { store, settings, turn, batches, targets, scheduled, gate, prepare, limits, pings, searching }
+        Self { store, settings, turn, batches, targets, scheduled, gate, prepare, limits, pings, searching, held: Mutex::default() }
+    }
+
+    fn held(&self) -> MutexGuard<'_, HashSet<String>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps Auto-Rejoin away from accounts until the result is dropped.
+    pub fn hold(&self, usernames: &[String]) -> Held<'_> {
+        self.held().extend(usernames.iter().cloned());
+        Held { service: self, usernames: usernames.to_vec() }
+    }
+
+    pub fn is_held(&self, username: &str) -> bool {
+        self.held().contains(username)
+    }
+
+    /// Begins work that "Stop Launching" ends.
+    pub fn begin(&self) -> StopGuard {
+        let stop = StopGuard::default();
+        self.batches().push(stop.0.clone());
+        stop
     }
 
     fn batches(&self) -> MutexGuard<'_, Vec<Stop>> {
@@ -121,6 +157,18 @@ impl LaunchService {
     /// Starts an account again, for Auto-Rejoin.
     pub fn launch(&self, username: &str, target: &Destination) -> Outcome<Launched> {
         self.start(username, target, By::Rejoin)
+    }
+
+    /// Starts an account for the user, like one of [`Self::launch_all`].
+    pub fn send(&self, username: &str, target: &Destination) -> Outcome<Scheduled> {
+        let launched = self.start(username, target, By::User)?;
+        let Started { tracker, time } = launched.started;
+        Ok(Scheduled { user_id: launched.user_id, tracker, time })
+    }
+
+    /// The order in which accounts are started.
+    pub fn order(&self, usernames: &[String]) -> Vec<String> {
+        self.limits.as_ref().map_or_else(|| usernames.to_vec(), |limits| limits.sorted(usernames))
     }
 
     fn start(&self, username: &str, target: &Destination, by: By) -> Outcome<Launched> {
@@ -199,8 +247,7 @@ impl LaunchService {
         target: &Destination,
     ) -> Outcome {
         let by = preset.map_or(By::User, By::Schedule);
-        let sorted = self.limits.as_ref().map(|limits| limits.sorted(usernames));
-        let usernames = sorted.as_deref().unwrap_or(usernames);
+        let usernames = self.order(usernames);
         let mut failures: Vec<(&String, Failure)> = Vec::new();
         let mut worked = 0;
         let delay = launch_delay(&self.settings);
@@ -314,7 +361,7 @@ impl LaunchService {
     /// Joins the public server with the fewest players.
     pub fn join_small_server(&self, usernames: &[String], place_id: &str) -> Outcome {
         say!("[INFO] join_small_server: {} accounts -> place {place_id}", usernames.len());
-        let job_id = smallest_server(place_id, 1)?;
+        let job_id = smallest_server(place_id, 1, &[])?;
         let target = Destination { place_id: place_id.into(), job_id, ..Destination::default() };
         self.launch_all("join_small_server", "Joined", usernames, &target)
     }
@@ -322,59 +369,74 @@ impl LaunchService {
     /// Joins one public server that has room for all accounts.
     pub fn join_same_server(&self, usernames: &[String], place_id: &str) -> Outcome {
         say!("[INFO] join_same_server: {} accounts -> place {place_id}", usernames.len());
-        let job_id = smallest_server(place_id, usernames.len() as i64)?;
+        let job_id = smallest_server(place_id, usernames.len() as i64, &[])?;
         let target = Destination { place_id: place_id.into(), job_id, ..Destination::default() };
         self.launch_all("join_same_server", "Joined", usernames, &target)
     }
 
     /// Begins to look for the server with the lowest ping. Nothing while another search runs.
     pub fn search(self: &Arc<Self>) -> Option<Search> {
-        if self.searching.swap(true, Ordering::AcqRel) {
-            return None;
-        }
-        let stop = StopGuard::default();
+        let searching = Searching::new(self.clone())?;
         // "Stop Launching" also ends the search.
-        self.batches().push(stop.0.clone());
-        Some(Search { service: self.clone(), stop })
+        Some(Search { stop: self.begin(), searching })
     }
 
     pub fn is_searching(&self) -> bool {
         self.searching.load(Ordering::Acquire)
     }
-}
 
-/// A search for the server with the lowest ping. It has ended when this is dropped.
-pub struct Search {
-    service: Arc<LaunchService>,
-    stop: StopGuard,
-}
-
-impl Drop for Search {
-    fn drop(&mut self) {
-        self.service.searching.store(false, Ordering::Release);
-    }
-}
-
-impl Search {
-    /// Finds a server with room for all accounts. Nothing when the user has stopped it.
-    pub fn run(self, usernames: &[String], place_id: &str) -> Outcome<Option<Destination>> {
-        let service = &self.service;
+    /// Finds a server with a low ping and room for all accounts. Nothing when it was stopped.
+    pub fn nearest_server(
+        &self,
+        usernames: &[String],
+        place_id: &str,
+        without: &[String],
+        stop: &Stop,
+    ) -> Outcome<Option<String>> {
         say!("[INFO] join_nearest_server: {} accounts -> place {place_id}", usernames.len());
-        let accounts = usernames.iter().filter_map(|name| service.store.get(name));
+        let accounts = usernames.iter().filter_map(|name| self.store.get(name));
         let Some(cookie) = accounts.map(|account| account.cookie).find(|cookie| !cookie.is_empty()) else {
             let text = "None of the accounts has a cookie. Roblox only tells accounts where its servers are.";
             return Err(Failure::new("COOKIE_MISSING", "Account Cookie Missing", text));
         };
         let room = usernames.len() as i64;
-        let found = nearest::find(&service.settings, &service.pings, place_id, &cookie, room, &self.stop.0)?;
+        nearest::find(&self.settings, &self.pings, place_id, &cookie, room, without, stop)
+    }
+}
+
+/// One search for the lowest ping runs at a time, and the button that joins says so.
+pub(super) struct Searching(Arc<LaunchService>);
+
+impl Searching {
+    pub(super) fn new(service: Arc<LaunchService>) -> Option<Self> {
+        (!service.searching.swap(true, Ordering::AcqRel)).then(|| Self(service))
+    }
+}
+
+impl Drop for Searching {
+    fn drop(&mut self) {
+        self.0.searching.store(false, Ordering::Release);
+    }
+}
+
+/// A search for the server with the lowest ping. It has ended when this is dropped.
+pub struct Search {
+    searching: Searching,
+    stop: StopGuard,
+}
+
+impl Search {
+    /// Finds a server with room for all accounts. Nothing when the user has stopped it.
+    pub fn run(self, usernames: &[String], place_id: &str) -> Outcome<Option<Destination>> {
+        let found = self.searching.0.nearest_server(usernames, place_id, &[], &self.stop.0)?;
         Ok(found.map(|job_id| Destination { place_id: place_id.into(), job_id, ..Destination::default() }))
     }
 }
 
-/// The public server with the fewest players that has room for `room` more.
-fn smallest_server(place_id: &str, room: i64) -> Outcome<String> {
+/// The public server with the fewest players that has room for `room` more and is not in `without`.
+pub(super) fn smallest_server(place_id: &str, room: i64, without: &[String]) -> Outcome<String> {
     let mut servers = servers::emptiest(place_id)?;
-    servers.retain(|server| server.has_room_for(room));
+    servers.retain(|server| server.has_room_for(room) && !without.contains(&server.job_id));
     let Some(server) = servers.into_iter().min_by_key(|server| server.playing) else {
         say!("[WARNING] join_small_server: No joinable servers found for place {place_id}");
         let text = if room > 1 {
@@ -513,15 +575,16 @@ mod tests {
                     {"id":"a","playing":3,"maxPlayers":10}]}"#,
             )
         });
-        assert_eq!(smallest_server("1", 1).unwrap(), "a");
-        assert_eq!(smallest_server("1", 7).unwrap(), "a");
-        let failure = smallest_server("1", 8).unwrap_err();
+        assert_eq!(smallest_server("1", 1, &[]).unwrap(), "a");
+        assert_eq!(smallest_server("1", 7, &[]).unwrap(), "a");
+        assert_eq!(smallest_server("1", 1, &["a".into()]).unwrap(), "b");
+        let failure = smallest_server("1", 8, &[]).unwrap_err();
         assert_eq!((failure.code.as_str(), failure.message.contains("8 accounts")), ("NO_JOINABLE_SERVER", true));
         set(|_| reply(200, r#"{"data":[]}"#));
-        assert_eq!(smallest_server("1", 1).unwrap_err().code, "NO_JOINABLE_SERVER");
+        assert_eq!(smallest_server("1", 1, &[]).unwrap_err().code, "NO_JOINABLE_SERVER");
         set(|_| reply(429, ""));
-        assert_eq!(smallest_server("1", 1).unwrap_err().code, "SERVER_LIST_LIMITED");
-        assert_eq!(smallest_server("x&y", 1).unwrap_err().code, "PLACE_ID_INVALID");
+        assert_eq!(smallest_server("1", 1, &[]).unwrap_err().code, "SERVER_LIST_LIMITED");
+        assert_eq!(smallest_server("x&y", 1, &[]).unwrap_err().code, "PLACE_ID_INVALID");
     }
 
     #[test]

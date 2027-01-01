@@ -81,6 +81,20 @@ with the cookie of the first account), and `platform::network::ping` measures it
 server after the other, with a pause and a limit, and only when the user presses the button. Servers whose addresses begin
 the same are at the same place and are measured once in 30 seconds.
 
+## Same server
+
+`features/same_server.rs` brings several accounts into one public server, for "Same Server" and "Join Lowest Ping" while
+Multi Roblox is on. It sends all of them, then asks for the presence of every account with its own cookie, one after the
+other. What it goes by:
+
+- A client without a game loads for up to 180 seconds. Another server only counts when it is not the one from before the
+  launch (Roblox shows that for a while), or after 90 seconds, and at the second look in a row.
+- No answer is no reason to close anything. Such an account is "could not be checked".
+- Who is apart is closed and sent to the same server once more, unless Roblox says it is full (`servers::has_room`, the same
+  question as for the lowest ping). After that all of them go to another server. The setting `same_server_tries` counts
+  every time accounts are sent.
+- Auto-Rejoin leaves the accounts alone meanwhile (`LaunchService::hold`). "Stop Launching" and the window stop it.
+
 ## Cookies
 
 Roblox renews the cookie of an account every few hours or days with any of its answers, and refuses the old one some

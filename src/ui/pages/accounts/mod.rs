@@ -287,6 +287,9 @@ impl AccountsPage {
         let mut menu: Menu<Action> = Menu::default();
         if core.launcher.is_busy() {
             menu.add("Stop Launching", Box::new(App::stop_launching));
+            if core.same_server.is_running() {
+                menu.add("Show Progress", Box::new(App::show_same_server));
+            }
             menu.line();
         }
         let current = JoinMode::load(&core.settings);
@@ -1097,7 +1100,7 @@ impl Together {
 
     pub fn hint(self) -> &'static str {
         match self {
-            Self::Server => "All of them join one public server that has room for everybody",
+            Self::Server => "All of them join one public server with room for everybody, who ends up elsewhere is sent again",
             Self::Game => "All of them join a game, Roblox chooses the servers",
             Self::User => "All of them join the server a user plays in",
             Self::PrivateServer => "All of them join a private server",

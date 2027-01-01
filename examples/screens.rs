@@ -19,6 +19,7 @@ use ram::features::bitwarden::Login;
 use ram::features::client_list::Client;
 use ram::features::friends::{Doing, Friend};
 use ram::features::presets::Preset;
+use ram::features::same_server::{Doing as Work, Progress, Stage as Way};
 use ram::features::schedule::Entry;
 use ram::features::updater::Release;
 use ram::platform::process::Identity;
@@ -82,7 +83,7 @@ impl Pictures {
 
     /// A section of the settings in its whole length.
     fn section_picture(&mut self, name: &str) {
-        const CONTENT: Vec2 = vec2(333.0, 1400.0);
+        const CONTENT: Vec2 = vec2(333.0, 1500.0);
         const EDGE: Vec2 = vec2(288.0, 32.0);
         self.app.news(WindowKey::Main, WindowNews::Resized(EDGE + CONTENT));
         self.settle();
@@ -271,6 +272,21 @@ fn together(stage: &mut Pictures, name: &str, from: (f32, f32), to: (f32, f32)) 
     stage.app.pages.accounts.ticking = false;
     stage.settle();
     stage.dialog_picture(&format!("{name}_connect"), App::ask_to_connect);
+    same_server(stage, name);
+}
+
+/// The window that shows how accounts get into the same server, on the way and at the end.
+fn same_server(stage: &mut Pictures, name: &str) {
+    let names = stage.app.core.store.names();
+    let ways = [Way::Together, Way::Together, Way::Loading, Way::Elsewhere, Way::Together, Way::Waiting, Way::Unknown];
+    let accounts: Vec<(String, Way)> = names.into_iter().zip(ways).collect();
+    let progress = Progress { accounts: accounts.clone(), attempt: 2, tries: 4, doing: Work::Checking };
+    stage.app.core.same_server.show(progress);
+    stage.dialog_picture(&format!("{name}_same_server"), App::show_same_server);
+    let accounts = accounts.into_iter().map(|(name, _)| (name, Way::Together)).collect();
+    let doing = Work::Ended("All 7 accounts are in the same server.".into());
+    stage.app.core.same_server.show(Progress { accounts, attempt: 2, tries: 4, doing });
+    stage.dialog_picture(&format!("{name}_same_server_done"), App::show_same_server);
 }
 
 /// The button that joins, with everything it can do.

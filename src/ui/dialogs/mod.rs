@@ -11,6 +11,7 @@ mod games;
 mod message;
 pub(crate) mod modern;
 mod private_servers;
+mod same_server;
 mod schedule;
 mod update;
 
@@ -29,6 +30,7 @@ pub use games::GamesSelector;
 pub(crate) use message::paint_warning;
 pub use message::{Choice, Input, Message};
 pub use private_servers::PrivateServers;
+pub use same_server::SameServerProgress;
 pub use schedule::ScheduleWindow;
 pub use update::Update;
 

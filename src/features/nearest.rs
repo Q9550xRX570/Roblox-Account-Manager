@@ -17,20 +17,21 @@ pub const ENOUGH_RANGE: std::ops::RangeInclusive<i64> = 5..=300;
 /// After so many servers in a row that help nobody, the others will not help either.
 const GIVE_UP: u32 = 5;
 
-/// Returns the Job ID of a server with room for `accounts`, or nothing when it was stopped. Without a measured ping it
-/// fails, a server that is only near on paper helps nobody.
+/// Returns the Job ID of a server with room for `accounts`, or nothing when it was stopped. The servers in `without` are
+/// left out. Without a measured ping it fails, a server that is only near on paper helps nobody.
 pub fn find(
     settings: &Settings,
     pings: &Pings,
     place_id: &str,
     cookie: &str,
     accounts: i64,
+    without: &[String],
     stop: &Stop,
 ) -> Outcome<Option<String>> {
     let most = settings.integer(MOST, MOST_DEFAULT, MOST_RANGE) as usize;
     let enough = settings.integer(ENOUGH, ENOUGH_DEFAULT, ENOUGH_RANGE) as u32;
     let mut open = servers::emptiest(place_id)?;
-    open.retain(|server| server.has_room_for(accounts));
+    open.retain(|server| server.has_room_for(accounts) && !without.contains(&server.job_id));
     if open.is_empty() {
         let text = format!("No public server of this game has room for {accounts} account(s).");
         return Err(Failure::new("NO_JOINABLE_SERVER", "No Available Server", &text).retryable());
@@ -62,7 +63,7 @@ pub fn find(
                 }
                 break;
             }
-            Err(NoAddress::Refused(text)) => {
+            Err(NoAddress::NoRoom(text) | NoAddress::Refused(text)) => {
                 if reason != text {
                     say!("[INFO] Lowest ping: a server was left out, {text}.");
                 }
@@ -150,7 +151,7 @@ mod tests {
             world.answer_ping(Ipv4Addr::new(128, 116, place, 33), time);
         }
         let settings = Settings::new(folder.path());
-        let find = |accounts| find(&settings, &Pings::default(), "10", "c", accounts, &Stop::new());
+        let find = |accounts| find(&settings, &Pings::default(), "10", "c", accounts, &[], &Stop::new());
         let far = ("far", 1, Some(1));
         let asked =
             play(&[far, ("gone", 1, None), ("silent", 1, Some(200)), ("near", 2, Some(2)), ("same", 2, Some(2))]);
@@ -166,6 +167,9 @@ mod tests {
         assert_eq!(*asked.borrow(), ["far", "good"]);
         settings.save(ENOUGH, 5).unwrap();
         assert_eq!(find(1).unwrap().as_deref(), Some("best"));
+        let pings = Pings::default();
+        let other = super::find(&settings, &pings, "10", "c", 1, &["best".to_owned()], &Stop::new());
+        assert_eq!(other.unwrap().as_deref(), Some("good"), "a server that was tried already is left out");
     }
 
     #[test]
@@ -174,7 +178,7 @@ mod tests {
         let _world = World::new(folder.path());
         let settings = Settings::new(folder.path());
         let pings = Pings::default();
-        let find = |stop: &Stop| find(&settings, &pings, "10", "c", 1, stop);
+        let find = |stop: &Stop| find(&settings, &pings, "10", "c", 1, &[], stop);
         let code = |stop: &Stop| find(stop).unwrap_err().code;
         let asked = play(&[("gone", 1, None); 30]);
         let failure = find(&Stop::new()).unwrap_err();

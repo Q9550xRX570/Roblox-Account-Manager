@@ -175,7 +175,7 @@ mod testing {
     /// The program with a section of the settings in its whole length.
     pub fn stage(folder: &std::path::Path, section: Section) -> Stage {
         let mut stage = testing::stage(folder);
-        stage.app.news(WindowKey::Main, WindowNews::Resized(EDGE.to_vec2() + vec2(333.0, 1400.0)));
+        stage.app.news(WindowKey::Main, WindowNews::Resized(EDGE.to_vec2() + vec2(333.0, 1500.0)));
         stage.app.open_page(Page::Settings);
         stage.app.pages.settings.open(section);
         stage.settle();

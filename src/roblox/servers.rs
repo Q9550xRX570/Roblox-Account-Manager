@@ -60,9 +60,14 @@ pub enum NoAddress {
     SignedOut,
     /// Too many questions.
     Limited,
-    /// What Roblox said instead, for example because the server is full or has ended.
+    /// The server is full or has ended.
+    NoRoom(String),
+    /// What Roblox said instead.
     Refused(String),
 }
+
+/// What Roblox answers in place of an address when nobody can join: the server has ended, or it is full.
+const NO_ROOM: [i64; 3] = [5, 6, 22];
 
 /// Whether an address can be reached from everywhere. Roblox also names the ones inside of its network.
 pub fn is_public(address: Ipv4Addr) -> bool {
@@ -101,8 +106,19 @@ pub fn address_of(place_id: &str, job_id: &str, cookie: &str) -> Result<Ipv4Addr
     read_address(&answer).ok_or_else(|| {
         // Only the number and the sentence, an answer can also contain a ticket.
         let text = answer["message"].as_str().unwrap_or("no address in the answer");
-        NoAddress::Refused(format!("status {}: {}", answer["status"], text.chars().take(120).collect::<String>()))
+        let text = format!("status {}: {}", answer["status"], text.chars().take(120).collect::<String>());
+        let has_no_room = answer["status"].as_i64().is_some_and(|status| NO_ROOM.contains(&status));
+        if has_no_room { NoAddress::NoRoom(text) } else { NoAddress::Refused(text) }
     })
+}
+
+/// Whether one more account can join a server. Nothing when Roblox does not tell it.
+pub fn has_room(place_id: &str, job_id: &str, cookie: &str) -> Option<bool> {
+    match address_of(place_id, job_id, cookie) {
+        Ok(_) => Some(true),
+        Err(NoAddress::NoRoom(_)) => Some(false),
+        Err(_) => None,
+    }
 }
 
 /// Servers behind the protection of Roblox have their public address in `UdmuxEndpoints`, the others in the other fields.
@@ -159,7 +175,11 @@ mod tests {
         let other = r#"{"status":2,"joinScript":{"MachineAddress":"3.4.5.6","UdmuxEndpoints":[]}}"#;
         assert_eq!(ask(200, other), Ok(Ipv4Addr::new(3, 4, 5, 6)));
         let full = r#"{"status":22,"message":"The game is full","joinScript":null,"authenticationTicket":"secret"}"#;
-        assert_eq!(ask(200, full), Err(NoAddress::Refused("status 22: The game is full".into())));
+        assert_eq!(ask(200, full), Err(NoAddress::NoRoom("status 22: The game is full".into())));
+        assert_eq!(has_room("10", "job", "c"), Some(false));
+        let other = r#"{"status":12,"message":"Not allowed"}"#;
+        assert_eq!(ask(200, other), Err(NoAddress::Refused("status 12: Not allowed".into())));
+        assert_eq!(has_room("10", "job", "c"), None);
         assert_eq!(ask(401, ""), Err(NoAddress::SignedOut));
         assert_eq!(ask(429, ""), Err(NoAddress::Limited));
         assert_eq!(ask(503, ""), Err(NoAddress::Refused("HTTP 503".into())));
@@ -168,5 +188,6 @@ mod tests {
             if has_token { reply(200, udmux) } else { reply_with(403, "x-csrf-token", "t") }
         });
         assert!(address_of("10", "job", "c").is_ok());
+        assert_eq!(has_room("10", "job", "c"), Some(true));
     }
 }

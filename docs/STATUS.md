@@ -20,6 +20,9 @@ Keep this short: remove what is finished and settled, the history is in git.
   again. It only looks while it can be seen.
 - Join Lowest Ping, the fifth way of the button that joins: all selected accounts go to the public server with room for them
   that answers this computer the fastest. Settings > Roblox > Servers says how many are compared and which ping is enough.
+- Same Server and Join Lowest Ping look where several accounts end up, send who is somewhere else again and take another
+  server when there is no room. A window shows the state of every account and stops it. How often: Settings > Roblox >
+  Servers. Made for Forsaken (Place ID 18687417158), works with every game.
 - Connect Accounts (menu of several accounts): the others send a connection request to one of them, which accepts. Only
   between saved accounts and at most ten, never make it work with strangers. A check of Roblox ends it.
 - FPS and graphics of Roblox (Settings > Roblox > Performance), with lower values for accounts marked Low Performance in
@@ -59,6 +62,9 @@ Keep this short: remove what is finished and settled, the history is in git.
   knows yet whether its servers answer a ping. Without a measured ping it says why and launches nothing. The console has
   lines with "Lowest ping". Ping of the Clients page (`features/server_ping.rs`): the lines of the log are from real logs
   of 2026 on other systems.
+- Same Server with real accounts: how long the presence shows the old server, what a client does when its server is full
+  (it may wait in place of going somewhere else, then it counts as "not in the game" after three minutes), and whether the
+  answer "full" has the numbers 5, 6 or 22. The list of servers of Forsaken was seen: 9 places, 93 of 100 had two players.
 - The badge of Roblox Premium: no public profile with it was found, `isPremium` was only seen as `false`. Its picture is
   drawn by hand, the original is on an address that is blocked here.
 - Maximizing the Modern window (`WindowRequest::ToggleMaximized`) on real Windows: the taskbar has to stay visible.

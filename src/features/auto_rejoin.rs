@@ -515,6 +515,12 @@ impl<'a> Run<'a> {
                 self.pause()?;
                 continue;
             };
+            // The user sends the account somewhere right now, its next client is followed.
+            if self.service.launcher.is_held(&self.worker.account) {
+                misses = 0;
+                self.pause()?;
+                continue;
+            }
             retries += 1;
             misses = 0;
             let count = format!("{retries}/{}", config.max_retries);
@@ -597,6 +603,10 @@ impl<'a> Run<'a> {
             };
             if self.adopt()? {
                 return Ok(target);
+            }
+            if self.service.launcher.is_held(&self.worker.account) {
+                self.pause()?;
+                continue;
             }
             self.status(format!("Launching... ({})", config.label()));
             while !self.can_launch() {
