@@ -1,6 +1,7 @@
 //! How the program itself behaves.
 
 use crate::features::notices;
+use crate::features::roblox_plus::{SHOWS_PLUS, SHOWS_PREMIUM};
 use crate::features::shortcuts::Place;
 use crate::say;
 use crate::ui::actions::tray;
@@ -82,6 +83,13 @@ impl General {
         });
 
         form.section("ACCOUNTS LIST");
+        let hint = "Show the badge next to accounts with the membership Roblox Plus.";
+        form.setting(SHOWS_PLUS, true, "Roblox Plus Badge", hint);
+        let hint = "Show the badge next to accounts with the older membership Roblox Premium.\n\
+            Accounts that have both show the one of Roblox Plus.";
+        if form.setting(SHOWS_PREMIUM, true, "Roblox Premium Badge", hint) == Some(true) {
+            form.core.act(|app| app.core.complete_accounts());
+        }
         let hint = "Check every saved account cookie with Roblox shortly after the app starts.\n\
             Turn this off to avoid the background requests. Takes effect on the next start.";
         form.setting("validate_cookies_on_startup", true, "Check Cookies on Startup", hint);

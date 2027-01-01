@@ -69,14 +69,19 @@ impl App {
     /// The buttons of the window. Painted after the page, they are above it.
     pub(super) fn window_buttons(&mut self, ui: &mut Ui, page: Rect) {
         let s = style();
-        let place = area(page.max.x - 14.0 - 64.0, page.min.y + 12.0, 64.0, 28.0);
+        let place = area(page.max.x - 14.0 - 94.0, page.min.y + 12.0, 94.0, 28.0);
         ui.painter().rect(place, 14.0, s.input, Stroke::new(1.0, s.line), StrokeKind::Inside);
         let small = |icon, look| button("").icon(icon).look(look).radius(12.0).no_focus_ring();
         let left = area(place.min.x + 2.0, place.min.y + 2.0, 30.0, 24.0);
         if small(Icon::Minimize, Look::Title).id("minimize").show(ui, left).clicked() {
             self.core.act(App::minimize);
         }
-        let right = area(place.min.x + 32.0, place.min.y + 2.0, 30.0, 24.0);
+        let middle = area(place.min.x + 32.0, place.min.y + 2.0, 30.0, 24.0);
+        let (icon, hint) = if self.main.maximized { (Icon::Restore, "Restore") } else { (Icon::Maximize, "Maximize") };
+        if small(icon, Look::Title).id("maximize").tip(hint).show(ui, middle).clicked() {
+            self.core.act(App::toggle_maximized);
+        }
+        let right = area(place.min.x + 62.0, place.min.y + 2.0, 30.0, 24.0);
         if small(Icon::Close, Look::Close).id("close").show(ui, right).clicked() {
             self.core.act(App::close_main);
         }

@@ -20,6 +20,7 @@ ACCOUNTS = [
     ("NeonHarbor", "Backup"), ("SolarPanda", ""),
 ]
 PLUS = ["NovaBuilder", "MintCastle"]
+PREMIUM = ["PixelFox_07", "QuietStorm"]
 WITHOUT_COOKIE = ["RustyComet"]
 GROUPS = {
     "Main": ["NovaBuilder", "MintCastle"],
@@ -64,6 +65,7 @@ def main():
             "note": note,
             "cookie_valid": name not in WITHOUT_COOKIE,
             "roblox_plus": name in PLUS,
+            "roblox_premium": name in PREMIUM,
         }
         avatar(index).save(os.path.join(folder, "avatar_cache", f"{user_id}.png"))
     save("saved_accounts.json", {"accounts": accounts, "secure_settings": {}})

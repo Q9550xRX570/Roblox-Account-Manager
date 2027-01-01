@@ -31,6 +31,7 @@ pub struct Account {
     /// `None` until the cookie was checked.
     pub cookie_valid: Option<bool>,
     pub roblox_plus: Option<bool>,
+    pub roblox_premium: Option<bool>,
 }
 
 impl Account {
@@ -45,6 +46,7 @@ impl Account {
             avatar_url: field("avatar_url"),
             cookie_valid: record.get("cookie_valid").and_then(Value::as_bool),
             roblox_plus: record.get("roblox_plus").and_then(Value::as_bool),
+            roblox_premium: record.get("roblox_premium").and_then(Value::as_bool),
         }
     }
 }

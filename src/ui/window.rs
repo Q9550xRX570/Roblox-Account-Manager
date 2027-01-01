@@ -80,6 +80,7 @@ pub enum WindowNews {
     Moved(Pos2),
     Focused(bool),
     Minimized(bool),
+    Maximized(bool),
 }
 
 /// Something a window should do once.
@@ -88,6 +89,8 @@ pub enum WindowRequest {
     /// Bring it to the front.
     Focus,
     Minimize,
+    /// Fill the screen, or go back to the size before.
+    ToggleMaximized,
     /// Put a text on the clipboard.
     Copy(String),
     /// The same for passwords and cookies, Windows does not remember them.

@@ -245,6 +245,7 @@ impl<S: Shell> Host<S> {
                     }
                 }
                 WindowRequest::Minimize => open.window.set_minimized(true),
+                WindowRequest::ToggleMaximized => open.window.set_maximized(!open.window.is_maximized()),
                 WindowRequest::Copy(text) => open.input.set_clipboard_text(text),
                 WindowRequest::CopySecret(text) => {
                     if let Err(error) = crate::platform::copy_secret(text) {
@@ -634,6 +635,11 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
             }
         }
         if let Some(news) = news {
+            // First, the size of a window that fills the screen is not one to remember.
+            if matches!(news, WindowNews::Resized(_)) {
+                let maximized = open.window.is_maximized();
+                self.shell.news(key, WindowNews::Maximized(maximized));
+            }
             self.shell.news(key, news);
             self.arrange(event_loop);
         }

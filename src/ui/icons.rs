@@ -29,6 +29,9 @@ pub enum Icon {
     EyeOff,
     Sidebar,
     Minimize,
+    Maximize,
+    /// Back to the size before.
+    Restore,
     Close,
     Game,
     Lock,
@@ -38,6 +41,8 @@ pub enum Icon {
     Copy,
     /// Badge of accounts with Roblox Plus.
     RobloxPlus,
+    /// Badge of accounts with the older Roblox Premium.
+    RobloxPremium,
 }
 
 enum Drawing {
@@ -89,6 +94,8 @@ impl Icon {
             }
             Self::Sidebar => "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2zM9 4v16",
             Self::Minimize => "M6 12h12",
+            Self::Maximize => "M7 7h10v10H7z",
+            Self::Restore => "M6 10h8v8H6zM10 10V6h8v8h-4",
             Self::Close => "M7 7l10 10M17 7l-10 10",
             Self::Game => {
                 "M7 7h10a4 4 0 0 1 4 4v3a3 3 0 0 1-5.4 1.8L14.5 14h-5l-1.1 1.8A3 3 0 0 1 3 14v-3a4 4 0 0 1 4-4z\
@@ -102,6 +109,14 @@ impl Icon {
                  M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"
             }
             Self::Copy => "M9 9h10v11H9zM5 15V4h10",
+            // Drawn for this program after the badge of Roblox.
+            Self::RobloxPremium => {
+                return Drawing::Filled(
+                    24.0,
+                    "M4 1H20A3 3 0 0 1 23 4V20A3 3 0 0 1 20 23H12V19H19V5H5V23H4A3 3 0 0 1 1 20V4A3 3 0 0 1 4 1Z\
+                     M9 9H15V15H9Z",
+                );
+            }
             Self::RobloxPlus => {
                 return Drawing::Filled(
                     32.0,
@@ -218,7 +233,7 @@ mod tests {
 
     #[test]
     fn every_icon_can_be_drawn() {
-        for icon in [Icon::Refresh, Icon::Windows, Icon::EyeOff, Icon::Heart, Icon::RobloxPlus] {
+        for icon in [Icon::Refresh, Icon::Windows, Icon::EyeOff, Icon::Heart, Icon::RobloxPlus, Icon::RobloxPremium] {
             assert!(coverage(&icon.drawing(), 20).iter().any(|alpha| *alpha > 200), "{icon:?}");
         }
     }

@@ -18,7 +18,7 @@ use crate::ui::widgets::{Look, SCROLL_BAR, Scroll, area, button, clipped, tip};
 /// Room at the left and the right of every page.
 pub const SIDE: f32 = 24.0;
 /// Room for the buttons of the window.
-pub const WINDOW_BUTTONS: f32 = 92.0;
+pub const WINDOW_BUTTONS: f32 = 122.0;
 /// Height of an account in a list, with the room below its card.
 pub const ACCOUNT: f32 = 66.0;
 /// The same for a card with only one line.

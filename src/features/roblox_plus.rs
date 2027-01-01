@@ -1,4 +1,4 @@
-//! Finds out which accounts have Roblox Plus.
+//! Finds out which accounts have Roblox Plus or the older Roblox Premium.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -8,10 +8,17 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::accounts::store::{AccountStore, user_id};
+use crate::core::Settings;
 use crate::net::Request;
 use crate::say;
 
 const FIELD: &str = "roblox_plus";
+const PREMIUM: &str = "roblox_premium";
+/// Settings that show the badges.
+pub const SHOWS_PLUS: &str = "show_plus_badge";
+pub const SHOWS_PREMIUM: &str = "show_premium_badge";
+/// Roblox tells Premium for one account at a time.
+const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 300 });
 /// Pause after Roblox could not be reached.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 
@@ -27,6 +34,7 @@ struct State {
 
 pub struct PlusChecker {
     store: Arc<AccountStore>,
+    settings: Settings,
     state: Mutex<State>,
 }
 
@@ -58,13 +66,49 @@ fn request(user_ids: &[u64]) -> HashMap<u64, bool> {
     found
 }
 
+/// Who has Premium. Roblox does not sell it any more, but who has it keeps it.
+fn request_premium(user_ids: &[u64]) -> HashMap<u64, bool> {
+    let mut found = HashMap::new();
+    for (index, id) in user_ids.iter().enumerate() {
+        if index > 0 {
+            thread::sleep(PAUSE);
+        }
+        let url = "https://apis.roblox.com/profile-platform-api/v1/profiles/get";
+        let components = json!([{"component": "UserProfileHeader"}]);
+        let body = json!({"profileId": id.to_string(), "profileType": "User", "components": components});
+        let problem = match Request::post(url).json(&body).timeout(8).send() {
+            Ok(reply) if reply.status == 200 => {
+                let answer = reply.json().unwrap_or_default();
+                if let Some(premium) = answer["components"]["UserProfileHeader"]["isPremium"].as_bool() {
+                    found.insert(*id, premium);
+                }
+                continue;
+            }
+            Ok(reply) => format!("HTTP {}", reply.status),
+            Err(error) => error.to_string(),
+        };
+        // The others would not get an answer either. They are asked at the next start.
+        say!("[WARNING] Roblox Premium check failed: {problem}");
+        break;
+    }
+    found
+}
+
 fn numeric_id(record: &Value) -> Option<u64> {
     user_id(record.as_object()?)?.parse().ok()
 }
 
+/// Whether nobody has asked for an account yet. The badge of Premium can also be turned on later.
+fn is_unknown(record: &Value, shows_premium: bool) -> bool {
+    match record.get(FIELD) {
+        None => true,
+        Some(plus) => shows_premium && *plus == false && record.get(PREMIUM).is_none(),
+    }
+}
+
 impl PlusChecker {
-    pub fn new(store: Arc<AccountStore>) -> Self {
-        Self { store, state: Mutex::default() }
+    pub fn new(store: Arc<AccountStore>, settings: Settings) -> Self {
+        Self { store, settings, state: Mutex::default() }
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -82,10 +126,11 @@ impl PlusChecker {
             return;
         }
         let only_new = state.checked_all;
+        let shows_premium = self.settings.flag(SHOWS_PREMIUM, true);
         let records = self.store.records();
         let asked: Vec<u64> = records
             .values()
-            .filter(|record| !only_new || record.get(FIELD).is_none())
+            .filter(|record| !only_new || is_unknown(record, shows_premium))
             .filter_map(numeric_id)
             .collect();
         if asked.is_empty() {
@@ -96,7 +141,12 @@ impl PlusChecker {
         let checker = self.clone();
         let work = move || {
             let found = request(&asked);
-            let changed = checker.apply(&found);
+            let mut changed = checker.apply(FIELD, &found);
+            // Who has both only shows Plus, like on the website.
+            let others: Vec<u64> = asked.iter().filter(|id| found.get(id) == Some(&false)).copied().collect();
+            if shows_premium && !others.is_empty() {
+                changed |= checker.apply(PREMIUM, &request_premium(&others));
+            }
             let mut state = checker.state();
             state.running = false;
             if found.is_empty() {
@@ -118,18 +168,18 @@ impl PlusChecker {
         }
     }
 
-    fn apply(&self, found: &HashMap<u64, bool>) -> bool {
+    fn apply(&self, field: &str, found: &HashMap<u64, bool>) -> bool {
         let before = self.store.version();
         let saved = self.store.change(|accounts| {
             for record in accounts.values_mut() {
-                let plus = numeric_id(record).and_then(|id| found.get(&id));
-                if let (Some(plus), Some(record)) = (plus, record.as_object_mut()) {
-                    record.insert(FIELD.into(), (*plus).into());
+                let has = numeric_id(record).and_then(|id| found.get(&id));
+                if let (Some(has), Some(record)) = (has, record.as_object_mut()) {
+                    record.insert(field.into(), (*has).into());
                 }
             }
         });
         if let Err(error) = saved {
-            say!("[WARNING] Roblox Plus status could not be saved: {error}");
+            say!("[WARNING] The membership could not be saved: {error}");
         }
         self.store.version() != before
     }
@@ -154,10 +204,24 @@ mod tests {
                     {"userId":2,"hasRobloxSubscription":null}]}"#,
             )
         });
-        let checker = PlusChecker::new(store.clone());
-        assert!(checker.apply(&request(&[1, 2])));
+        let checker = PlusChecker::new(store.clone(), Settings::new(folder.path()));
+        assert!(checker.apply(FIELD, &request(&[1, 2])));
         assert_eq!(store.get("A").unwrap().roblox_plus, Some(true));
         assert_eq!(store.get("B").unwrap().roblox_plus, None);
-        assert!(!checker.apply(&HashMap::from([(1, true)])));
+        assert!(!checker.apply(FIELD, &HashMap::from([(1, true)])));
+
+        // Parts of a real answer. After a problem nobody else is asked.
+        set(|request| {
+            let body: Value = serde_json::from_slice(&request.body).unwrap();
+            match body["profileId"].as_str() {
+                Some("2") => reply(200, r#"{"components":{"UserProfileHeader":{"userId":2,"isPremium":true}}}"#),
+                Some("1") => reply(200, r#"{"components":{"UserProfileHeader":{"userId":1,"isPremium":false}}}"#),
+                _ => reply(429, ""),
+            }
+        });
+        assert_eq!(request_premium(&[3, 2]), HashMap::new());
+        assert!(checker.apply(PREMIUM, &request_premium(&[1, 2, 3])));
+        assert_eq!(store.get("B").unwrap().roblox_premium, Some(true));
+        assert_eq!(store.get("A").unwrap().roblox_premium, Some(false));
     }
 }

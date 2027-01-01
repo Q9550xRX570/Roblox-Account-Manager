@@ -356,7 +356,7 @@ impl App {
             launcher,
             cookies: Arc::new(cookies),
             avatars: Arc::new(Avatars::new(data_dir, store.clone(), settings.clone())),
-            plus: Arc::new(PlusChecker::new(store.clone())),
+            plus: Arc::new(PlusChecker::new(store.clone(), settings.clone())),
             bitwarden: Arc::new(Bitwarden::new(settings.clone())),
             browsers: Arc::new(Browsers::new(data_dir, store.clone(), settings.clone())),
             data_dir: data_dir.to_owned(),

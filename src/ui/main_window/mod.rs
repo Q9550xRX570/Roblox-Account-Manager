@@ -60,6 +60,8 @@ pub struct MainWindow {
     size: Vec2,
     pub visible: bool,
     pub minimized: bool,
+    /// Fills the screen.
+    maximized: bool,
     categories: Categories,
     detached: Vec<Detached>,
     press: Option<Press>,
@@ -98,6 +100,7 @@ impl MainWindow {
             size: saved_size(&core.settings, core.appearance.interface()),
             visible: true,
             minimized: false,
+            maximized: false,
             categories: Categories::load(&core.settings.load()),
             detached: Vec::new(),
             press: None,
@@ -209,7 +212,7 @@ impl App {
         if s.modern {
             self.window_buttons(ui, inside);
         }
-        let change = resize_handle(ui, rect);
+        let change = if self.main.maximized { Vec2::ZERO } else { resize_handle(ui, rect) };
         if change != Vec2::ZERO {
             self.main.size = (self.main.size + change).max(smallest(self.core.appearance.interface()));
         }
@@ -498,6 +501,9 @@ impl App {
             (WindowKey::Main, WindowNews::Resized(size)) => {
                 self.main.size = size;
                 self.main.minimized = false;
+                if self.main.maximized {
+                    return self.core.stop_timer("window size");
+                }
                 self.core.restart_timer("window size", Duration::from_millis(400), |app| {
                     let size = app.main.size;
                     let size = json!([size.x.round() as i64, size.y.round() as i64]);
@@ -505,6 +511,7 @@ impl App {
                 });
             }
             (WindowKey::Main, WindowNews::Minimized(minimized)) => self.main.minimized = minimized,
+            (WindowKey::Main, WindowNews::Maximized(maximized)) => self.main.maximized = maximized,
             (WindowKey::Page(page), WindowNews::Resized(size)) => {
                 if let Some(window) = self.main.detached.iter_mut().find(|window| window.page == page) {
                     window.size = size;
@@ -516,6 +523,10 @@ impl App {
 
     fn minimize(&mut self) {
         self.core.request(WindowKey::Main, WindowRequest::Minimize);
+    }
+
+    fn toggle_maximized(&mut self) {
+        self.core.request(WindowKey::Main, WindowRequest::ToggleMaximized);
     }
 
     pub(super) fn bring_to_front(&mut self) {

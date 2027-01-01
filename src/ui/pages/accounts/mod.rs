@@ -17,6 +17,7 @@ use crate::core::Settings;
 use crate::features::activity::Usage;
 use crate::features::games::Game;
 use crate::features::limits;
+use crate::features::roblox_plus::{SHOWS_PLUS, SHOWS_PREMIUM};
 use crate::ui::account_row::{AccountRow, SMALL, paint_avatar};
 use crate::ui::app::{Action, App, Core};
 use crate::ui::fonts::Font;
@@ -47,7 +48,19 @@ struct Row {
     /// The name of its group, or nothing.
     group: String,
     plus: bool,
+    premium: bool,
     flagged: bool,
+}
+
+impl Row {
+    /// The badge of the membership and its name. Who has both only shows Plus, like on the website.
+    fn badge(&self, core: &Core) -> Option<(Icon, &'static str)> {
+        if self.plus {
+            return core.settings.flag(SHOWS_PLUS, true).then_some((Icon::RobloxPlus, "Roblox Plus"));
+        }
+        let shown = self.premium && core.settings.flag(SHOWS_PREMIUM, true);
+        shown.then_some((Icon::RobloxPremium, "Roblox Premium"))
+    }
 }
 
 struct Press {
@@ -168,6 +181,7 @@ impl AccountsPage {
                 user_id: account.user_id.clone(),
                 group: assignments.get(&account.username).cloned().unwrap_or_default(),
                 plus: account.roblox_plus == Some(true),
+                premium: account.roblox_premium == Some(true),
                 flagged: account.cookie_valid == Some(false),
             })
             .collect();
@@ -1107,12 +1121,12 @@ fn paint_row(core: &Core, ui: &Ui, rect: Rect, row: &Row, selected: bool, severa
         line.dot(line.avatar.min + vec2(15.0, 15.0), s.success);
     }
     let name = line.name(&row.name);
-    if row.plus {
+    if let Some((icon, hint)) = row.badge(core) {
         let badge = line.reserve(16.0, 6.0);
         let badge = area(badge.min.x, badge.min.y + 6.0, 16.0, 16.0);
-        Icon::RobloxPlus.paint(line.painter(), badge.min + vec2(1.0, 1.0), 14.0, Color32::WHITE);
+        icon.paint(line.painter(), badge.min + vec2(1.0, 1.0), 14.0, Color32::WHITE);
         let response = ui.interact(badge, ui.scope_id().with(("plus", &row.name)), Sense::hover());
-        tip(ui, &response, "Roblox Plus");
+        tip(ui, &response, hint);
     }
     line.note(&row.note);
     if let Some(usage) = usage {

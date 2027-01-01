@@ -263,7 +263,8 @@ pub(super) fn paint_card(
         None if !row.note.is_empty() => (row.note.clone(), s.note),
         None => (row.group.clone(), s.muted),
     };
-    let badge = if row.plus { 20.0 } else { 0.0 };
+    let badge = row.badge(core);
+    let badge_width = if badge.is_some() { 20.0 } else { 0.0 };
     let left = picture.max.x + 11.0;
     let right = rect.max.x - if several { 34.0 } else { 10.0 };
     if several {
@@ -271,10 +272,10 @@ pub(super) fn paint_card(
     }
     // Without a second line the name is in the middle.
     let top = rect.center().y - if label.is_empty() { 8.0 } else { 17.0 };
-    let line = Rect::from_min_max(pos2(left, top), pos2(right - badge, top + 16.0));
+    let line = Rect::from_min_max(pos2(left, top), pos2(right - badge_width, top + 16.0));
     let shown = text::elided(&painter, line, Align2::LEFT_CENTER, &row.name, NAME, s.text, Elide::Right);
-    if row.plus {
-        Icon::RobloxPlus.paint(&painter, pos2(shown.max.x + 6.0, top + 1.0), 14.0, Color32::WHITE);
+    if let Some((icon, _)) = badge {
+        icon.paint(&painter, pos2(shown.max.x + 6.0, top + 1.0), 14.0, Color32::WHITE);
     }
     let line = Rect::from_min_max(pos2(left, top + 18.0), pos2(right, top + 34.0));
     text::elided(&painter, line, Align2::LEFT_CENTER, &label, SMALL, color, Elide::Right);
@@ -426,6 +427,49 @@ mod tests {
         assert!(stage.titles().is_empty(), "picking does not join yet");
         stage.click((900.0, 578.0));
         assert_eq!(stage.titles(), ["Missing Username"]);
+    }
+
+    #[test]
+    fn badges_of_memberships_can_be_hidden() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = stage(folder.path());
+        let add = |name: &str, plus: bool, premium: bool| {
+            let record = serde_json::json!({"roblox_plus": plus, "roblox_premium": premium});
+            stage.app.core.store.insert(name, record.as_object().unwrap().clone(), false).unwrap();
+        };
+        add("Plus", true, false);
+        add("Premium", false, true);
+        add("Both", true, true);
+        stage.settle();
+        let badges = |stage: &Stage| {
+            let rows = stage.app.pages.accounts.rows.iter();
+            let badge = |row: &Row| row.badge(&stage.app.core).map_or("", |(_, name)| name);
+            rows.map(badge).filter(|name| !name.is_empty()).collect::<Vec<_>>()
+        };
+        assert_eq!(badges(&stage), ["Roblox Plus", "Roblox Premium", "Roblox Plus"]);
+        stage.app.core.save_setting("show_premium_badge", false);
+        assert_eq!(badges(&stage), ["Roblox Plus", "Roblox Plus"]);
+        stage.app.core.save_setting("show_plus_badge", false);
+        assert!(badges(&stage).is_empty());
+    }
+
+    #[test]
+    fn the_window_can_fill_the_screen() {
+        use crate::ui::host::Shell;
+        use crate::ui::window::{WindowNews, WindowRequest};
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = stage(folder.path());
+        // Between the two other buttons of the window.
+        stage.app.requests();
+        stage.click((931.0, 34.0));
+        assert_eq!(stage.app.requests(), [(WindowKey::Main, WindowRequest::ToggleMaximized)]);
+        for news in [WindowNews::Maximized(true), WindowNews::Resized(vec2(1920.0, 1040.0))] {
+            stage.app.news(WindowKey::Main, news);
+        }
+        stage.settle();
+        std::thread::sleep(std::time::Duration::from_millis(450));
+        stage.settle();
+        assert_eq!(stage.app.core.settings.get("modern_window_size"), None, "this size is not for the next start");
     }
 
     #[test]

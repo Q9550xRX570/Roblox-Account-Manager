@@ -59,6 +59,9 @@ Keep this short: remove what is finished and settled, the history is in git.
   knows yet whether its servers answer a ping. Without a measured ping it says why and launches nothing. The console has
   lines with "Lowest ping". Ping of the Clients page (`features/server_ping.rs`): the lines of the log are from real logs
   of 2026 on other systems.
+- The badge of Roblox Premium: no public profile with it was found, `isPremium` was only seen as `false`. Its picture is
+  drawn by hand, the original is on an address that is blocked here.
+- Maximizing the Modern window (`WindowRequest::ToggleMaximized`) on real Windows: the taskbar has to stay visible.
 - Cookies that Roblox renews: only an invented answer was tried. The console says "Roblox has renewed the cookie of ...".
 - How long games need to load on the computer of the user. Auto-Rejoin gives a client 90 seconds (`LOADING`) before "not
   in the game" counts. Before it closed slow ones again and again.
