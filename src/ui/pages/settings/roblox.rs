@@ -1,6 +1,7 @@
 //! How Roblox is started, its windows and its files.
 
 use super::roblox_editor::Editor;
+use crate::features::client_list::GRAPHICS_SHOWN;
 use crate::features::{grid, limits, nearest, same_server, server_ping};
 use crate::platform::files::FileRequest;
 use crate::platform::keys::Shortcut;
@@ -89,6 +90,10 @@ impl Roblox {
             });
         }
         form.about("Right-click accounts and choose Low Performance for those that only wait.");
+
+        let hint = "The memory of the graphics card (VRAM) of every open client and of all together.\n\
+            It is measured while the Clients page is open, without asking Roblox.";
+        form.setting(GRAPHICS_SHOWN, true, "VRAM on the Clients Page", hint);
 
         form.section("SERVERS");
         let about = "\"Join Lowest Ping\" is in the menu of the join button. It asks Roblox where its servers are and \

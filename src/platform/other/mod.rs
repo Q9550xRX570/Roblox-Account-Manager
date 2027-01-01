@@ -64,6 +64,19 @@ pub fn ping(_address: std::net::Ipv4Addr, _longest: std::time::Duration) -> Opti
     None
 }
 
+/// Nobody measures the graphics card here.
+pub struct GraphicsMeter;
+
+impl GraphicsMeter {
+    pub fn open() -> Option<Self> {
+        None
+    }
+
+    pub fn read(&mut self) -> Vec<(String, u64)> {
+        Vec::new()
+    }
+}
+
 pub fn processes(_names: &[&str]) -> Vec<Running> {
     Vec::new()
 }

@@ -18,6 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
 mod color_pick;
+mod counters;
 mod files;
 mod instance;
 mod keys;
@@ -30,6 +31,7 @@ mod tray;
 mod video;
 
 pub use color_pick::ColorPick;
+pub use counters::GraphicsMeter;
 pub use files::{choose_file, create_shortcut, desktop};
 pub use instance::Instance;
 pub use keys::{GlobalShortcut, is_shortcut, key_of};

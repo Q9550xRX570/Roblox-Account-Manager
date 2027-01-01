@@ -10,7 +10,11 @@ use super::launching::Scheduled;
 use super::server_ping::{self, Pings};
 use crate::accounts::store::AccountStore;
 use crate::core::Settings;
+use crate::platform::graphics::{self, GraphicsMeter};
 use crate::platform::process::{self, Identity};
+
+/// Whether the memory of the graphics card is measured.
+pub const GRAPHICS_SHOWN: &str = "show_client_graphics_memory";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Client {
@@ -21,6 +25,8 @@ pub struct Client {
     pub username: String,
     pub memory_mb: f64,
     pub cpu_percent: f64,
+    /// Memory of the graphics card, when it is known and wanted.
+    pub graphics_mb: Option<f64>,
     /// Milliseconds to the server, when they are known and wanted.
     pub ping: Option<u32>,
 }
@@ -53,11 +59,24 @@ pub struct ClientList {
     pings: Arc<Pings>,
     /// Processor time of the last look.
     before: Mutex<HashMap<Identity, (Instant, u64)>>,
+    /// Opened at the first look. The inner one is missing when Windows cannot measure it, then nobody tries again.
+    meter: Mutex<Option<Option<GraphicsMeter>>>,
 }
 
 impl ClientList {
     pub fn new(store: Arc<AccountStore>, owners: Arc<Owners>, settings: Settings, pings: Arc<Pings>) -> Self {
-        Self { store, owners, settings, pings, before: Mutex::default() }
+        Self { store, owners, settings, pings, before: Mutex::default(), meter: Mutex::default() }
+    }
+
+    /// Bytes on the graphics card, by program.
+    fn graphics(&self) -> HashMap<u32, u64> {
+        let mut meter = self.meter.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !self.settings.flag(GRAPHICS_SHOWN, true) {
+            *meter = None;
+            return HashMap::new();
+        }
+        let meter = meter.get_or_insert_with(GraphicsMeter::open);
+        meter.as_mut().map(|meter| graphics::by_program(meter.read())).unwrap_or_default()
     }
 
     /// Oldest first.
@@ -68,6 +87,8 @@ impl ClientList {
         let identities: Vec<Identity> = running.iter().map(|client| client.identity).collect();
         let shows_ping = self.settings.flag(server_ping::SHOWN, true);
         let pings = if shows_ping { self.pings.of_clients(&identities) } else { HashMap::new() };
+        // Without a client there is nothing to measure.
+        let graphics = if running.is_empty() { HashMap::new() } else { self.graphics() };
         let now = Instant::now();
         let mut before = self.before.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let list = running.iter().map(|client| {
@@ -80,6 +101,7 @@ impl ClientList {
                 cpu_percent: before
                     .get(&client.identity)
                     .map_or(0.0, |last| processor_share(*last, (now, client.time))),
+                graphics_mb: graphics.get(&client.identity.pid).map(|bytes| *bytes as f64 / 1024.0 / 1024.0),
                 ping: pings.get(&client.identity).copied(),
             }
         });
@@ -140,6 +162,26 @@ mod tests {
             world.keep_open(if name == "c" { 3 } else { 4 }, name);
         }
         assert_eq!(started_by(&owners, &launch("999")), [third]);
+    }
+
+    #[test]
+    fn the_graphics_memory_is_only_measured_when_it_is_wanted() {
+        let folder = tempfile::tempdir().unwrap();
+        let world = fake::World::new(folder.path());
+        let store = crate::accounts::store::testing::store(folder.path());
+        let settings = Settings::new(folder.path());
+        let list = ClientList::new(store.clone(), Arc::new(Owners::new(store)), settings.clone(), Arc::default());
+        let look = || list.look().iter().map(|client| client.graphics_mb).collect::<Vec<_>>();
+        assert!(look().is_empty());
+        assert_eq!(world.measured(), 0, "there is no client");
+        world.start(1, 100.0, "");
+        world.start(2, 200.0, "");
+        world.draw(1, 600);
+        world.draw(77, 3000);
+        assert_eq!(look(), [Some(600.0), None], "the second one has not drawn yet");
+        settings.save(GRAPHICS_SHOWN, false).unwrap();
+        assert_eq!(look(), [None, None]);
+        assert_eq!(world.measured(), 1);
     }
 
     #[test]

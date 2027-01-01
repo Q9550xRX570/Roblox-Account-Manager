@@ -16,8 +16,8 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Several accounts are selected like files, always: a frame drawn with the mouse, Ctrl, Shift and Ctrl+A. The button
   Multi-Select shows a box at every account until it is pressed again. With more than one a bar at the bottom of the list
   sends them together: to one public server with room for all, a game, a user or a private server.
-- The page Clients: every open client with its account, game, time, memory, processor and ping, to close it or to join
-  again. It only looks while it can be seen.
+- The page Clients: every open client with its account, game, time, memory, processor, graphics memory (VRAM) and ping, to
+  close it or to join again. It only looks while it can be seen. VRAM can be turned off in Settings > Roblox > Performance.
 - Join Lowest Ping, the fifth way of the button that joins: all selected accounts go to the public server with room for them
   that answers this computer the fastest. Settings > Roblox > Servers says how many are compared and which ping is enough.
 - Same Server and Join Lowest Ping look where several accounts end up, send who is somewhere else again and take another
@@ -65,6 +65,8 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Same Server with real accounts: how long the presence shows the old server, what a client does when its server is full
   (it may wait in place of going somewhere else, then it counts as "not in the game" after three minutes), and whether the
   answer "full" has the numbers 5, 6 or 22. The list of servers of Forsaken was seen: 9 places, 93 of 100 had two players.
+- VRAM on the Clients page (`platform/windows/counters.rs`): reading counters is tested in GitHub Actions, but there is no
+  graphics card. Compare with "Dedicated GPU memory" in the details of the Task Manager.
 - The badge of Roblox Premium: no public profile with it was found, `isPremium` was only seen as `false`. Its picture is
   drawn by hand, the original is on an address that is blocked here.
 - Maximizing the Modern window (`WindowRequest::ToggleMaximized`) on real Windows: the taskbar has to stay visible.

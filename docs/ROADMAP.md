@@ -43,8 +43,8 @@ search). Friends, presence, connections and private servers need a cookie and we
 
 ## Ideas for features, not decided
 
-- **Less stutter with more than five games** on 6 GB of graphics memory. Nobody has measured the cause. First show the
-  graphics memory of every client (`GPU Process Memory` in the counters of Windows), then decide. "Boost Roblox RAM Limit"
+- **Less stutter with more than five games** on 6 GB of graphics memory. Nobody has measured the cause. The
+  Clients page shows the graphics memory of every client now, decide with its numbers. "Boost Roblox RAM Limit"
   can be a cause itself: every 15 seconds it pushes the memory of big clients out.
 - **Quick Sign-in** of Roblox, where another device confirms the login, as a way without the check in the browser.
 - **More for launch presets**: a place of their own in Modern.

@@ -38,7 +38,19 @@ fn describe(core: &Core, client: &Client) -> String {
     let time = client.open_for(SystemTime::now());
     let game = core.game_of(&client.username, client.identity).map(|game| format!("{game}, ")).unwrap_or_default();
     let ping = client.ping.map(|ping| format!(", ping {ping} ms")).unwrap_or_default();
-    format!("{game}{time}, {:.0} MB, {:.1}%{ping}", client.memory_mb, client.cpu_percent)
+    let graphics = client.graphics_mb.map(|memory| format!(", VRAM {memory:.0} MB")).unwrap_or_default();
+    format!("{game}{time}, {:.0} MB, {:.1}%{graphics}{ping}", client.memory_mb, client.cpu_percent)
+}
+
+/// How many clients are open and what all of them use.
+fn summary(clients: &[Client]) -> String {
+    let memory: f64 = clients.iter().map(|client| client.memory_mb).sum();
+    let mut text = format!("{} open, {memory:.0} MB together", clients.len());
+    let graphics: Vec<f64> = clients.iter().filter_map(|client| client.graphics_mb).collect();
+    if !graphics.is_empty() {
+        text += &format!(", VRAM {:.0} MB", graphics.iter().sum::<f64>());
+    }
+    text
 }
 
 impl ClientsPage {
@@ -72,8 +84,7 @@ impl ClientsPage {
     pub fn show(&mut self, core: &mut Core, ui: &mut Ui, rect: Rect) {
         self.update(core, ui);
         let s = style();
-        let memory: f64 = self.clients.iter().map(|client| client.memory_mb).sum();
-        let summary = format!("{} open, {memory:.0} MB together", self.clients.len());
+        let summary = summary(&self.clients);
         let close_all = button("Close All").enabled(!self.clients.is_empty());
         let clicked;
         if s.modern {
@@ -169,5 +180,26 @@ impl ClientsPage {
         }
         menu.add("Close", Box::new(move |app: &mut App| app.ask_to_close_clients(chosen)));
         core.open_menu(at, menu);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_summary_adds_up_what_is_known() {
+        let client = |graphics_mb| Client {
+            identity: Identity { pid: 1, created: 1 },
+            user_id: String::new(),
+            username: String::new(),
+            memory_mb: 500.0,
+            cpu_percent: 0.0,
+            graphics_mb,
+            ping: None,
+        };
+        assert_eq!(summary(&[client(None), client(None)]), "2 open, 1000 MB together");
+        let some = [client(Some(600.0)), client(None), client(Some(250.0))];
+        assert_eq!(summary(&some), "3 open, 1500 MB together, VRAM 850 MB");
     }
 }

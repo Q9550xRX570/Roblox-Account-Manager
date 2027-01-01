@@ -53,6 +53,9 @@ struct State {
     handles: Vec<(u32, String, String)>,
     /// Computers that answer, and after how many milliseconds.
     pings: Vec<(Ipv4Addr, u64)>,
+    /// What programs use on the graphics card, in bytes, and how often somebody has measured it.
+    graphics: Vec<(String, u64)>,
+    measured: usize,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -71,6 +74,8 @@ static STATE: Mutex<State> = Mutex::new(State {
     shortcuts: Vec::new(),
     handles: Vec::new(),
     pings: Vec::new(),
+    graphics: Vec::new(),
+    measured: 0,
 });
 /// Only one test at a time can have programs.
 static TURN: Mutex<()> = Mutex::new(());
@@ -170,6 +175,16 @@ impl World {
         });
     }
 
+    /// Sets the used memory of the graphics card in MB.
+    pub fn draw(&self, pid: u32, memory: u64) {
+        state().graphics.push((format!("pid_{pid}_luid_0x0_0x1_phys_0"), memory << 20));
+    }
+
+    /// How often the graphics card was measured.
+    pub fn measured(&self) -> usize {
+        state().measured
+    }
+
     pub fn log(&self, time: i64, name: &str, text: &str) {
         write_log(time, name, text);
     }
@@ -259,6 +274,20 @@ pub fn keep_open(pid: u32, log: &str) {
 
 pub fn logs() -> Option<PathBuf> {
     state().logs.clone()
+}
+
+pub struct GraphicsMeter;
+
+impl GraphicsMeter {
+    pub fn open() -> Option<Self> {
+        Some(Self)
+    }
+
+    pub fn read(&mut self) -> Vec<(String, u64)> {
+        let mut state = state();
+        state.measured += 1;
+        state.graphics.clone()
+    }
 }
 
 pub fn processes(_names: &[&str]) -> Vec<Running> {

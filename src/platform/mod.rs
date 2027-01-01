@@ -4,6 +4,7 @@
 #[cfg(test)]
 pub mod fake;
 pub mod files;
+pub mod graphics;
 pub mod keys;
 pub mod network;
 pub mod process;
