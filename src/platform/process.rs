@@ -46,6 +46,13 @@ pub fn roblox_clients() -> BTreeMap<u32, Identity> {
     processes(&[CLIENT]).into_iter().map(|running| (running.identity.pid, running.identity)).collect()
 }
 
+/// Whether a program that a client has started ends with it. Others are for the user, like a browser that a link has
+/// opened.
+pub fn ends_with_client(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.starts_with("roblox") || name == "msedgewebview2.exe"
+}
+
 pub fn roblox_is_running() -> bool {
     !roblox_clients().is_empty()
 }

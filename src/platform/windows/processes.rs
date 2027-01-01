@@ -21,7 +21,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION;
 use windows::core::{HSTRING, PWSTR, Result, w};
 
-use crate::platform::process::{Identity, Running};
+use crate::platform::process::{Identity, Running, ends_with_client};
 
 /// A handle that is closed when it is dropped.
 pub(super) struct Handle(pub HANDLE);
@@ -109,7 +109,7 @@ pub fn processes(names: &[&str]) -> Vec<Running> {
     found.into_iter().map(|entry| entry.running).collect()
 }
 
-/// Ends a program and everything it started.
+/// Ends a client and the parts of Roblox it has started.
 pub fn kill_process(pid: u32) -> std::result::Result<(), String> {
     let all = snapshot();
     let mut family: Vec<&Entry> = all.iter().filter(|entry| entry.running.identity.pid == pid).collect();
@@ -118,7 +118,10 @@ pub fn kill_process(pid: u32) -> std::result::Result<(), String> {
         // An ID can be used again, so a child has to be younger than its parent.
         family.extend(all.iter().filter(|entry| {
             let child = entry.running.identity;
-            entry.parent == parent.pid && child.pid != parent.pid && child.created >= parent.created
+            entry.parent == parent.pid
+                && child.pid != parent.pid
+                && child.created >= parent.created
+                && ends_with_client(&entry.name)
         }));
         index += 1;
     }
@@ -226,4 +229,41 @@ pub fn trim_memory(pid: u32) -> bool {
     let rights = PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA;
     // SAFETY: the handle is open.
     open(pid, rights).is_ok_and(|process| unsafe { EmptyWorkingSet(process.0) }.is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn programs_of_the_user_outlive_the_client_that_has_started_them() {
+        // The command prompt is the client, and what it starts could be a browser.
+        let mut parent =
+            Command::new("cmd").args(["/c", "ping -n 60 127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+        let child = || {
+            let all = snapshot();
+            let found =
+                all.iter().find(|entry| entry.parent == parent.id() && entry.name.eq_ignore_ascii_case("ping.exe"));
+            found.map(|entry| entry.running.identity)
+        };
+        let start = Instant::now();
+        let child = loop {
+            if let Some(child) = child() {
+                break child;
+            }
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        kill_process(parent.id()).unwrap();
+        parent.wait().unwrap();
+        let is_running = || snapshot().iter().any(|entry| entry.running.identity == child);
+        assert!(is_running());
+        kill_process(child.pid).unwrap();
+        while is_running() {
+            assert!(start.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }
