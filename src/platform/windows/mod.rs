@@ -8,7 +8,10 @@ use std::process::{Command, Stdio};
 
 use crate::ui::glyphs::Smoothing;
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
-use windows::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
+use windows::Win32::Foundation::ERROR_NO_ASSOCIATION;
+use windows::Win32::UI::Shell::{
+    SE_ERR_ASSOCINCOMPLETE, SE_ERR_NOASSOC, SetCurrentProcessExplicitAppUserModelID, ShellExecuteW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     FE_FONTSMOOTHINGCLEARTYPE, FE_FONTSMOOTHINGORIENTATIONBGR, GetForegroundWindow, MB_ICONERROR, MB_OK,
     MB_SETFOREGROUND, MB_TASKMODAL, MessageBoxW, SPI_GETCLIENTAREAANIMATION, SPI_GETFONTSMOOTHING,
@@ -94,7 +97,13 @@ pub fn open_link(link: &str) -> io::Result<()> {
     let result = unsafe { ShellExecuteW(None, w!("open"), &link, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
     // Values up to 32 are errors.
     let code = result.0 as isize;
-    if code > 32 { Ok(()) } else { Err(io::Error::from_raw_os_error(code as i32)) }
+    if code > 32 { Ok(()) } else { Err(shell_error(code as i32)) }
+}
+
+/// The shell has own numbers for links nobody opens, everything else knows the one of Windows.
+fn shell_error(code: i32) -> io::Error {
+    let is_unknown = matches!(code.cast_unsigned(), SE_ERR_ASSOCINCOMPLETE | SE_ERR_NOASSOC);
+    io::Error::from_raw_os_error(if is_unknown { ERROR_NO_ASSOCIATION.0 as i32 } else { code })
 }
 
 /// Puts a text on the clipboard that is not kept in its history and not sent to other computers.
@@ -149,5 +158,16 @@ pub fn text_smoothing() -> Smoothing {
         Smoothing::Bgr
     } else {
         Smoothing::Rgb
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_without_a_program_has_the_number_of_windows() {
+        assert_eq!(shell_error(31).raw_os_error(), Some(1155));
+        assert_eq!(shell_error(5).raw_os_error(), Some(5));
     }
 }

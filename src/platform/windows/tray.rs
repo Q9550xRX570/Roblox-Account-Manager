@@ -145,10 +145,16 @@ unsafe extern "system" fn receive(window: HWND, message: u32, first: WPARAM, sec
         NOTIFY => show_notifications(),
         // SAFETY: both belong to this thread.
         WM_CLOSE => unsafe { _ = DestroyWindow(window) },
-        WM_DESTROY => unsafe { PostQuitMessage(0) },
+        WM_DESTROY => unsafe {
+            // Without its window Windows does not find the icon any more, and it stays until the mouse touches it.
+            if let Some(data) = STATE.with_borrow(|state| state.as_ref().map(|state| state.data)) {
+                let _ = Shell_NotifyIconW(NIM_DELETE, &data);
+            }
+            PostQuitMessage(0);
+        },
         _ => {
             let data = STATE.with_borrow(|state| {
-                state.as_ref().filter(|state| state.taskbar_is_new == message).map(|state| state.data)
+                state.as_ref().filter(|state| message != 0 && state.taskbar_is_new == message).map(|state| state.data)
             });
             if let Some(data) = data {
                 // SAFETY: the window and the icon exist until the thread ends.
@@ -234,7 +240,6 @@ fn run(
                 let _ = TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
-            let _ = Shell_NotifyIconW(NIM_DELETE, &data);
         } else {
             let _ = ready.send(Err(TrayError::Unavailable));
             let _ = DestroyWindow(window);

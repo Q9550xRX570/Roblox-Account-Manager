@@ -46,6 +46,9 @@ fn convert(
     let input = CRYPT_INTEGER_BLOB { cbData: bytes.len() as u32, pbData: bytes.as_ptr().cast_mut() };
     let mut output = CRYPT_INTEGER_BLOB::default();
     work(&input, &mut output)?;
+    if output.pbData.is_null() {
+        return Ok(Vec::new());
+    }
     // SAFETY: Windows has given this memory to the program, it is copied before it is freed.
     unsafe {
         let result = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();

@@ -70,14 +70,15 @@ impl Videos {
                 )?),
                 open: std::mem::transmute::<_, Open>(function(reader, s!("MFCreateSourceReaderFromURL"))?),
             };
+            // Dropping it would undo what has not been done yet.
+            let videos = std::mem::ManuallyDrop::new(videos);
             CoInitializeEx(None, COINIT_MULTITHREADED).ok().map_err(text)?;
             // Without sockets, which are only for streams.
             if let Err(error) = start(MF_VERSION, 1).ok() {
                 CoUninitialize();
-                std::mem::forget(videos);
                 return Err(text(error));
             }
-            Ok(videos)
+            Ok(std::mem::ManuallyDrop::into_inner(videos))
         }
     }
 
