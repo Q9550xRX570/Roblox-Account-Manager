@@ -19,7 +19,8 @@ Keep this short: remove what is finished and settled, the history is in git.
 - The page Clients: every open client with its account, game, time, memory, processor, graphics memory (VRAM) and ping, to
   close it or to join again. It only looks while it can be seen. VRAM can be turned off in Settings > Roblox > Performance.
 - Join Lowest Ping, the fifth way of the button that joins: all selected accounts go to the public server with room for them
-  that answers this computer the fastest. Settings > Roblox > Servers says how many are compared and which ping is enough.
+  that answers this computer the fastest. Settings > Roblox > Servers says how many are compared and which ping is enough,
+  and whether servers with few players (usual) or full ones are preferred (`nearest_prefers`).
 - Same Server and Join Lowest Ping look where several accounts end up, send who is somewhere else again and take another
   server when there is no room. A window shows the state of every account and stops it. How often: Settings > Roblox >
   Servers. Made for Forsaken (Place ID 18687417158), works with every game.
@@ -60,12 +61,11 @@ Keep this short: remove what is finished and settled, the history is in git.
 ## Not tested
 
 - Real Roblox servers and real accounts: launching, Auto-Rejoin, cookie checks, Multi Roblox, Headless Manager.
-- Join Lowest Ping and the ping of the Clients page with the new way to measure (`features/server_ping.rs`). At the first
-  try with a real account, January 2027, Roblox told the addresses, but five places (128.116.x.x) did not reply to a ping.
-  The user left the choice to us and wanted the most stable way: the time of a connection to the web server of Roblox at
-  the same place (the address with 3 at the end, port 443), and a ping only without it. That address is from public lists
-  for some places, nobody has tried it yet. The console says for every place how it was measured or why not. When it does
-  not work either, ask for these lines ("Lowest ping") before changing anything.
+- Join Lowest Ping measures with the web server of Roblox at the same place, because the servers of the games did not reply
+  to a ping. The user says that it works now (January 2027), the lines of that log were not seen. Not tried: the ping of
+  the Clients page, which is measured the same way.
+- "Full" as the preferred server of Join Lowest Ping: how often the last place is gone before Roblox has started. The lists
+  were seen: in Forsaken the 500 fullest servers that are not full all had 8 of 9 players, in Blox Fruits 9 to 11 of 12.
 - Same Server with real accounts: how long the presence shows the old server, what a client does when its server is full
   (it may wait in place of going somewhere else, then it counts as "not in the game" after three minutes), and whether the
   answer "full" has the numbers 5, 6 or 22. The list of servers of Forsaken was seen: 9 places, 93 of 100 had two players.

@@ -84,7 +84,7 @@ impl Pictures {
 
     /// A section of the settings in its whole length.
     fn section_picture(&mut self, name: &str) {
-        const CONTENT: Vec2 = vec2(333.0, 1500.0);
+        const CONTENT: Vec2 = vec2(333.0, 1600.0);
         const EDGE: Vec2 = vec2(288.0, 32.0);
         self.app.news(WindowKey::Main, WindowNews::Resized(EDGE + CONTENT));
         self.settle();

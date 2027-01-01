@@ -2,6 +2,7 @@
 
 use super::roblox_editor::Editor;
 use crate::features::client_list::GRAPHICS_SHOWN;
+use crate::features::nearest::Prefer;
 use crate::features::{grid, limits, nearest, same_server, server_ping};
 use crate::platform::files::FileRequest;
 use crate::platform::keys::Shortcut;
@@ -99,6 +100,23 @@ impl Roblox {
         let about = "\"Join Lowest Ping\" is in the menu of the join button. It asks Roblox where its servers are and \
                      measures them from this computer, which takes a few seconds.";
         form.about(about);
+        let hint = "Which servers \"Join Lowest Ping\" compares. \"Same Server\" always takes one with few players.";
+        let row = form.row(18.0);
+        form.caption(row, "Preferred Server", hint);
+        let current = Prefer::load(&form.core.settings);
+        for (prefer, caption, hint) in [
+            (Prefer::Few, "Few Players", "The emptiest servers, the lowest ping wins."),
+            (
+                Prefer::Full,
+                "Full",
+                "The fullest servers with room for all accounts.\nWhen the ping is nearly the same, the fuller one wins.\n\
+                 For several accounts there may be none.",
+            ),
+        ] {
+            if form.option(caption, prefer == current, hint) {
+                form.core.save_setting(Prefer::SETTING, prefer.key());
+            }
+        }
         for (key, caption, hint, default, range, suffix) in [
             (
                 nearest::MOST,
@@ -287,6 +305,18 @@ mod tests {
         assert_eq!(keys_of(&KeyInput { ctrl: true, ..press("ctrl") }), None);
         let keys = keys_of(&KeyInput { ctrl: true, ..press("pgup") }).unwrap();
         assert!(Shortcut::from_text(&keys).is_some());
+    }
+
+    #[test]
+    fn full_servers_can_be_preferred() {
+        let folder = tempfile::tempdir().unwrap();
+        let _world = World::new(folder.path());
+        let mut stage = stage(folder.path(), Section::Roblox);
+        assert_eq!(Prefer::load(&stage.app.core.settings), Prefer::Few);
+        stage.click(at(40.0, 767.0));
+        assert_eq!(Prefer::load(&stage.app.core.settings), Prefer::Full);
+        stage.click(at(40.0, 746.0));
+        assert_eq!(Prefer::load(&stage.app.core.settings), Prefer::Few);
     }
 
     #[test]

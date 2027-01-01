@@ -87,6 +87,13 @@ address that is not of Roblox, it is a usual ping. A connection in less than a m
 on the computer has accepted it. The Clients page measures the same way. When nobody answers, nothing is launched and the
 log has the reasons and the ping of www.roblox.com to compare.
 
+The setting `nearest_prefers` decides which end of the list is compared. For full servers (`Prefer::Full`):
+
+- Up to three pages are read from the full end. Many accounts only fit into servers of the other end. Those only count when
+  all accounts fill them, or leave one place, because nobody has seen what is in between. Without one nothing is launched.
+- Pings within 10 ms are the same, then the fuller one wins. A single account takes a server with two free places first.
+- Full servers do not end the search, and the chosen one is asked again when others were measured after it.
+
 ## Same server
 
 `features/same_server.rs` brings several accounts into one public server, for "Same Server" and "Join Lowest Ping" while
