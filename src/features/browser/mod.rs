@@ -20,7 +20,7 @@ use crate::say;
 use find::Browser;
 use session::{Problem, Session};
 
-const COOKIE: &str = ".ROBLOSECURITY";
+const COOKIE: &str = crate::net::ROBLOX_COOKIE;
 const LOGIN: &str = "https://www.roblox.com/login";
 /// Whether the page is an error of an overloaded server, for example only the words "priority shed".
 /// Pages with something to click are left alone, the user may have to confirm something there.

@@ -43,6 +43,7 @@ Keep this short: remove what is finished and settled, the history is in git.
 ## Not tested
 
 - Real Roblox servers and real accounts: launching, Auto-Rejoin, cookie checks, Multi Roblox, Headless Manager.
+- Cookies that Roblox renews: only an invented answer was tried. The console says "Roblox has renewed the cookie of ...".
 - Browser sign-in (`src/features/browser`) was only tried with headless Chromium. Chrome and Edge use the same protocol,
   Firefox uses WebDriver BiDi and was never tried.
 - The start without the loading screen on real Windows: the main window has to come to the front and take the keyboard,

@@ -328,6 +328,27 @@ impl AccountStore {
         }
     }
 
+    /// Roblox has given an account a new cookie and will refuse the old one some time later.
+    pub fn renew_cookie(&self, old: &str, new: &str) -> io::Result<()> {
+        let names = self.change(|accounts| {
+            let mut names = Vec::new();
+            for (name, record) in accounts.iter_mut() {
+                if let Some(record) = record.as_object_mut().filter(|record| text::text(record, "cookie") == old) {
+                    record.insert("cookie".into(), new.into());
+                    // Only who is signed in gets one.
+                    record.insert("cookie_valid".into(), true.into());
+                    record.shift_remove("valid");
+                    names.push(name.clone());
+                }
+            }
+            names
+        })?;
+        for name in names {
+            say!("[INFO] Roblox has renewed the cookie of {name}, the new one is saved.");
+        }
+        Ok(())
+    }
+
     pub fn delete(&self, username: &str) -> io::Result<bool> {
         let deleted = self.change(|accounts| accounts.shift_remove(username).is_some())?;
         if deleted {
@@ -675,6 +696,23 @@ mod tests {
         assert_eq!(with_password("2", "first"), "first");
         assert_eq!(with_password("3", ""), "first");
         assert_eq!(with_password("4", "second"), "second");
+    }
+
+    #[test]
+    fn a_renewed_cookie_replaces_only_the_old_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(folder.path());
+        for (name, cookie) in [("A", "one"), ("B", "two")] {
+            store.insert(name, record(cookie), true).unwrap();
+        }
+        store.set_note("A", "main").unwrap();
+        store.renew_cookie("one", "new").unwrap();
+        // The answer to an older request can come later.
+        store.renew_cookie("one", "another").unwrap();
+        let store = open(folder.path());
+        let account = store.get("A").unwrap();
+        assert_eq!((account.cookie.as_str(), account.note.as_str(), account.cookie_valid), ("new", "main", Some(true)));
+        assert_eq!(store.get("B").unwrap().cookie, "two");
     }
 
     #[test]

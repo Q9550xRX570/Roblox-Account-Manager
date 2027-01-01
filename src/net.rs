@@ -5,14 +5,20 @@ use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, Once, OnceLock, PoisonError};
 use std::time::Duration;
 
 use serde_json::Value;
 use ureq::http;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
+use crate::say;
+
 const LARGEST_REPLY: u64 = 64 << 20;
+/// The cookie Roblox signs people in with.
+pub const ROBLOX_COOKIE: &str = ".ROBLOSECURITY";
+/// How every one of them begins.
+pub const COOKIE_START: &str = "_|WARNING:-";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NetError {
@@ -91,6 +97,42 @@ impl Reply {
     pub fn json(&self) -> Result<Value, NetError> {
         serde_json::from_slice(&self.body)
             .map_err(|error| NetError::Other(format!("The answer is not valid JSON: {error}")))
+    }
+}
+
+/// Gets the old and the new cookie. Answers `false` when it does not listen any more.
+type Watcher = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
+fn watchers() -> std::sync::MutexGuard<'static, Vec<Watcher>> {
+    static WATCHERS: Mutex<Vec<Watcher>> = Mutex::new(Vec::new());
+    WATCHERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Roblox renews the cookie of an account from time to time, with any answer, and refuses the old one some time
+/// later. Whoever saves cookies has to listen here.
+pub fn watch_cookies(watcher: impl Fn(&str, &str) -> bool + Send + Sync + 'static) {
+    watchers().push(Arc::new(watcher));
+}
+
+/// The new cookie in an answer, if there is one. An empty one only deletes the old one in a browser.
+fn renewed_cookie(headers: &http::HeaderMap) -> Option<&str> {
+    let cookies = headers.get_all("set-cookie").iter().filter_map(|value| value.to_str().ok());
+    let pairs = cookies.filter_map(|cookie| cookie.split(';').next()?.split_once('='));
+    let values = pairs.filter(|(name, _)| name.trim() == ROBLOX_COOKIE).map(|(_, value)| value.trim());
+    values.filter(|value| !value.is_empty()).last()
+}
+
+fn tell_watchers(old: &str, new: &str) {
+    if !new.starts_with(COOKIE_START) {
+        static ONCE: Once = Once::new();
+        return ONCE.call_once(|| say!("[WARNING] Roblox has sent a cookie of an unknown kind, it was not saved."));
+    }
+    // They write files, so nobody else waits for them.
+    let listening = watchers().clone();
+    for watcher in listening {
+        if !watcher(old, new) {
+            watchers().retain(|other| !Arc::ptr_eq(other, &watcher));
+        }
     }
 }
 
@@ -181,7 +223,15 @@ impl Request {
 
     /// Signs in with a Roblox security cookie.
     pub fn cookie(self, cookie: &str) -> Self {
-        self.header("Cookie", format!(".ROBLOSECURITY={cookie}"))
+        self.header("Cookie", format!("{ROBLOX_COOKIE}={cookie}"))
+    }
+
+    /// The cookie this request signs in with, when it goes to Roblox. Accounts can also have none.
+    fn roblox_cookie(&self) -> Option<String> {
+        let host = self.url.strip_prefix("https://")?.split(['/', '?', '#']).next()?;
+        let (_, cookie) = self.headers.iter().find(|(name, _)| *name == "Cookie")?;
+        let cookie = cookie.strip_prefix(ROBLOX_COOKIE)?.strip_prefix('=').filter(|cookie| !cookie.is_empty())?;
+        (host == "roblox.com" || host.ends_with(".roblox.com")).then(|| cookie.to_owned())
     }
 
     pub fn json(mut self, body: &Value) -> Self {
@@ -217,6 +267,17 @@ impl Request {
     }
 
     pub fn send(self) -> Result<Reply, NetError> {
+        let cookie = self.roblox_cookie();
+        let reply = self.exchange()?;
+        if let (Some(old), Some(new)) = (cookie, renewed_cookie(&reply.headers))
+            && old != new
+        {
+            tell_watchers(&old, new);
+        }
+        Ok(reply)
+    }
+
+    fn exchange(self) -> Result<Reply, NetError> {
         #[cfg(test)]
         if let Some(reply) = testing::answer(&self) {
             return reply;
@@ -289,6 +350,45 @@ mod tests {
     fn tests_stay_offline() {
         let error = Request::get("https://example.com/").send().unwrap_err();
         assert!(matches!(error, NetError::Unreachable(text) if text == "Tests stay offline"));
+    }
+
+    #[test]
+    fn a_renewed_cookie_is_told() {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let list = told.clone();
+        // Other tests have their own cookies. After the last one nobody listens any more.
+        watch_cookies(move |old, new| {
+            if old.starts_with("renewal test") {
+                list.lock().unwrap().push(format!("{old} -> {new}"));
+            }
+            old != "renewal test, the last"
+        });
+        let ask = |url: &str, cookie: &str, answers: &[&str]| {
+            let answers: Vec<String> = answers.iter().map(|answer| (*answer).to_owned()).collect();
+            testing::set(move |_| {
+                let mut reply = Reply { status: 200, ..Reply::default() };
+                for answer in &answers {
+                    reply.headers.append("set-cookie", answer.parse().unwrap());
+                }
+                Ok(reply)
+            });
+            Request::get(url).cookie(cookie).send().unwrap();
+            std::mem::take(&mut *told.lock().unwrap())
+        };
+        let page = "https://users.roblox.com/v1/users/authenticated";
+        let new = ".ROBLOSECURITY=_|WARNING:-x|_new; domain=.roblox.com; path=/; secure; HttpOnly";
+        assert_eq!(ask(page, "renewal test", &["GuestData=1; path=/", new]), ["renewal test -> _|WARNING:-x|_new"]);
+        assert!(ask(page, "_|WARNING:-x|_new", &[new]).is_empty(), "it is the same one");
+        for answer in [".ROBLOSECURITY=; expires=Mon, 01-Jan-1990 00:00:00 GMT", ".ROBLOSECURITY=x", "a=_|WARNING:-"] {
+            assert!(ask(page, "renewal test", &[answer]).is_empty(), "{answer}");
+        }
+        // Only Roblox can renew a cookie.
+        for other in ["https://example.com/", "http://users.roblox.com/", "https://roblox.com.example.com/"] {
+            assert!(ask(other, "renewal test", &[new]).is_empty(), "{other}");
+        }
+        assert_eq!(Request::get(page).cookie("").roblox_cookie(), None, "it would reach all accounts without one");
+        assert_eq!(ask(page, "renewal test, the last", &[new]).len(), 1);
+        assert!(ask(page, "renewal test", &[new]).is_empty(), "nobody listens any more");
     }
 
     /// Answers one request with the given text and returns what was asked.

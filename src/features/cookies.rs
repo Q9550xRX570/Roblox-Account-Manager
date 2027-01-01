@@ -203,7 +203,7 @@ impl CookieChecker {
 }
 
 /// How every cookie begins. The rest of the warning is not checked, Roblox could change it.
-const MARKER: &str = "_|WARNING:-";
+const MARKER: &str = crate::net::COOKIE_START;
 
 fn trimmed(text: &str) -> &str {
     text.trim().trim_matches('"').trim_matches('\'').trim()

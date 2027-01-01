@@ -70,6 +70,12 @@ Every start of a game goes through `features/launching.rs`, one client at a time
 4. The store remembers the launch. `features/clients.rs` (`Owners`) finds out from it and from the logs of Roblox which
    client belongs to which account. Headless Manager, window titles, activity and Auto-Rejoin depend on that.
 
+## Cookies
+
+Roblox renews the cookie of an account every few hours or days with any of its answers, and refuses the old one some
+months later. `net.rs` sees the new one and tells who listens (`watch_cookies`), the store saves it in place of the old
+one. So a cookie is only sent with `Request::cookie`, and read from the store right before it is used.
+
 ## Failures
 
 `Outcome<T>` with a `Failure` (`core/result.rs`): a stable code, a title and a sentence for the user, details for the

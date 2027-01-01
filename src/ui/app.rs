@@ -49,6 +49,7 @@ use crate::features::renamer::Renamer;
 use crate::features::roblox_plus::PlusChecker;
 use crate::features::roblox_settings::RobloxSettings;
 use crate::features::shortcuts::Shortcuts;
+use crate::net;
 use crate::platform::keys::GlobalShortcut;
 use crate::platform::tray::Tray;
 use crate::say;
@@ -286,6 +287,14 @@ impl App {
         let (sender, receiver) = channel();
         let settings = Settings::new(data_dir);
         let tasks = Tasks { sender, wake: Arc::new(wake) };
+        let accounts = Arc::downgrade(&store);
+        net::watch_cookies(move |old, new| {
+            let Some(accounts) = accounts.upgrade() else { return false };
+            if let Err(error) = accounts.renew_cookie(old, new) {
+                say!("[WARNING] A cookie that Roblox has renewed could not be saved: {error}");
+            }
+            true
+        });
         let console = tasks.clone();
         diagnostics::set_console_wakeup(move || console.refresh());
         let storage = paths::local_app_data().join("Roblox").join("LocalStorage");
@@ -519,5 +528,29 @@ impl Shell for App {
 
     fn finished(&self) -> bool {
         self.quit
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::net::{Request, testing};
+    use crate::ui::headless;
+
+    #[test]
+    fn a_cookie_that_roblox_renews_is_saved() {
+        let folder = tempfile::tempdir().unwrap();
+        let stage = headless::testing::stage(folder.path());
+        let record = serde_json::json!({"cookie": "an old cookie", "user_id": 44, "note": "main"});
+        stage.app.core.store.insert("D", record.as_object().unwrap().clone(), true).unwrap();
+        testing::set(|_| testing::reply_with(403, "set-cookie", ".ROBLOSECURITY=_|WARNING:-|_renewed; path=/"));
+        let page = "https://friends.roblox.com/v1/users/1/request-friendship";
+        Request::post(page).cookie("an old cookie").send().unwrap();
+        // The next start of the program finds it too.
+        let store = crate::accounts::store::AccountStore::open(folder.path(), None).unwrap();
+        for store in [&*stage.app.core.store, &store] {
+            let account = store.get("D").unwrap();
+            assert_eq!((account.cookie.as_str(), account.note.as_str()), ("_|WARNING:-|_renewed", "main"));
+            assert_eq!(store.get("A").unwrap().cookie, "A");
+        }
     }
 }
