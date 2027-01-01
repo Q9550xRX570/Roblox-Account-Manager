@@ -524,6 +524,18 @@ fn closed() -> Failure {
     Failure::new("BROWSER_LOGIN_FAILED", "Browser Login Failed", text)
 }
 
+/// Roblox can put a language like `tr` or `pt-br` in front of the page.
+fn is_home(url: &str) -> bool {
+    let Some(path) = url.strip_prefix("https://www.roblox.com/") else { return false };
+    let path = path.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/');
+    let is_language = |text: &str| {
+        matches!(text.len(), 2 | 5) && text.bytes().all(|letter| letter.is_ascii_alphabetic() || letter == b'-')
+    };
+    path.strip_suffix("home").is_some_and(|before| {
+        before.is_empty() || before.strip_suffix('/').is_some_and(is_language)
+    })
+}
+
 fn show_home(session: &mut Session, cookie: &str) -> Outcome {
     let failed = |problem: Problem| {
         let text = "The browser could not open Roblox Home with the saved cookie.";
@@ -542,8 +554,7 @@ fn show_home(session: &mut Session, cookie: &str) -> Outcome {
     session.set_cookie(COOKIE, cookie).map_err(failed)?;
     session.open("https://www.roblox.com/home").map_err(failed)?;
     let url = session.url().map_err(failed)?;
-    let path = url.strip_prefix("https://www.roblox.com/").and_then(|path| path.split(['?', '#']).next());
-    if path.map(|path| path.trim_end_matches('/')) != Some("home") {
+    if !is_home(&url) {
         let text = "Roblox redirected the browser away from Home. Check the saved cookie and try again.";
         return Err(Failure::new("BROWSER_HOME_NOT_REACHED", "Roblox Home Could Not Be Opened", text));
     }
@@ -553,6 +564,17 @@ fn show_home(session: &mut Session, cookie: &str) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_can_have_a_language() {
+        for page in ["home", "home/", "home?x=1", "tr/home", "pt-br/home"] {
+            assert!(is_home(&format!("https://www.roblox.com/{page}")), "{page}");
+        }
+        for page in ["login", "tr/login?returnUrl=/home", "nothome", "a/b/home", ""] {
+            assert!(!is_home(&format!("https://www.roblox.com/{page}")), "{page}");
+        }
+        assert!(!is_home("https://example.com/home"));
+    }
 
     #[test]
     fn pages_tell_whether_somebody_is_signed_in() {

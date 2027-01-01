@@ -62,6 +62,8 @@ pub struct Client {
     kept: bool,
     /// Shown for a moment by Anti-AFK.
     paused: bool,
+    /// It surely belongs to this user, see [`super::clients::Owner::is_sure`].
+    sure: bool,
     /// The windows that were hidden. They stay known when their title, the note or the name changes, so
     /// they always come back.
     own: Vec<Handle>,
@@ -227,7 +229,7 @@ impl HeadlessManager {
     pub fn set_auto_hide(self: &Arc<Self>, added: &[String]) -> usize {
         let (names, added) = (lower(&auto_hide(&self.settings)), lower(added));
         let clients = self.clients();
-        let clients = clients.iter().filter(|client| added.contains(&client.username.to_lowercase()));
+        let clients = clients.iter().filter(|client| client.sure && added.contains(&client.username.to_lowercase()));
         let pids: Vec<u32> = clients.map(|client| client.identity.pid).collect();
         match lock(&self.state).as_mut() {
             Some(state) => state.auto_hide = names,
@@ -247,10 +249,15 @@ impl HeadlessManager {
         // The windows of a client can change at any time, but listing them is only worth
         // it when some are hidden.
         for client in self.clients().iter().filter(|client| client.hidden && !client.paused) {
-            for window in client.windows().iter().filter(|window| window.visible) {
-                screen::hide_window(window.handle);
-                self.change(&[client.identity.pid], |client| client.remember(window.handle));
-            }
+            // Only while the manager is on and the client still has to be hidden. Otherwise a window could stay hidden
+            // that was shown a moment ago.
+            self.change(&[client.identity.pid], |client| {
+                let visible = client.windows().into_iter().filter(|window| window.visible);
+                for window in visible.filter(|_| client.hidden && !client.paused).collect::<Vec<_>>() {
+                    screen::hide_window(window.handle);
+                    client.remember(window.handle);
+                }
+            });
         }
     }
 
@@ -284,8 +291,9 @@ impl HeadlessManager {
                     None => continue,
                 },
             };
-            let (identity, user_id, own) = (client.identity, user_id.clone(), Vec::new());
-            found.push(Client { identity, user_id, username, note, hidden: false, kept: false, paused: false, own });
+            let (identity, user_id, sure) = (client.identity, user_id.clone(), sure.contains(&client.identity.pid));
+            let (hidden, kept, paused, own) = (false, false, false, Vec::new());
+            found.push(Client { identity, user_id, username, note, hidden, kept, paused, sure, own });
         }
 
         let mut state = lock(&self.state);
@@ -304,7 +312,7 @@ impl HeadlessManager {
             }
             let automatic = state.auto_hide.contains(&client.username.to_lowercase());
             // The client of somebody else must not disappear because of a guess.
-            if automatic && !client.hidden && !client.kept && sure.contains(&client.identity.pid) {
+            if automatic && !client.hidden && !client.kept && client.sure {
                 client.hidden = true;
                 say!("[INFO] Headless Manager auto-hid {} (PID {}).", client.username, client.identity.pid);
                 client.hide();
@@ -384,6 +392,10 @@ mod tests {
         let window = world.window(1, "Roblox");
         manager.scan();
         assert!(world.is_visible(window) && manager.clients().len() == 1);
+        // Also not when the user turns on Auto Hide right now.
+        manager.settings.save(AUTO_HIDE, json!(["A"])).unwrap();
+        assert_eq!(manager.set_auto_hide(&["A".into()]), 0);
+        assert!(world.is_visible(window));
         world.keep_open(1, "a");
         manager.scan();
         assert!(!world.is_visible(window));

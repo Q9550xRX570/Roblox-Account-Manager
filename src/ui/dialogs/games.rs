@@ -137,9 +137,9 @@ impl GamesSelector {
             favorites: core.favorites.list(),
             selected_favorite: None,
             pictures: HashMap::new(),
-            turn: 0,
+            turn: super::first_turn(),
             work: StopGuard::default(),
-            favorites_turn: 1 << 32,
+            favorites_turn: super::first_turn(),
             favorites_work: StopGuard::default(),
             opened: false,
         };

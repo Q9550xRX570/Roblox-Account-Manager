@@ -12,6 +12,13 @@ pub enum Shape {
     Rounded(u8),
 }
 
+/// A picture in the sizes it was painted in, oldest first. Nothing when it could not be loaded.
+type Sizes = Vec<(([usize; 2], Shape), Option<TextureHandle>)>;
+
+/// Several windows can show a picture in their own size. While one is resized every step needs another one, and without
+/// a limit all of them would stay.
+const MOST_SIZES: usize = 4;
+
 /// Paints a picture that fills `rect`. `load` is only called when it is not known yet.
 /// Returns whether there is a picture.
 pub fn paint(
@@ -23,9 +30,10 @@ pub fn paint(
 ) -> bool {
     let scale = painter.ctx().pixels_per_point();
     let size = [rect.width(), rect.height()].map(|side| (side * scale).round().max(1.0) as usize);
-    let id = slot(key).with((size, shape));
-    let known = painter.ctx().data(|data| data.get_temp::<Option<TextureHandle>>(id));
-    let texture = known.unwrap_or_else(|| {
+    let id = slot(key);
+    let mut known = painter.ctx().data(|data| data.get_temp::<Sizes>(id)).unwrap_or_default();
+    let found = known.iter().find(|(known, _)| *known == (size, shape)).map(|(_, texture)| texture.clone());
+    let texture = found.unwrap_or_else(|| {
         let texture = load().map(|image| {
             let radius = match shape {
                 Shape::Square => 0.0,
@@ -35,7 +43,11 @@ pub fn paint(
             let pixels = fit(&image, size, radius);
             painter.ctx().load_texture("picture", pixels, TextureOptions::NEAREST)
         });
-        painter.ctx().data_mut(|data| data.insert_temp(id, texture.clone()));
+        if known.len() == MOST_SIZES {
+            known.remove(0);
+        }
+        known.push(((size, shape), texture.clone()));
+        painter.ctx().data_mut(|data| data.insert_temp(id, known));
         texture
     });
     let Some(texture) = texture else { return false };
@@ -102,5 +114,33 @@ pub fn discord_logo() -> Option<RgbaImage> {
 
 /// Forgets every picture, for example when their files were deleted.
 pub fn forget_all(ctx: &Context) {
-    ctx.data_mut(|data| data.remove_by_type::<Option<TextureHandle>>());
+    ctx.data_mut(|data| data.remove_by_type::<Sizes>());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_few_sizes_of_a_picture_are_kept() {
+        let ctx = Context::default();
+        let painter = Painter::new(ctx.clone(), egui::LayerId::background(), Rect::EVERYTHING);
+        let loaded = std::cell::Cell::new(0);
+        let show = |side: f32| {
+            let load = || {
+                loaded.set(loaded.get() + 1);
+                Some(RgbaImage::new(2, 2))
+            };
+            assert!(paint(&painter, Rect::from_min_size(Pos2::ZERO, egui::vec2(side, side)), "a", Shape::Square, load));
+        };
+        for side in 1..=20 {
+            show(side as f32);
+        }
+        let kept = ctx.data(|data| data.get_temp::<Sizes>(slot("a"))).unwrap();
+        assert_eq!((loaded.get(), kept.len()), (20, MOST_SIZES));
+        // The newest ones are not loaded again.
+        show(20.0);
+        show(17.0);
+        assert_eq!(loaded.get(), 20);
+    }
 }

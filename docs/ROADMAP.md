@@ -28,6 +28,13 @@ All code was read, and everything that was found is fixed. What only real Window
 Real answers of Roblox that need no account have the fields the code expects (names, users, places, games, servers, charts,
 search). Friends, presence, connections and private servers need a cookie and were not compared.
 
+A second list came from another AI. Every point was compared with the code, the real ones are fixed. Left open on purpose:
+
+- With "Limit FPS and Graphics" and saved Roblox settings that contain the same values, the saved ones are in the file for
+  a moment at every launch. A client that starts right then could read them.
+- `quarantine` keeps only the newest `.corrupt` file of each name.
+- Private servers take their token like point 10.
+
 ## Preparation for the future
 
 1. **Roblox changes something.** Addresses, names of mutexes and patterns of logs are spread over many files. Collect them

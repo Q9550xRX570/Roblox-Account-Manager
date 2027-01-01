@@ -61,7 +61,7 @@ impl PrivateServers {
             status: String::new(),
             loading: false,
             waiting: None,
-            turn: 0,
+            turn: super::first_turn(),
             work: StopGuard::default(),
             opened: false,
         }

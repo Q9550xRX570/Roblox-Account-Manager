@@ -233,6 +233,7 @@ impl Dialog for Update {
     }
 
     fn dismiss(&mut self, _: &mut Core) -> bool {
-        !matches!(self.state, State::Done)
+        // The program starts again when the download has ended, nobody would expect that without the window.
+        !matches!(self.state, State::Loading(_) | State::Done)
     }
 }

@@ -24,8 +24,8 @@ fn first<'a>(pattern: &Regex, text: &'a str) -> Option<&'a str> {
 pub fn parse_vip(link: &str) -> Option<Target> {
     static VIP: LazyLock<Regex> = LazyLock::new(|| {
         // The name of the game can be missing, and a language like `tr` can come first.
-        let address = r"roblox\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?games/(\d+)(?:/[^?#]*)?";
-        Regex::new(&format!(r"{address}\?[^#]*privateServerLinkCode=([A-Za-z0-9_\-]+)")).unwrap()
+        let address = r"roblox\.com/(?:[A-Za-z]{2}(?:-[A-Za-z]{2})?/)?games/(\d+)(?:/[^?#]*)?";
+        Regex::new(&format!(r"{address}\?(?:[^#]*&)?privateServerLinkCode=([A-Za-z0-9_\-]+)")).unwrap()
     });
     let found = VIP.captures(link)?;
     Some(Target { place_id: found[1].to_owned(), link_code: found[2].to_owned() })
@@ -33,7 +33,7 @@ pub fn parse_vip(link: &str) -> Option<Target> {
 
 fn share_code(link: &str) -> Option<&str> {
     static SHARE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"roblox\.com/share[^?#]*[?&]code=([A-Za-z0-9]+)").unwrap());
+        LazyLock::new(|| Regex::new(r"roblox\.com/share[^?#]*\?(?:[^#]*&)?code=([A-Za-z0-9]+)").unwrap());
     first(&SHARE, link)
 }
 
@@ -106,7 +106,7 @@ mod tests {
         assert_eq!(resolve(link, None), Some(target));
         assert_eq!(resolve("https://example.com/", None), None);
         let target = Target { place_id: "5".into(), link_code: "a_b-1".into() };
-        for address in ["games/5", "games/5/", "tr/games/5/Oyun"] {
+        for address in ["games/5", "games/5/", "tr/games/5/Oyun", "en-US/games/5/Game"] {
             let link = format!("https://www.roblox.com/{address}?privateServerLinkCode=a_b-1");
             assert_eq!(resolve(&link, None).as_ref(), Some(&target), "{link}");
         }
@@ -125,8 +125,11 @@ mod tests {
                 reply_with(403, "x-csrf-token", "t")
             }
         });
-        let link = "https://www.roblox.com/share?code=abcdef0123&type=Server";
         let target = Target { place_id: "7".into(), link_code: "code_-1".into() };
-        assert_eq!(resolve(link, Some("c")), Some(target));
+        for query in ["code=abcdef0123&type=Server", "type=Server&code=abcdef0123"] {
+            let link = format!("https://www.roblox.com/share?{query}");
+            assert_eq!(resolve(&link, Some("c")).as_ref(), Some(&target), "{query}");
+        }
+        assert_eq!(share_code("https://www.roblox.com/share?barcode=abc"), None);
     }
 }

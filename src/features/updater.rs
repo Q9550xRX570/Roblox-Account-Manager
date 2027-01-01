@@ -30,10 +30,10 @@ pub fn releases_page() -> String {
 }
 
 fn numbers(version: &str) -> Vec<u64> {
-    let version = version.trim_start_matches('v').to_lowercase();
+    let version = version.trim_start_matches(['v', 'V']).to_lowercase();
     let end = [version.find("alpha"), version.find("beta")].into_iter().flatten().min();
     let version = &version[..end.unwrap_or(version.len())];
-    let parts = version.trim_matches([' ', '.']).split('.').map(|part| part.trim().parse());
+    let parts = version.trim_matches([' ', '.', '-']).split('.').map(|part| part.trim().parse());
     parts.collect::<Result<_, _>>().unwrap_or_else(|_| vec![0])
 }
 
@@ -68,7 +68,7 @@ fn text<'a>(object: &'a Value, key: &str) -> &'a str {
 }
 
 fn version_of(release: &Value) -> String {
-    text(release, "tag_name").trim_start_matches('v').trim().to_owned()
+    text(release, "tag_name").trim_start_matches(['v', 'V']).trim().to_owned()
 }
 
 /// The newest version, nothing when there is none yet.
@@ -231,7 +231,9 @@ fn replace(program: &Path, new: &Path) -> io::Result<()> {
 /// Deletes what an update leaves behind. The version before may need a moment to end.
 pub fn clean_up(program: PathBuf) {
     // Versions before 2027 used `.old`.
-    let leftovers = [before(&program), beside(&program, ".old"), beside(&program, ".new")];
+    // Only once, a new download can begin while the others are still tried.
+    let _ = fs::remove_file(beside(&program, ".new"));
+    let leftovers = [before(&program), beside(&program, ".old")];
     if !leftovers.iter().any(|path| path.exists()) {
         return;
     }
@@ -266,6 +268,8 @@ mod tests {
             ("2.7.5", "2.7.5.1", true),
             ("2.7.5", "2.7", false),
             ("2.7.5beta2", "2.7.5", false),
+            ("2.7.5", "V2.7.6", true),
+            ("2.7.5", "2.7.6-beta1", true),
             ("2.7.5", "nonsense", false),
         ] {
             assert_eq!(is_newer(current, latest), newer, "{current} -> {latest}");

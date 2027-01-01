@@ -78,7 +78,9 @@ fn measure(address: Ipv4Addr) -> Option<u32> {
 impl Pings {
     /// Milliseconds to a server, and whether nobody has asked before. Waits for the answer.
     pub fn of(&self, address: Ipv4Addr) -> (Option<u32>, bool) {
-        let known = lock(&self.answers).get(&place(address)).filter(|answer| answer.at.elapsed() < FRESH).copied();
+        // While somebody else still asks for the first time there is no answer yet.
+        let is_known = |answer: &&Answer| answer.at.elapsed() < FRESH && !(answer.asking && answer.ping.is_none());
+        let known = lock(&self.answers).get(&place(address)).filter(is_known).copied();
         if let Some(known) = known {
             return (known.ping, false);
         }

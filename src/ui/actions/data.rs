@@ -274,6 +274,7 @@ impl App {
         self.core.tasks.run("backup", work, |app, (result, path)| match result {
             Ok(text) => {
                 say!("[INFO] Imported accounts from {}: {text}", path.display());
+                app.core.complete_accounts();
                 app.core.show_info("Import Accounts", text);
             }
             Err(failure) => app.core.show_failure(&failure),

@@ -87,8 +87,9 @@ impl Locations {
 
     /// The folder chosen in the settings, or the default one.
     pub fn preferred_data_dir(&self) -> PathBuf {
-        fs::read(self.profile())
+        atomic::read(&self.profile())
             .ok()
+            .flatten()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
             .and_then(|config| config.get("data_dir")?.as_str().map(PathBuf::from))
             .filter(|path| path.is_absolute())

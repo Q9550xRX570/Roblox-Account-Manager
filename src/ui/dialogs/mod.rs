@@ -17,6 +17,7 @@ mod update;
 
 use std::any::Any;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use egui::{Align2, Key, Rect, Sense, Ui, Vec2, pos2, vec2};
 
@@ -72,6 +73,13 @@ pub trait Dialog: Any {
     fn dismiss(&mut self, _core: &mut Core) -> bool {
         true
     }
+}
+
+/// Where a window begins to count its requests. One of the same kind that was closed can still wait for an answer, which
+/// must not reach the new one.
+fn first_turn() -> u64 {
+    static TURNS: AtomicU64 = AtomicU64::new(0);
+    TURNS.fetch_add(1 << 20, Ordering::Relaxed)
 }
 
 struct Entry {

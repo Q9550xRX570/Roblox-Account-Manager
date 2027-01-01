@@ -70,6 +70,8 @@ Keep this short: remove what is finished and settled, the history is in git.
   graphics card. Compare with "Dedicated GPU memory" in the details of the Task Manager.
 - Turkish on real Windows: the menu of the tray icon, notifications and the windows for files. Rare error messages were
   translated but not all of them were seen.
+- From the second review of January 2027, only on real Windows: the tray icon is gone at once at the end, the explanation
+  when no program opens `roblox-player` links, and an update window that stays while it downloads.
 - The badge of Roblox Premium: no public profile with it was found, `isPremium` was only seen as `false`. Its picture is
   drawn by hand, the original is on an address that is blocked here.
 - Maximizing the Modern window (`WindowRequest::ToggleMaximized`) on real Windows: the taskbar has to stay visible.

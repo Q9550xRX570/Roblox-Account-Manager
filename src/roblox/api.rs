@@ -417,6 +417,14 @@ pub fn auth_ticket(cookie: &str) -> Outcome<String> {
             "This account does not have a Roblox security cookie.",
         ));
     }
+    // After the last try nobody waits for another one.
+    let wait_before_next = |attempt: u32, what: &str| {
+        if attempt + 1 < TRIES {
+            let wait = 1 << attempt;
+            say!("[WARNING] {what} rate limited. Retrying in {wait}s.");
+            pause(Duration::from_secs(wait));
+        }
+    };
     let request = Request::post("https://auth.roblox.com/v1/authentication-ticket/")
         .header("User-Agent", "Roblox/WinInet")
         .header("Referer", "https://www.roblox.com/develop")
@@ -449,11 +457,7 @@ pub fn auth_ticket(cookie: &str) -> Outcome<String> {
                 say!("[ERROR] Authentication ticket rejected with HTTP {status}.");
                 return Err(rejected(format!("Authentication ticket request returned HTTP {status}.")));
             }
-            429 => {
-                let wait = 1 << attempt;
-                say!("[WARNING] Authentication ticket request rate limited. Retrying in {wait}s.");
-                pause(Duration::from_secs(wait));
-            }
+            429 => wait_before_next(attempt, "Authentication ticket request"),
             status => {
                 return Err(request_failed(
                     "Roblox did not accept the authentication request.",
@@ -485,11 +489,7 @@ pub fn auth_ticket(cookie: &str) -> Outcome<String> {
             status @ (401 | 403) => {
                 return Err(rejected(format!("Ticket request returned HTTP {status}.")));
             }
-            429 => {
-                let wait = 1 << attempt;
-                say!("[WARNING] Authentication ticket rate limited. Retrying in {wait}s.");
-                pause(Duration::from_secs(wait));
-            }
+            429 => wait_before_next(attempt, "Authentication ticket"),
             status => {
                 return Err(request_failed(
                     "Roblox could not issue an authentication ticket.",

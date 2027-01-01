@@ -728,7 +728,11 @@ impl<'a> Run<'a> {
             return Ok(None);
         };
         let problem = match self.presence(id)? {
-            Err(Unanswered::SignedOut) => "Waiting: sign in to this account again".to_owned(),
+            // Tells the user, and goes on when the account is signed in again.
+            Err(Unanswered::SignedOut) => {
+                self.wait_for_sign_in()?;
+                return Ok(None);
+            }
             Err(_) => format!("Waiting: could not check {user}'s game"),
             Ok(presence) if !presence.in_game => format!("Waiting: {user} is not in a game"),
             Ok(Presence { place_id: Some(place), game_id: Some(server), .. }) if place > 0 && !server.is_empty() => {

@@ -45,9 +45,7 @@ impl Friends {
 
     /// A window that shows these friends, for pictures and tests.
     pub fn with(account: &str, friends: Vec<Friend>) -> Self {
-        // Another window can still wait for an answer.
-        static TURNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let turn = TURNS.fetch_add(1 << 20, std::sync::atomic::Ordering::Relaxed);
+        let turn = super::first_turn();
         let mut dialog = Self {
             account: account.to_owned(),
             friends,
