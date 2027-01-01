@@ -8,13 +8,15 @@ use super::session::Session;
 use crate::say;
 
 /// Looks at the check, when the page shows it: whether the page and the script of the check work like in an app, where
-/// its last page is meant for the app, and whether the page listens to the result.
+/// its last page is meant for the app, and whether the page listens to the result. The address of the script is another
+/// one for each check, it is only compared and never written down.
 pub const CHECK: &str = "(function() {
     if (!document.getElementById('px-captcha')) return null;
     var script = document.getElementById('captcha-v2-block-script');
     var mode = /[?&]m=([01])(?![^&#])/.exec(script && script.src || '');
     return [window._pxMobile === undefined ? 'not set' : window._pxMobile ? 'yes' : 'no',
-        mode ? ['no', 'yes'][mode[1]] : 'unknown', typeof window._pxOnCaptchaSuccess === 'function' ? 'yes' : 'no'];
+        mode ? ['no', 'yes'][mode[1]] : 'unknown', typeof window._pxOnCaptchaSuccess === 'function' ? 'yes' : 'no',
+        script && script.src || ''];
 })()";
 /// Only read after a change, so the page is not asked for more than it was before.
 const WINDOW: &str = "(function() {
@@ -81,11 +83,17 @@ fn describe(old: &Page, new: &Page, window: &Value) -> Vec<String> {
     if is_other {
         lines.push(format!("{} -> {}, redirects {}, {size}", old.address, new.address, part(0)));
     }
-    if let Some([page, script, listens]) = new.check.as_array().map(Vec::as_slice)
+    if let Some([page, script, listens, address]) = new.check.as_array().map(Vec::as_slice)
         && (is_other || new.check != old.check)
     {
         let [page, script, listens] = [page, script, listens].map(|value| value.as_str().unwrap_or_default());
-        lines.push(format!("check shown, app mode of page {page}, of script {script}, page listens {listens}, {size}"));
+        let what = match old.check.get(3).filter(|_| !is_other) {
+            None => "check shown",
+            Some(before) if before == address => "check changed",
+            // Roblox does this after it has refused the first one.
+            Some(_) => "another check shown",
+        };
+        lines.push(format!("{what}, app mode of page {page}, of script {script}, page listens {listens}, {size}"));
     } else if !is_other {
         lines.push("check gone, the page is the same".into());
     }
@@ -153,23 +161,39 @@ mod tests {
 
     #[test]
     fn every_change_is_described_once() {
-        let page =
-            |address: &str, loaded: i64, check: Value| Page { address: address.into(), loaded: loaded.into(), check };
         let window = json!([2, 500, 600, 484, 513, 1.25, "yes"]);
         let size = "window 500 x 600, page 484 x 513, scale 1.25, webdriver yes";
-        let check = || json!(["not set", "yes", "yes"]);
-        let shown = format!("check shown, app mode of page not set, of script yes, page listens yes, {size}");
-        let (login, last) = (page("login", 1, Value::Null), page("last (status -1)", 3, Value::Null));
-        let describe = |old: &Page, new: &Page| describe(old, new, &window);
-        assert_eq!(describe(&login, &page("login", 1, check())), [shown.clone()]);
-        assert_eq!(describe(&page("login", 1, check()), &login), ["check gone, the page is the same"]);
-        let moved = format!("login -> last (status -1), redirects 2, {size}");
-        assert_eq!(describe(&page("login", 1, check()), &last), [moved]);
-        let again = format!("login -> login, redirects 2, {size}");
-        assert_eq!(describe(&login, &page("login", 2, check())), [again, shown]);
-        let unknown = super::describe(&login, &last, &Value::Null);
-        assert_eq!(unknown, ["login -> last (status -1), redirects null, window unknown"]);
+        let page = |address: &str, loaded: i64, check: &[&str]| {
+            let check = if check.is_empty() { Value::Null } else { json!(check) };
+            Page { address: address.into(), loaded: loaded.into(), check }
+        };
+        let first = ["not set", "yes", "yes", "secret 1"];
+        let (login, last) = (page("login", 1, &[]), page("last (status -1)", 3, &[]));
+        let shown = "check shown, app mode of page not set, of script yes, page listens yes";
+        for (old, new, lines) in [
+            (&login, page("login", 1, &first), vec![shown]),
+            (&login, page("login", 2, &first), vec!["login -> login, redirects 2", shown]),
+            (&login, last.clone(), vec!["login -> last (status -1), redirects 2"]),
+            (&page("login", 1, &first), last.clone(), vec!["login -> last (status -1), redirects 2"]),
+            (
+                &page("login", 1, &first),
+                page("login", 1, &["yes", "yes", "yes", "secret 1"]),
+                vec!["check changed, app mode of page yes, of script yes, page listens yes"],
+            ),
+            (
+                &page("login", 1, &first),
+                page("login", 1, &["not set", "no", "no", "secret 2"]),
+                vec!["another check shown, app mode of page not set, of script no, page listens no"],
+            ),
+        ] {
+            let lines: Vec<String> = lines.iter().map(|line| format!("{line}, {size}")).collect();
+            assert_eq!(describe(old, &new, &window), lines);
+        }
+        assert_eq!(describe(&page("login", 1, &first), &login, &window), ["check gone, the page is the same"]);
+        let unknown = ["login -> last (status -1), redirects null, window unknown"];
+        assert_eq!(describe(&login, &last, &Value::Null), unknown);
     }
+
     /// Uses the browser of the development machine. Without one there is nothing to test.
     #[test]
     fn the_page_tells_what_the_check_does() {
@@ -179,18 +203,19 @@ mod tests {
         }
         let browser = super::super::find::Browser { label: "Chromium", program, is_firefox: false };
         let mut session = Session::start(&browser, &["--headless", "--no-sandbox"]).unwrap();
-        let script = |mode: &str| {
-            format!("<script id=captcha-v2-block-script type=x src='https://example.com/?a=x{mode}&u=x'></script>")
-        };
+        let address = |mode: &str| format!("https://example.com/?a=x&m={mode}&u=x");
+        let script =
+            |mode: &str| format!("<script id=captcha-v2-block-script type=x src='{}'></script>", address(mode));
+        let place = "<div id=px-captcha></div>";
         let listens = "<script>window._pxOnCaptchaSuccess = function() {}</script>";
         let mut loaded = Vec::new();
         for (page, check) in [
-            (format!("<p>{listens}{}", script("&m=1")), Value::Null),
-            (format!("<div id=px-captcha></div>{listens}{}", script("&m=1")), json!(["not set", "yes", "yes"])),
-            (format!("<div id=px-captcha></div>{}", script("&m=0")), json!(["not set", "no", "no"])),
-            (format!("<div id=px-captcha></div>{}", script("&m=12")), json!(["not set", "unknown", "no"])),
-            ("<div id=px-captcha></div><script>_pxMobile = true</script>".into(), json!(["yes", "unknown", "no"])),
-            ("<div id=px-captcha></div><script>_pxMobile = false</script>".into(), json!(["no", "unknown", "no"])),
+            (format!("<p>{listens}{}", script("1")), Value::Null),
+            (format!("{place}{listens}{}", script("1")), json!(["not set", "yes", "yes", address("1")])),
+            (format!("{place}{}", script("0")), json!(["not set", "no", "no", address("0")])),
+            (format!("{place}{}", script("12")), json!(["not set", "unknown", "no", address("12")])),
+            (format!("{place}<script>_pxMobile = true</script>"), json!(["yes", "unknown", "no", ""])),
+            (format!("{place}<script>_pxMobile = false</script>"), json!(["no", "unknown", "no", ""])),
         ] {
             session.open(&format!("data:text/html,{page}")).unwrap();
             let look = session.evaluate(&super::super::look_script()).unwrap();
@@ -199,9 +224,7 @@ mod tests {
         }
         assert!(loaded.is_sorted() && loaded[0] < loaded[5], "{loaded:?}");
         let window = session.evaluate(WINDOW).unwrap();
-        assert_eq!(
-            (&window[0], &window[1], &window[2], &window[6]),
-            (&json!(0), &json!(500), &json!(600), &json!("yes"))
-        );
+        let [redirects, width, height] = [0, 1, 2].map(|index| window[index].as_i64());
+        assert_eq!((redirects, width, height, &window[6]), (Some(0), Some(500), Some(600), &json!("yes")));
     }
 }
