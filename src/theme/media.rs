@@ -13,6 +13,8 @@ use super::model::{ThemeError, Trouble};
 
 /// Bytes of the largest background.
 pub const LARGEST: u64 = 250 * 1024 * 1024;
+/// Pixels of the longest side of a GIF. A few bytes can ask for a picture that no memory has room for.
+pub const LONGEST_SIDE: u32 = 8192;
 pub const TOO_LARGE: &str = "The background is too large. Choose media smaller than 250 MiB.";
 /// Every ending a background can have.
 pub const ENDINGS: [&str; 11] =
@@ -143,7 +145,9 @@ fn gif(source: &mut Source) -> Option<bool> {
 
     let end = source.size;
     let header: [u8; 13] = source.read(end)?;
-    if !matches!(&header[..6], b"GIF87a" | b"GIF89a") || header[6..8] == [0, 0] || header[8..10] == [0, 0] {
+    let fits = |side: [u8; 2]| (1..=LONGEST_SIDE).contains(&u32::from(u16::from_le_bytes(side)));
+    let is_gif = matches!(&header[..6], b"GIF87a" | b"GIF89a");
+    if !is_gif || !fits([header[6], header[7]]) || !fits([header[8], header[9]]) {
         return None;
     }
     source.skip(table(header[10]), end)?;
@@ -551,6 +555,10 @@ mod tests {
         assert!(!is_valid("a.png", &changed));
         assert!(!is_valid("a.jpg", b"\xFF\xD8\xFFno picture\xFF\xD9"));
         assert!(!is_valid("a.gif", b"GIF89a\x01\0\x01\0\0\0\0;"));
+        // The size is in the header. 65535 x 65535 pixels would need 17 GB.
+        let mut huge = testing::picture(ImageFormat::Gif);
+        huge[6..10].fill(0xFF);
+        assert!(!is_valid("a.gif", &huge));
 
         let movie = testing::avi(&[testing::picture(ImageFormat::Jpeg)], [8, 8]);
         assert!(!is_valid("a.avi", &movie[..movie.len() / 2]));

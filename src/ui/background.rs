@@ -14,11 +14,11 @@ use std::time::{Duration, Instant};
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use image::codecs::gif::GifDecoder;
-use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageReader, RgbaImage, imageops};
+use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageReader, Limits, RgbaImage, imageops};
 
 use super::window::WindowKey;
 use crate::platform::Videos;
-use crate::theme::media::Kind;
+use crate::theme::media::{Kind, LONGEST_SIDE};
 use crate::theme::{Background, Rgb};
 
 const LARGEST_PICTURE: [u32; 2] = [1920, 1080];
@@ -275,7 +275,12 @@ impl<'a> Clock<'a> {
 fn play_gif(path: &Path, shared: &Shared, refresh: &dyn Fn()) -> Result<(), image::ImageError> {
     let mut clock = Clock::new(shared, refresh);
     loop {
-        let frames = GifDecoder::new(BufReader::new(File::open(path)?))?.into_frames();
+        let mut decoder = GifDecoder::new(BufReader::new(File::open(path)?))?;
+        // Themes from before the check can have a picture that is too large for the memory.
+        let mut limits = Limits::default();
+        (limits.max_image_width, limits.max_image_height) = (Some(LONGEST_SIDE), Some(LONGEST_SIDE));
+        decoder.set_limits(limits)?;
+        let frames = decoder.into_frames();
         let mut count = 0;
         for frame in frames {
             let frame = frame?;
@@ -504,12 +509,15 @@ mod tests {
 
     #[test]
     fn problems_are_explained() {
+        // 32639 x 32639 pixels, one of them is written.
+        const HUGE: &str = "GIF89a\x7F\x7F\x7F\x7F\0\0\0,\0\0\0\0\x7F\x7F\x7F\x7F\0\x02\x02D\x01\0;";
         let folder = tempfile::tempdir().unwrap();
         for (name, content, text) in [
             ("gone.png", None, "does not exist"),
             ("bad.exe", Some("MZ"), "unsupported"),
             ("broken.png", Some("broken"), "The image could not be decoded"),
             ("broken.gif", Some("broken"), "The GIF could not be decoded"),
+            ("huge.gif", Some(HUGE), "The GIF could not be decoded"),
             ("broken.mp4", Some("broken"), "The media could not be decoded"),
         ] {
             let path = folder.path().join(name);
