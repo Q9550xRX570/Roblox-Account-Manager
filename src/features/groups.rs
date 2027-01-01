@@ -52,13 +52,14 @@ impl Groups {
         })
     }
 
-    pub fn assign(&self, username: &str, group: Option<&str>) -> io::Result<()> {
-        self.0.change(|data| match group {
-            Some(group) => {
-                data.assignments.insert(username.to_owned(), group.into());
-            }
-            None => {
-                data.assignments.shift_remove(username);
+    /// Puts accounts into a group or takes them out of theirs.
+    pub fn assign(&self, usernames: &[String], group: Option<&str>) -> io::Result<()> {
+        self.0.change(|data| {
+            for username in usernames {
+                match group {
+                    Some(group) => _ = data.assignments.insert(username.clone(), group.into()),
+                    None => _ = data.assignments.shift_remove(username),
+                }
             }
         })
     }
@@ -109,8 +110,8 @@ mod tests {
         assert!(groups.create(" Main ").unwrap());
         assert!(!groups.create("Main").unwrap() && !groups.create(" ").unwrap());
         groups.create("Alts").unwrap();
-        groups.assign("a", Some("Main")).unwrap();
-        groups.assign("b", Some("Alts")).unwrap();
+        groups.assign(&["a".into()], Some("Main")).unwrap();
+        groups.assign(&["b".into(), "c".into()], Some("Alts")).unwrap();
         assert!(!groups.rename("Main", "Alts").unwrap());
         assert!(groups.rename("Main", "Farm").unwrap());
 
@@ -118,7 +119,7 @@ mod tests {
         assert_eq!(groups.names(), ["Farm", "Alts"]);
         assert_eq!(groups.of("a").as_deref(), Some("Farm"));
         groups.delete("Farm").unwrap();
-        groups.assign("b", None).unwrap();
+        groups.assign(&["b".into(), "c".into()], None).unwrap();
         assert!(groups.assignments().is_empty());
         assert_eq!(groups.names(), ["Alts"]);
     }

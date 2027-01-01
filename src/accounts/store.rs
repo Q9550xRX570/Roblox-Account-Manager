@@ -336,13 +336,17 @@ impl AccountStore {
     }
 
     pub fn delete(&self, username: &str) -> io::Result<bool> {
-        let deleted = self.change(|accounts| accounts.shift_remove(username).is_some())?;
-        if deleted {
-            say!("[SUCCESS] Deleted account: {username}");
-        } else {
-            say!("[ERROR] Account '{username}' not found");
-        }
-        Ok(deleted)
+        Ok(self.delete_all(&[username.to_owned()])?.is_empty())
+    }
+
+    /// Deletes accounts together, so the backup still has all of them. Returns the names that were not found.
+    pub fn delete_all(&self, usernames: &[String]) -> io::Result<Vec<String>> {
+        let missing = self.change(|accounts| {
+            let names = usernames.iter().filter(|name| accounts.shift_remove(name.as_str()).is_none());
+            names.cloned().collect::<Vec<_>>()
+        })?;
+        tell_each(usernames, &missing, "Deleted account");
+        Ok(missing)
     }
 
     /// Sorts the accounts. Names that are missing in `order` stay at the end.
@@ -367,16 +371,23 @@ impl AccountStore {
     }
 
     pub fn set_note(&self, username: &str, note: &str) -> io::Result<bool> {
-        let found = self.change(|accounts| {
-            let record = accounts.get_mut(username).and_then(Value::as_object_mut);
-            record.map(|record| record.insert("note".into(), note.into())).is_some()
+        Ok(self.set_notes(&[username.to_owned()], note)?.is_empty())
+    }
+
+    /// Gives several accounts the same note. Returns the names that were not found.
+    pub fn set_notes(&self, usernames: &[String], note: &str) -> io::Result<Vec<String>> {
+        let missing = self.change(|accounts| {
+            let mut missing = Vec::new();
+            for name in usernames {
+                match accounts.get_mut(name).and_then(Value::as_object_mut) {
+                    Some(record) => _ = record.insert("note".into(), note.into()),
+                    None => missing.push(name.clone()),
+                }
+            }
+            missing
         })?;
-        if found {
-            say!("[SUCCESS] Note updated for account: {username}");
-        } else {
-            say!("[ERROR] Account '{username}' not found");
-        }
-        Ok(found)
+        tell_each(usernames, &missing, "Note updated for account");
+        Ok(missing)
     }
 
     /// Notes that a launch worked, so the cookie is fine, and which account started it.
@@ -501,6 +512,16 @@ impl AccountStore {
         state.encryptor = encryptor;
         say!("[SUCCESS] Switched to {} encryption", method.name());
         Ok(())
+    }
+}
+
+fn tell_each(names: &[String], missing: &[String], done: &str) {
+    for name in names {
+        if missing.contains(name) {
+            say!("[ERROR] Account '{name}' not found");
+        } else {
+            say!("[SUCCESS] {done}: {name}");
+        }
     }
 }
 
@@ -703,6 +724,26 @@ mod tests {
         let account = store.get("A").unwrap();
         assert_eq!((account.cookie.as_str(), account.note.as_str(), account.cookie_valid), ("new", "main", Some(true)));
         assert_eq!(store.get("B").unwrap().cookie, "two");
+    }
+
+    #[test]
+    fn several_accounts_are_changed_with_one_save() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(folder.path());
+        for name in ["A", "B", "C"] {
+            store.insert(name, record(name), true).unwrap();
+        }
+        let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+        // A save is the backup and the file.
+        atomic::testing::refuse(2..u32::MAX);
+        assert_eq!(store.set_notes(&names(&["A", "gone", "B"]), "main").unwrap(), ["gone"]);
+        assert_eq!(store.get("B").unwrap().note, "main");
+        atomic::testing::refuse(2..u32::MAX);
+        assert!(store.delete_all(&names(&["A", "B"])).unwrap().is_empty());
+        atomic::testing::refuse(0..0);
+        assert_eq!(open(folder.path()).names(), ["C"]);
+        fs::write(folder.path().join("saved_accounts.json"), "damaged").unwrap();
+        assert_eq!(open(folder.path()).names(), ["A", "B", "C"], "the backup has the accounts that were deleted");
     }
 
     #[test]

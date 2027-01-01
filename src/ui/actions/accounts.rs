@@ -111,14 +111,12 @@ impl App {
             _ => format!("Remove {} accounts? This cannot be undone.", names.len()),
         };
         self.core.ask("Confirm Removal", text, true, move |app| {
-            for name in names {
-                let error = match app.core.store.delete(&name) {
-                    Ok(true) => continue,
-                    Ok(false) => format!("Account '{name}' not found"),
-                    Err(error) => error.to_string(),
-                };
-                app.core.show_error("Error", error);
-            }
+            let error = match app.core.store.delete_all(&names) {
+                Ok(missing) if missing.is_empty() => return,
+                Ok(missing) => format!("Not found: {}", missing.join(", ")),
+                Err(error) => error.to_string(),
+            };
+            app.core.show_error("Error", error);
         });
     }
 
@@ -129,13 +127,9 @@ impl App {
             [name] => (name.clone(), self.core.store.get(name).map(|account| account.note).unwrap_or_default()),
             _ => (format!("{} accounts", names.len()), String::new()),
         };
-        self.core.open(Note::new(&label, note, move |app, note| {
-            for name in &names {
-                if let Err(error) = app.core.store.set_note(name, &note) {
-                    say!("[WARNING] The note of {name} could not be saved: {error}");
-                }
-            }
-            say!("[INFO] Note updated for {} account(s)", names.len());
+        self.core.open(Note::new(&label, note, move |app, note| match app.core.store.set_notes(&names, &note) {
+            Ok(missing) => say!("[INFO] Note updated for {} account(s)", names.len() - missing.len()),
+            Err(error) => say!("[WARNING] The note could not be saved: {error}"),
         }));
     }
 
@@ -258,12 +252,8 @@ impl App {
     }
 
     pub fn assign_group(&mut self, names: &[String], group: Option<&str>) {
-        for name in names {
-            let result = self.core.groups.assign(name, group);
-            if self.group_saved(result).is_none() {
-                break;
-            }
-        }
+        let result = self.core.groups.assign(names, group);
+        self.group_saved(result);
     }
 }
 
