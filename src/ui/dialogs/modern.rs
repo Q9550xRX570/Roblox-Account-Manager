@@ -256,7 +256,7 @@ mod tests {
         // Examples, paths, and numbers with a unit.
         let is_own = |text: &str| {
             SAME.contains(&text)
-                || ["/", "_|", "Something did not work."].iter().any(|start| text.starts_with(start))
+                || ["/", "C:\\", "_|", "Something did not work."].iter().any(|start| text.starts_with(start))
                 || text.starts_with(|first: char| first.is_ascii_digit())
                 || text.contains('#')
         };
