@@ -21,25 +21,9 @@ not always to others. One request for several accounts would close clients that 
 Looked at and fine: cookies are not sent on to another address after a redirect (ureq removes them), unpacking cannot leave
 its folder, Handle64 needs the signature of its maker, logs hide cookies and passwords, files are replaced as a whole.
 
-## Problems found in January 2027
+## Review of January 2027
 
-All code was read. The critical ones and those of medium weight are fixed. The user decides about these. "Tried" means that
-a test has shown it, the others were only read.
-
-| | Where | What happens |
-| --- | --- | --- |
-| D1 | `core/settings.rs`, `fresh` | Settings that could not be read for a moment cannot be saved until the next start. Tried |
-| D2 | `core/paths.rs`, `preferred_data_dir` | When `profile.json` cannot be read, the default folder opens without a word |
-| D3 | `platform/windows/machine.rs` | Nothing limits how long the start waits for the hardware. An incomplete answer of PowerShell makes a key that no later start finds |
-| D4 | `features/shortcuts.rs` | The shortcut of a preset with `\` at the end of its name does not work |
-| D6 | `ui/actions/multi_roblox.rs` | A new start as administrator starts the preset of the shortcut a second time |
-| D7 | `ui/actions/data.rs` | Changing the encryption runs on the thread of the interface |
-| D8 | `ui/actions/accounts.rs`, `export_lines` | A failed export is only in the console |
-| D9 | `ui/dialogs/private_servers.rs` | When this window closes below its own error message, the main window stays blocked |
-| D10 | `ui/app.rs`, `Tasks::run` | After a panic in the background the button that started it does nothing until the next start |
-| D11 | `features/browser/mod.rs`, `sign_in` | Who signs in as somebody else on a filled in page gets the password of the first account saved |
-| D13 | `features/bitwarden.rs`, `unlock` | Every problem is called a wrong master password |
-| D14 | `features/updater.rs`, `replace` | Without power between the two renames only the `.old` file is left |
+All code was read, and everything that was found is fixed. What only real Windows can show is in `STATUS.md`.
 
 Real answers of Roblox that need no account have the fields the code expects (names, users, places, games, servers, charts,
 search). Friends, presence, connections and private servers need a cookie and were not compared.

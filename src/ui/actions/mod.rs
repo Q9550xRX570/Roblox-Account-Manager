@@ -21,7 +21,9 @@ use std::path::PathBuf;
 
 use crate::core::Failure;
 use crate::platform::files::{self, FileRequest};
+use crate::say;
 use crate::ui::app::{App, Core};
+use crate::ui::dialogs::{Friends, PrivateServers, Update};
 
 impl Core {
     /// Lets the user pick a file or folder in the window of the system.
@@ -36,6 +38,37 @@ impl Core {
                 }
             },
         );
+    }
+}
+
+impl App {
+    /// Work in the background has ended without a result. Whatever waits for it can be used again, the crash report says
+    /// what happened.
+    pub fn task_failed(&mut self, task: &str) {
+        say!("[ERROR] The work \"{task}\" has ended because of an error in the program.");
+        match task {
+            "encryption" => self.core.encrypting = false,
+            // It looks again by itself, a message every few seconds helps nobody.
+            "clients" => return self.pages.clients.set(Vec::new()),
+            "theme" => self.pages.settings.themes.busy = false,
+            "roblox settings" => self.pages.settings.roblox.editor.release(),
+            "update check" => self.pages.settings.general.checking = false,
+            "shortcut" => {
+                self.pages.settings.general.start_menu.busy = false;
+                self.pages.settings.general.startup.busy = false;
+            }
+            "chromium-download" => self.pages.settings.misc.download = None,
+            "download handle64" => self.pages.multi_roblox.downloading = false,
+            "start multi roblox" | "stop multi roblox" => {
+                (self.pages.multi_roblox.busy, self.pages.multi_roblox.attempt) = (false, None);
+            }
+            "friends" => self.core.dialogs.close::<Friends>(),
+            "private servers" | "private server link" => self.core.dialogs.close::<PrivateServers>(),
+            "update" => self.core.dialogs.close::<Update>(),
+            _ => {}
+        }
+        let text = "An error in the program has ended this work. You can try it again, the Console has more about it.";
+        self.core.show_error("Something Went Wrong", text);
     }
 }
 

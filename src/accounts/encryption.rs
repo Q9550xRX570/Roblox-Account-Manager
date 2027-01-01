@@ -113,6 +113,8 @@ fn machine_id(identifiers: &[String]) -> String {
 /// A key that only exists on this computer.
 #[derive(Clone)]
 pub struct HardwareKey {
+    /// What Windows says about the hardware.
+    identifiers: Vec<String>,
     machine_id: String,
     key: Key,
 }
@@ -121,12 +123,13 @@ impl HardwareKey {
     /// Reading the hardware takes a moment, the result is kept for the whole run.
     pub fn new() -> Self {
         static CURRENT: OnceLock<HardwareKey> = OnceLock::new();
-        CURRENT.get_or_init(|| Self::from_machine_id(machine_id(&machine::identifiers()))).clone()
+        CURRENT.get_or_init(|| Self::from_identifiers(machine::identifiers())).clone()
     }
 
-    fn from_machine_id(machine_id: String) -> Self {
+    fn from_identifiers(identifiers: Vec<String>) -> Self {
+        let machine_id = machine_id(&identifiers);
         let key = derive(machine_id.as_bytes(), HARDWARE_SALT);
-        Self { machine_id, key }
+        Self { identifiers, machine_id, key }
     }
 
     fn open(&self, package: &Value) -> Result<Value, DecryptError> {
@@ -136,11 +139,11 @@ impl HardwareKey {
         }
         // Older versions read the hardware differently.
         let mut tried = vec![self.machine_id.clone()];
-        for identifiers in [
-            machine::identifiers_v264 as fn() -> Vec<String>,
-            || vec![machine::host_name(), machine::architecture()],
-        ] {
-            let id = machine_id(&identifiers());
+        // When Windows did not answer completely, the key was made from the first values and these.
+        let ending = [machine::host_name(), machine::architecture()];
+        let partial = (0..self.identifiers.len()).map(|count| [&self.identifiers[..count], &ending].concat());
+        for identifiers in partial.map(Some).chain([None]) {
+            let id = machine_id(&identifiers.unwrap_or_else(machine::identifiers_v264));
             if tried.contains(&id) {
                 continue;
             }
@@ -375,10 +378,15 @@ mod tests {
 
     #[test]
     fn hardware_key_opens_files_of_older_versions() {
-        let key = HardwareKey::from_machine_id("current".into());
+        let key = HardwareKey::from_identifiers(vec!["uuid".into(), "processor".into(), "board".into()]);
         let old = derive(machine_id(&[machine::host_name(), machine::architecture()]).as_bytes(), HARDWARE_SALT);
         let sealed = Value::Object(seal(&old, &json!({"a": 1})));
         assert_eq!(key.open(&sealed), Ok(json!({"a": 1})));
+        // Made when Windows only told the first two values.
+        let partial = ["uuid".into(), "processor".into(), machine::host_name(), machine::architecture()];
+        let partial = derive(machine_id(&partial).as_bytes(), HARDWARE_SALT);
+        let sealed = Value::Object(seal(&partial, &json!({"a": 2})));
+        assert_eq!(key.open(&sealed), Ok(json!({"a": 2})));
         let other = Value::Object(seal(&derive(b"other", HARDWARE_SALT), &json!({"a": 1})));
         assert_eq!(key.open(&other), Err(DecryptError::Hardware));
     }

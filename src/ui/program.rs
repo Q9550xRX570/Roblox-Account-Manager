@@ -162,6 +162,7 @@ impl Program {
 /// Everything that works next to the windows. The smoke test and the tests leave it out.
 fn start(app: &mut App) {
     app.start_services();
+    updater::restore(&app.core.program);
     updater::clean_up(app.core.program.clone());
     browser::clean_up();
     app.core.after(Duration::from_millis(500), App::check_for_updates_at_start);

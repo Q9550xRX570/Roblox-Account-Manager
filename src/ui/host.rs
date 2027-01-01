@@ -164,6 +164,21 @@ pub fn run<S: Shell>(
     (host.shell, result)
 }
 
+/// The open windows that are closed, those they own first. Windows destroys a window together with its owner. One that is
+/// still wanted is opened again with another owner, otherwise it would block the program without being there.
+fn closing(open: &[(WindowKey, Option<WindowKey>)], is_wanted: impl Fn(WindowKey) -> bool) -> Vec<WindowKey> {
+    let mut gone: Vec<WindowKey> = open.iter().map(|(key, _)| *key).filter(|key| !is_wanted(*key)).collect();
+    let mut index = 0;
+    while let Some(owner) = gone.get(index).copied() {
+        let owned = open.iter().filter(|(_, other)| *other == Some(owner)).map(|(key, _)| *key);
+        let more: Vec<WindowKey> = owned.filter(|key| !gone.contains(key)).collect();
+        gone.extend(more);
+        index += 1;
+    }
+    gone.reverse();
+    gone
+}
+
 fn viewport_id(key: WindowKey) -> ViewportId {
     ViewportId::from_hash_of(key)
 }
@@ -176,12 +191,8 @@ impl<S: Shell> Host<S> {
             return;
         }
         let wanted = self.shell.windows(&self.ctx);
-        let gone: Vec<WindowKey> = self
-            .open
-            .keys()
-            .filter(|key| !wanted.iter().any(|spec| spec.key == **key))
-            .copied()
-            .collect();
+        let owners: Vec<_> = self.open.iter().map(|(key, open)| (*key, open.spec.owner)).collect();
+        let gone = closing(&owners, |key| wanted.iter().any(|spec| spec.key == key));
 
         // Give the input back before the dialog goes away, otherwise another program
         // is brought to the front.
@@ -682,5 +693,21 @@ impl<S: Shell> ApplicationHandler<Wake> for Host<S> {
             }
         }
         event_loop.set_control_flow(next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_closes_with_its_owner() {
+        let [first, second, third, other] = [1, 2, 3, 4].map(WindowKey::Dialog);
+        let main = WindowKey::Main;
+        let open =
+            [(main, None), (first, Some(main)), (second, Some(first)), (third, Some(second)), (other, Some(main))];
+        // The second one is a message that is still wanted when the window below it closes.
+        assert_eq!(closing(&open, |key| key != first), [third, second, first]);
+        assert!(closing(&open, |_| true).is_empty());
     }
 }

@@ -54,6 +54,11 @@ impl Editor {
         (self.busy, self.moving, self.path) = (false, false, path);
     }
 
+    /// The work has ended without a result.
+    pub fn release(&mut self) {
+        (self.busy, self.moving) = (false, false);
+    }
+
     pub fn set(&mut self, state: State) {
         self.state = state;
         self.take_value();

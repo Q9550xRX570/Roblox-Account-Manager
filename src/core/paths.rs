@@ -70,6 +70,21 @@ impl Locations {
         self.config_dir().join("profile.json")
     }
 
+    /// Looks at the saved choice before anything is opened. Fails when it is there but cannot be read, the default folder
+    /// has other accounts. A damaged one is moved aside and explained once.
+    pub fn check_choice(&self) -> Result<Option<String>, String> {
+        if self.override_dir.is_some() {
+            return Ok(None);
+        }
+        let path = self.profile();
+        let bytes = atomic::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        if bytes.is_none_or(|bytes| serde_json::from_slice::<Value>(&bytes).is_ok_and(|value| value.is_object())) {
+            return Ok(None);
+        }
+        atomic::quarantine(&path);
+        Ok(Some(format!("The normal folder is used: {}", self.default_data_dir().display())))
+    }
+
     /// The folder chosen in the settings, or the default one.
     pub fn preferred_data_dir(&self) -> PathBuf {
         fs::read(self.profile())
@@ -258,6 +273,22 @@ mod tests {
             app_dir: root.join("app"),
             override_dir: None,
         }
+    }
+
+    #[test]
+    fn a_choice_that_cannot_be_read_opens_no_other_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let places = locations(folder.path());
+        assert_eq!(places.check_choice(), Ok(None));
+        let chosen = tempfile::tempdir().unwrap();
+        places.set_preferred_data_dir(Some(chosen.path())).unwrap();
+        assert_eq!(places.check_choice(), Ok(None));
+        fs::write(places.profile(), "{\"data").unwrap();
+        assert!(places.check_choice().unwrap().is_some());
+        assert_eq!(places.check_choice(), Ok(None), "it is explained once");
+        // Reading a folder fails like reading a file that another program has open.
+        fs::create_dir(places.profile()).unwrap();
+        assert!(places.check_choice().is_err());
     }
 
     #[test]

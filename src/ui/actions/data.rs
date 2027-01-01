@@ -41,9 +41,31 @@ impl App {
         }
     }
 
+    /// Changes the encryption in the background, reading the hardware can take seconds.
+    fn encrypt(
+        &mut self,
+        method: Method,
+        password: Option<String>,
+        done: impl FnOnce(&mut App, Result<(), String>) + Send + 'static,
+    ) {
+        if self.core.encrypting {
+            return;
+        }
+        self.core.encrypting = true;
+        let store = self.core.store.clone();
+        let work = move || store.switch_encryption(method, password.as_deref());
+        self.core.tasks.run("encryption", work, |app, result| {
+            app.core.encrypting = false;
+            done(app, result);
+        });
+    }
+
     /// The first choice of an encryption. Opens the other pages when it worked.
     pub fn set_up(&mut self, method: Method, password: Option<String>) {
-        let result = self.core.store.switch_encryption(method, password.as_deref());
+        self.encrypt(method, password, move |app, result| app.was_set_up(method, result));
+    }
+
+    fn was_set_up(&mut self, method: Method, result: Result<(), String>) {
         let (name, text) = match method {
             Method::Hardware => (
                 "Hardware",
@@ -98,11 +120,13 @@ impl App {
 
     fn confirm_encryption(&mut self, method: Method, password: Option<String>) {
         let switch = move |app: &mut Self| {
-            if let Err(error) = app.core.store.switch_encryption(method, password.as_deref()) {
-                return app.core.show_error("Error", format!("Failed to switch encryption method:\n{error}"));
-            }
-            let text = format!("Encryption method switched to {}.", label(method));
-            app.core.show_info("Encryption Switched", text);
+            app.encrypt(method, password, move |app, result| {
+                if let Err(error) = result {
+                    return app.core.show_error("Error", format!("Failed to switch encryption method:\n{error}"));
+                }
+                let text = format!("Encryption method switched to {}.", label(method));
+                app.core.show_info("Encryption Switched", text);
+            });
         };
         self.core.open(if method == Method::None {
             let text = "Your account data will be stored in plain text.\n\

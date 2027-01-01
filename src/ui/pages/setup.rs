@@ -429,7 +429,7 @@ mod tests {
         assert_eq!(stage.app.pages.setup.error, "Password must be at least 8 characters.");
         stage.app.pages.setup.passwords = ["12345678".into(), "12345678".into()];
         stage.click(next);
-        assert_eq!(stage.app.main.page(), Page::Accounts);
+        assert!(stage.wait(|app| app.main.page() == Page::Accounts));
         assert_eq!(stage.app.core.store.encryption_method(), Method::Password);
         assert!(!is_needed(&stage.app.core));
     }
@@ -459,7 +459,7 @@ mod tests {
             assert_eq!(press(Key::F1), ["12345678", ""]);
             assert_eq!(press(Key::Tab), ["12345678", "12345678"]);
             press(Key::Enter);
-            stage.settle();
+            assert!(stage.wait(|app| !app.core.encrypting));
             assert_eq!(stage.app.core.store.encryption_method(), Method::Password, "{}", interface.name());
             assert_eq!(stage.app.main.page(), Page::Accounts);
         }

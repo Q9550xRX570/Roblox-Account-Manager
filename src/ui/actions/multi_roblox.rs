@@ -3,8 +3,8 @@
 use std::ffi::OsString;
 
 use crate::core::{Stop, paths};
-use crate::features::instance;
 use crate::features::multi_roblox::{ENABLED, Method, Refusal};
+use crate::features::{instance, start_request};
 use crate::platform::process::close_roblox;
 use crate::platform::{active_window, security};
 use crate::ui::app::App;
@@ -118,7 +118,9 @@ impl App {
             Handle64 mode requires administrator privileges.\n\n\
             Do you want to relaunch the app as administrator?";
         let question = Message::question("Administrator Required", text, true, move |app| {
-            let (arguments, _) = paths::take_data_dir_argument(std::env::args_os().skip(1));
+            let (mut arguments, _) = paths::take_data_dir_argument(std::env::args_os().skip(1));
+            // The preset of the shortcut was started already.
+            start_request::take_argument(&mut arguments);
             let folder = app.core.data_dir.clone().into_os_string();
             let arguments: Vec<String> = arguments
                 .into_iter()

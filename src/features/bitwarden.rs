@@ -205,8 +205,15 @@ impl Bitwarden {
         }
         let answer = self.ask(&["unlock", "--raw", "--passwordenv", PASSWORD], &[(PASSWORD, password)], "")?;
         if !answer.success || answer.text.is_empty() {
-            let text = "Bitwarden did not open with this master password.";
-            return Err(failed("PASSWORD_INVALID", "Bitwarden Could Not Be Opened", text));
+            let problem = answer.problem.to_lowercase();
+            if problem.contains("master password") || problem.contains("decrypt") {
+                let text = "Bitwarden did not open with this master password.";
+                return Err(failed("PASSWORD_INVALID", "Bitwarden Could Not Be Opened", text));
+            }
+            let text = "Bitwarden did not open, but it did not say that the master password is wrong. Try again in a \
+                        moment.";
+            let failure = failed("UNLOCK_FAILED", "Bitwarden Could Not Be Opened", text);
+            return Err(failure.detail(answer.problem).retryable());
         }
         // The key is the last line, there can be news about updates before it.
         let session = answer.text.lines().last().unwrap_or_default().trim().to_owned();
@@ -283,6 +290,7 @@ cd "$(dirname "$0")"; shift
 echo "$*" >> calls
 [ "$1" = status ] && { echo "{\"status\":\"$(cat status)\"}"; exit; }
 if [ "$1" = unlock ]; then
+    [ "$RAM_BITWARDEN_PASSWORD" = "offline" ] && { echo "connect ETIMEDOUT" >&2; exit 1; }
     [ "$RAM_BITWARDEN_PASSWORD" = "open me" ] || { echo "Invalid master password." >&2; exit 1; }
     echo "the key"; exit
 fi
@@ -317,6 +325,8 @@ esac
         let bitwarden = bitwarden(folder.path());
         assert_eq!(bitwarden.logins().err().unwrap().code, "BITWARDEN_LOCKED");
         assert_eq!(bitwarden.unlock("wrong").unwrap_err().code, "BITWARDEN_PASSWORD_INVALID");
+        let failure = bitwarden.unlock("offline").unwrap_err();
+        assert_eq!((failure.code.as_str(), failure.detail.as_str()), ("BITWARDEN_UNLOCK_FAILED", "connect ETIMEDOUT"));
         assert!(!bitwarden.is_open());
         bitwarden.unlock("open me").unwrap();
         let logins = bitwarden.logins().unwrap();

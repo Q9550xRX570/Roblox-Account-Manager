@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::core::{Failure, Outcome};
 use super::start_request;
 use crate::platform::files::{Shortcut, create_shortcut, desktop};
+use crate::platform::security::quote;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
@@ -118,7 +119,7 @@ fn preset_shortcut(folder: &Path, data_dir: &Path, preset: &str) -> io::Result<S
     let target = std::env::current_exe()?;
     let icon = data_dir.join("icon.ico");
     let icon = icon.is_file().then_some(icon.as_path());
-    let arguments = format!("{} \"{}\"", start_request::OPTION, preset.replace('"', "\\\""));
+    let arguments = format!("{} {}", start_request::OPTION, quote(preset));
     let description = "Start this preset with Roblox Account Manager";
     create_shortcut(&path, &Shortcut { target: &target, arguments: &arguments, description, icon })?;
     if path.is_file() { Ok(name) } else { Err(io::Error::other("Windows did not create the file.")) }
@@ -153,6 +154,11 @@ mod tests {
         assert_eq!(nowhere.set(Place::Startup, true).unwrap_err().code, "STARTUP_FOLDER_UNAVAILABLE");
         let blocked = Shortcuts { programs: Some(folder.path().join("Programs/Startup/Roblox Account Manager.lnk")), ..nowhere };
         assert_eq!(blocked.set(Place::StartMenu, true).unwrap_err().code, "START_MENU_SHORTCUT_CREATE_FAILED");
+    }
+
+    #[test]
+    fn names_of_presets_arrive_unchanged() {
+        assert_eq!(quote(r"Farm \"), r#""Farm \\""#);
     }
 
     #[test]

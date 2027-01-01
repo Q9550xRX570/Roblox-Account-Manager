@@ -159,6 +159,28 @@ fn beside(program: &Path, ending: &str) -> PathBuf {
     name.into()
 }
 
+/// Where the version before stays until the new one runs. It can still be started, for the case that the computer turns
+/// off before the new one is at its place.
+fn before(program: &Path) -> PathBuf {
+    program.with_extension("old.exe")
+}
+
+/// Puts the program back to its place when only the version before is left. Called by that one when it starts.
+pub fn restore(running: &Path) {
+    let name = running.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    let Some(name) = name.strip_suffix(".old.exe") else { return };
+    let program = running.with_file_name(format!("{name}.exe"));
+    if program.exists() {
+        return;
+    }
+    let copy = beside(&program, ".new");
+    let restored = fs::copy(running, &copy).and_then(|_| fs::rename(&copy, &program));
+    match restored {
+        Ok(()) => say!("[INFO] An update was interrupted. The program is back at its place: {}", program.display()),
+        Err(error) => say!("[WARNING] The program could not be put back after an interrupted update: {error}"),
+    }
+}
+
 /// Downloads the newest version and puts it in the place of `program`, which can go on
 /// until it is started again. `progress` gets the part that is done in percent.
 pub fn update(program: &Path, progress: impl Fn(u8)) -> Result<(), String> {
@@ -196,7 +218,7 @@ fn download(asset: &Asset, path: &Path, progress: &impl Fn(u8)) -> Result<(), St
 
 /// Windows does not let a running program be changed, but it can get another name.
 fn replace(program: &Path, new: &Path) -> io::Result<()> {
-    let old = beside(program, ".old");
+    let old = before(program);
     if old.exists() {
         fs::remove_file(&old)?;
     }
@@ -208,7 +230,8 @@ fn replace(program: &Path, new: &Path) -> io::Result<()> {
 
 /// Deletes what an update leaves behind. The version before may need a moment to end.
 pub fn clean_up(program: PathBuf) {
-    let leftovers = [beside(&program, ".old"), beside(&program, ".new")];
+    // Versions before 2027 used `.old`.
+    let leftovers = [before(&program), beside(&program, ".old"), beside(&program, ".new")];
     if !leftovers.iter().any(|path| path.exists()) {
         return;
     }
@@ -284,11 +307,25 @@ mod tests {
     }
 
     #[test]
+    fn an_interrupted_update_is_undone() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("RAM.exe");
+        fs::write(before(&program), "MZ old").unwrap();
+        restore(&program);
+        assert!(!program.exists(), "only the version before does this");
+        restore(&before(&program));
+        assert_eq!(fs::read(&program).unwrap(), b"MZ old");
+        fs::write(&program, "MZ new").unwrap();
+        restore(&before(&program));
+        assert_eq!(fs::read(&program).unwrap(), b"MZ new");
+    }
+
+    #[test]
     fn a_verified_update_replaces_the_program() {
         let folder = tempfile::tempdir().unwrap();
         let program = folder.path().join("RAM.exe");
         fs::write(&program, "MZ old").unwrap();
-        fs::write(beside(&program, ".old"), "MZ older").unwrap();
+        fs::write(before(&program), "MZ older").unwrap();
         let hash = |text: &str| Sha256::digest(text).iter().map(|byte| format!("{byte:02X}")).collect::<String>();
         let serve = |url: &'static str, digest: String, body: &'static str| {
             testing::set(move |request| {
@@ -321,10 +358,10 @@ mod tests {
         assert_eq!(update(&program, |step| steps.borrow_mut().push(step)), Ok(()));
         assert_eq!(*steps.borrow(), [0, 2, 97, 100]);
         assert_eq!(fs::read(&program).unwrap(), b"MZ new");
-        assert_eq!(fs::read(beside(&program, ".old")).unwrap(), b"MZ old");
+        assert_eq!(fs::read(before(&program)).unwrap(), b"MZ old");
         clean_up(program.clone());
         for _ in 0..100 {
-            if !beside(&program, ".old").exists() {
+            if !before(&program).exists() {
                 return;
             }
             thread::sleep(Duration::from_millis(10));

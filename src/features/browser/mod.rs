@@ -217,6 +217,13 @@ impl Filling {
     }
 }
 
+/// Whether the password that was filled in is not the one of the account that has signed in. Who signs in with an email
+/// address or a phone number has another name there.
+fn belongs_to_another(name: &str, given: &str, user: &str, password: &str) -> bool {
+    let is_name = !name.contains('@') && !name.trim_start_matches('+').bytes().all(|byte| byte.is_ascii_digit());
+    is_name && password == given && !name.trim().eq_ignore_ascii_case(user)
+}
+
 /// Deletes what browsers of an earlier start left behind, for example after a crash.
 pub fn clean_up() {
     let work = || {
@@ -319,6 +326,7 @@ impl Browsers {
             say!("[WARNING] Javascript execution failed: {problem:?}");
         }
 
+        let given = order.login.clone();
         let mut password = order.password;
         let filling = order.login.map(|(username, password)| Filling::new(&username, &password));
         let trace = Trace::new(browser.label, order.index, order.count);
@@ -335,6 +343,10 @@ impl Browsers {
             let text = "The login completed, but the account information could not be read.";
             Failure::new("ACCOUNT_EXTRACTION_FAILED", "Account Information Missing", text)
         })?;
+        if given.is_some_and(|(name, given)| belongs_to_another(&name, &given, &user.name, &password)) {
+            say!("[WARNING] Somebody else has signed in than the entry says, its password is not saved.");
+            password.clear();
+        }
         self.store
             .insert(&user.name, new_record(&user.name, &cookie, user.id, &password), true)
             .map_err(|error| Failure::unexpected("Saving the account", error))?;
@@ -561,6 +573,19 @@ mod tests {
             "about:blank",
         ] {
             assert!(!is_signed_in(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_password_stays_with_its_account() {
+        for (name, user, password, other) in [
+            ("Somebody", "somebody", "word", false),
+            ("Somebody", "Another", "word", true),
+            ("Somebody", "Another", "typed by the user", false),
+            ("a@example.com", "Another", "word", false),
+            ("+905550000000", "Another", "word", false),
+        ] {
+            assert_eq!(belongs_to_another(name, "word", user, password), other, "{name} {user}");
         }
     }
 

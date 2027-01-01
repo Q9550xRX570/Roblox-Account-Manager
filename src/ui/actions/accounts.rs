@@ -190,7 +190,8 @@ impl App {
     fn export_lines(&mut self, lines: &[String], path: &Path) {
         if let Err(error) = std::fs::write(path, lines.join("\n")) {
             say!("[ERROR] Export failed: {error}");
-            return;
+            let text = format!("The accounts could not be written to:\n{}\n\n{error}", path.display());
+            return self.core.show_error("Export Failed", text);
         }
         let file = path.file_name().unwrap_or_default().to_string_lossy();
         say!("[SUCCESS] Exported {} entries to {file}", lines.len());

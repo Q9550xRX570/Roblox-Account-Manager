@@ -4,6 +4,7 @@
 use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -59,8 +60,15 @@ pub fn architecture() -> String {
 /// What the hardware key is made from.
 pub fn identifiers() -> Vec<String> {
     // COM gets a thread of its own, other parts of the program start it differently.
-    let direct = thread::spawn(|| from_wmi().ok().flatten()).join().ok().flatten();
-    direct.unwrap_or_else(from_powershell)
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || sender.send(from_wmi().ok().flatten()));
+    // Windows can need long right after it has started, and a broken installation never answers.
+    let direct = receiver.recv_timeout(Duration::from_secs(20)).ok().flatten();
+    direct.unwrap_or_else(|| {
+        let values = from_powershell();
+        // Once more, a key that is made from only some of the values is hard to find again.
+        if values.len() == VALUES.len() { values } else { from_powershell() }
+    })
 }
 
 /// `None` when the answer could differ from the one PowerShell gives.
@@ -166,7 +174,7 @@ fn from_powershell() -> Vec<String> {
         let command = format!("(Get-CimInstance {class}).{property}");
         thread::spawn(move || powershell(&command, Duration::from_secs(10)))
     });
-    let mut values = Vec::new();
+    let mut values: Vec<String> = Vec::new();
     for reader in readers {
         match reader.join().ok().flatten() {
             Some(value) => values.push(value.trim().to_owned()),

@@ -74,33 +74,10 @@ pub fn is_admin() -> bool {
     unsafe { IsUserAnAdmin() }.as_bool()
 }
 
-/// Puts an argument into a command line so the program gets it unchanged.
-fn quote(argument: &str) -> String {
-    if !argument.is_empty() && !argument.contains([' ', '\t', '"']) {
-        return argument.to_owned();
-    }
-    let mut result = String::from('"');
-    let mut backslashes = 0;
-    for letter in argument.chars() {
-        if letter == '\\' {
-            backslashes += 1;
-            continue;
-        }
-        // Backslashes only mean something else in front of a quotation mark.
-        let count = if letter == '"' { backslashes * 2 + 1 } else { backslashes };
-        result.extend(std::iter::repeat_n('\\', count));
-        result.push(letter);
-        backslashes = 0;
-    }
-    result.extend(std::iter::repeat_n('\\', backslashes * 2));
-    result.push('"');
-    result
-}
-
 /// Starts this program again with administrator rights, Windows asks the user first.
 pub fn restart_as_admin(owner: isize, arguments: &[String]) -> io::Result<()> {
     let program = HSTRING::from(std::env::current_exe()?.as_path());
-    let line = HSTRING::from(arguments.iter().map(|argument| quote(argument)).collect::<Vec<_>>().join(" "));
+    let line = HSTRING::from(arguments.iter().map(|argument| crate::platform::security::quote(argument)).collect::<Vec<_>>().join(" "));
     let folder = HSTRING::from(std::env::current_dir()?.as_path());
     let owner = (owner != 0).then_some(HWND(owner as *mut _));
     // SAFETY: the texts live until the call returns.
@@ -367,12 +344,4 @@ mod tests {
         assert!(unprotect(b"something else").is_err());
     }
 
-    #[test]
-    fn arguments_arrive_unchanged() {
-        assert_eq!(quote("--data-dir"), "--data-dir");
-        assert_eq!(quote(""), "\"\"");
-        assert_eq!(quote(r"C:\My Data\"), r#""C:\My Data\\""#);
-        assert_eq!(quote(r#"a "b" c"#), r#""a \"b\" c""#);
-        assert_eq!(quote(r#"a \" c"#), r#""a \\\" c""#);
-    }
 }

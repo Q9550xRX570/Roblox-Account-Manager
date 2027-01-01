@@ -1,6 +1,7 @@
 //! The program behind the windows: what the pages share, background work and timers.
 
 use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -80,17 +81,18 @@ impl Tasks {
         self.post(|_| {});
     }
 
-    /// Runs `work` on a new thread, then `done` with its result on the interface thread.
+    /// Runs `work` on a new thread, then `done` with its result on the interface thread. After a panic nobody gets a
+    /// result, then [`App::task_failed`] frees what waits for it.
     pub fn run<T: Send + 'static>(
         &self,
         name: &str,
         work: impl FnOnce() -> T + Send + 'static,
         done: impl FnOnce(&mut App, T) + Send + 'static,
     ) {
-        let tasks = self.clone();
-        let work = move || {
-            let result = work();
-            tasks.post(move |app| done(app, result));
+        let (tasks, task) = (self.clone(), name.to_owned());
+        let work = move || match catch_unwind(AssertUnwindSafe(work)) {
+            Ok(result) => tasks.post(move |app| done(app, result)),
+            Err(_) => tasks.post(move |app| app.task_failed(&task)),
         };
         if let Err(error) = thread::Builder::new().name(name.to_owned()).spawn(work) {
             say!("[ERROR] A background task could not start: {error}");
@@ -119,6 +121,8 @@ pub struct Core {
     pub schedule: Schedule,
     /// Since when presets run that the schedule has started, and their accounts.
     pub scheduled: HashMap<String, Vec<String>>,
+    /// The encryption changes right now.
+    pub encrypting: bool,
     pub launcher: Arc<LaunchService>,
     pub cookies: Arc<CookieChecker>,
     pub avatars: Arc<Avatars>,
@@ -368,6 +372,7 @@ impl App {
             presets: Arc::new(Presets::open(data_dir)),
             schedule: Schedule::open(data_dir),
             scheduled: HashMap::new(),
+            encrypting: false,
             appearance: Appearance::new(data_dir, settings.clone(), &tasks),
             settings,
             tasks,
@@ -540,6 +545,17 @@ impl Shell for App {
 mod tests {
     use crate::net::{Request, testing};
     use crate::ui::headless;
+
+    #[test]
+    fn a_panic_in_the_background_frees_what_waits() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = headless::testing::stage(folder.path());
+        stage.app.core.encrypting = true;
+        let work = || -> bool { panic!("a test") };
+        stage.app.core.tasks.run("encryption", work, |_, _| unreachable!());
+        assert!(stage.wait(|app| !app.core.encrypting));
+        assert_eq!(stage.titles(), ["Something Went Wrong"]);
+    }
 
     #[test]
     fn a_cookie_that_roblox_renews_is_saved() {

@@ -62,6 +62,8 @@ Keep this short: remove what is finished and settled, the history is in git.
 - The badge of Roblox Premium: no public profile with it was found, `isPremium` was only seen as `false`. Its picture is
   drawn by hand, the original is on an address that is blocked here.
 - Maximizing the Modern window (`WindowRequest::ToggleMaximized`) on real Windows: the taskbar has to stay visible.
+- On real Windows: a hardware that Windows tells only partly or late (`platform/windows/machine.rs`), an update that is
+  interrupted (`<name>.old.exe` puts the program back when it is started), a message whose window below closes.
 - Cookies that Roblox renews: only an invented answer was tried. The console says "Roblox has renewed the cookie of ...".
 - How long games need to load on the computer of the user. Auto-Rejoin gives a client 90 seconds (`LOADING`) before "not
   in the game" counts. Before it closed slow ones again and again.

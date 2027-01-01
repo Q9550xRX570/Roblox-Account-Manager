@@ -474,9 +474,9 @@ impl AccountStore {
 
     /// Encrypts everything in a different way. On a problem nothing changes.
     pub fn switch_encryption(&self, method: Method, password: Option<&str>) -> Result<(), String> {
-        let mut state = self.state();
         // Before the first choice nothing is encrypted either, but the choice has to be remembered.
-        if method == self.config.method() && self.config.is_setup_complete() {
+        let is_done = || method == self.config.method() && self.config.is_setup_complete();
+        if is_done() {
             say!("[INFO] Already using this encryption method");
             return Ok(());
         }
@@ -491,6 +491,11 @@ impl AccountStore {
             }
         };
 
+        // Making a key can take seconds, the accounts can be used until here.
+        let mut state = self.state();
+        if is_done() {
+            return Ok(());
+        }
         // The computer can turn off at any moment, and the settings have the only salt. So the accounts are saved in
         // the old way first, and then in an order in which one of the two files always fits the settings.
         let failed = |error: io::Error| error.to_string();

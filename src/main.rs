@@ -31,6 +31,24 @@ fn main() -> ExitCode {
     if let Some(folder) = folder {
         locations.override_dir = Some(paths::absolute(paths::expand(&folder.to_string_lossy())));
     }
+    match locations.check_choice() {
+        Ok(None) => {}
+        Ok(Some(text)) => {
+            let text = format!(
+                "The file that says which data folder you have chosen is damaged. Your accounts are not touched.\n\n\
+                 {text}\n\nChoose your folder again in Settings > Misc."
+            );
+            platform::native_error("Data Folder Unknown", &text);
+        }
+        Err(problem) => {
+            let text = format!(
+                "The program cannot read which data folder you have chosen, so it opens none.\n\n\
+                 Start it again in a moment.\n\n{problem}"
+            );
+            platform::native_error("Data Folder Unknown", &text);
+            return ExitCode::FAILURE;
+        }
+    }
     let (data_dir, warning) = locations.initialize();
     paths::set_active(data_dir.clone());
     // Before anything else reads the files, some are moved away when they are not understood.

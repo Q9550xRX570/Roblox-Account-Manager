@@ -55,7 +55,7 @@ impl Settings {
             return cache;
         }
         let modified = self.modified();
-        if cache.loaded && cache.modified == modified {
+        if cache.loaded && !cache.unreadable && cache.modified == modified {
             cache.checked = Some(Instant::now());
             return cache;
         }
@@ -203,6 +203,24 @@ mod tests {
         assert!(folder.path().join("ui_settings.json.corrupt").exists());
         settings.save("a", 1).unwrap();
         assert_eq!(settings.integer("a", 0, 0..=9), 1);
+    }
+
+    #[test]
+    fn a_file_that_comes_back_unchanged_can_be_saved_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let (path, away) = (folder.path().join(FILE), folder.path().join("away"));
+        let settings = Settings::new(folder.path());
+        settings.save("a", 1).unwrap();
+        fs::rename(&path, &away).unwrap();
+        fs::create_dir(&path).unwrap();
+        settings.invalidate();
+        assert!(settings.save("a", 2).is_err());
+        fs::remove_dir(&path).unwrap();
+        // With the same time as before.
+        fs::rename(&away, &path).unwrap();
+        settings.invalidate();
+        settings.save("a", 2).unwrap();
+        assert!(settings.is_readable());
     }
 
     #[test]
