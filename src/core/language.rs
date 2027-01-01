@@ -278,8 +278,8 @@ mod tests {
         let both = "Close the client of Nova?\n\nAuto-Rejoin stops for Nova, otherwise it would join again.";
         assert!(turkish(both).ends_with("?\n\nNova için Otomatik Katılma durur, yoksa yeniden girerdi."));
         // A comma in the first one does not make it a list.
-        let both = "The servers do not answer a ping from this computer, so nobody knows which one is the nearest. Nothing \
-                    was launched. A firewall or a VPN can be the reason.\n\nThe other ways to join work as usual.";
+        let both = "The servers do not answer this computer, so nobody knows which one is the nearest. Nothing was \
+                    launched. A firewall or a VPN can be the reason.\n\nThe other ways to join work as usual.";
         let shown = turkish(both);
         assert!(
             shown.starts_with("Sunucular bu") && shown.ends_with("\n\nDiğer katılma yolları her zamanki gibi çalışır.")

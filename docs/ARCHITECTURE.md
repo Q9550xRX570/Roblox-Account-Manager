@@ -77,12 +77,15 @@ Every start of a game goes through `features/launching.rs`, one client at a time
 
 The `ping` in the list of servers is the one of the people who play there, so it says nothing about this computer. Instead
 `roblox/servers.rs` asks for the address of a server like a client that wants to join (`join-game-instance`, not documented,
-with the cookie of the first account), and `platform::network::ping` measures it. `features/nearest.rs` does that one
+with the cookie of the first account), and `features/server_ping.rs` measures it. `features/nearest.rs` does that one
 server after the other, with a pause and a limit, and only when the user presses the button. Servers whose addresses begin
 the same are at the same place and are measured once in 30 seconds.
 
-When nobody answers, the log has the reason of Windows for every place, and the ping of www.roblox.com to compare: if that one
-answers, pings work from this computer and only the servers of the game are silent.
+The servers of the games did not answer a ping when it was tried. So `features/server_ping.rs` measures how long the web
+server of Roblox at the same place needs to accept a connection, nothing is sent to it. Without its answer, or for an
+address that is not of Roblox, it is a usual ping. A connection in less than a millisecond does not count, a filter or VPN
+on the computer has accepted it. The Clients page measures the same way. When nobody answers, nothing is launched and the
+log has the reasons and the ping of www.roblox.com to compare.
 
 ## Same server
 

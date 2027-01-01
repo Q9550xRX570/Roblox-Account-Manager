@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use regex_lite::Regex;
 
 use super::clients;
-use crate::platform::network::{NO_REPLY, ping};
+use crate::platform::network::{NO_REPLY, knock, ping};
 use crate::platform::process::Identity;
 use crate::roblox::servers::is_public;
 
@@ -40,16 +40,49 @@ fn place(address: Ipv4Addr) -> Place {
     [a, b, c]
 }
 
-/// Milliseconds, or the number Windows has for the reason there are none.
-pub type Ping = Result<u32, u32>;
+/// How a time was measured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// A connection to the web server of Roblox at the same place. The servers of the games did not answer a ping when it
+    /// was tried with real ones.
+    Web,
+    Ping,
+}
 
-/// How a ping went, for the log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Time {
+    pub ms: u32,
+    pub way: Way,
+}
+
+/// Why there is no time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Silence {
+    /// Nothing when no web server is known there.
+    web: Option<ErrorKind>,
+    /// The number Windows has for the reason.
+    ping: u32,
+}
+
+pub type Ping = Result<Time, Silence>;
+
+/// How it went, for the log.
 pub fn describe(ping: Ping) -> String {
-    match ping {
-        Ok(ping) => format!("answers in {ping} ms"),
-        Err(NO_REPLY) => format!("does not answer (no reply within {} ms)", LONGEST.as_millis()),
-        Err(error) => format!("does not answer (Windows error {error})"),
-    }
+    let silence = match ping {
+        Ok(Time { ms, way: Way::Web }) => return format!("answers in {ms} ms (web server at the same place)"),
+        Ok(Time { ms, way: Way::Ping }) => return format!("answers in {ms} ms (ping)"),
+        Err(silence) => silence,
+    };
+    let echo = match silence.ping {
+        NO_REPLY => format!("no reply within {} ms", LONGEST.as_millis()),
+        error => format!("Windows error {error}"),
+    };
+    let web = match silence.web {
+        Some(TOO_FAST) => "web server: something on this computer answers in its place, ".into(),
+        Some(error) => format!("web server: {error}, "),
+        None => String::new(),
+    };
+    format!("does not answer ({web}ping: {echo})")
 }
 
 /// The website of Roblox, to compare with the servers of the games: whether pings work at all from this computer.
@@ -86,18 +119,49 @@ pub struct Pings {
     logs: Mutex<HashMap<Identity, Reading>>,
 }
 
-pub fn measure(address: Ipv4Addr) -> Ping {
-    let mut best: Option<Duration> = None;
-    let mut reason = NO_REPLY;
-    for number in 0..TRIES {
-        match ping(address, LONGEST) {
-            Ok(time) => best = Some(best.map_or(time, |best| best.min(time))),
-            // One message can get lost.
-            Err(error) if number > 0 && best.is_none() => return Err(error),
-            Err(error) => reason = error,
+/// Stands for an answer that can not come from another computer, some filters and VPNs accept every connection themselves.
+const TOO_FAST: ErrorKind = ErrorKind::AddrInUse;
+
+/// The web server of Roblox at the same place as a server, as far as it is known: public lists have it with this number at
+/// the end for many places, like `fra4-128-116-44-3.roblox.com`.
+fn web_server(address: Ipv4Addr) -> Option<Ipv4Addr> {
+    let [a, b, c, _] = address.octets();
+    ([a, b] == [128, 116]).then(|| Ipv4Addr::new(a, b, c, 3))
+}
+
+/// The best of some tries.
+fn best_of<E>(ask: impl Fn() -> Result<Duration, E>) -> Result<Duration, E> {
+    let mut best = ask();
+    for number in 1..TRIES {
+        // One message can get lost, but not two.
+        if number > 1 && best.is_err() {
+            break;
         }
+        best = match (best, ask()) {
+            (Ok(best), Ok(time)) => Ok(best.min(time)),
+            (Ok(time), Err(_)) | (Err(_), Ok(time)) => Ok(time),
+            (Err(_), Err(error)) => Err(error),
+        };
     }
-    best.map(|time| time.as_millis() as u32).ok_or(reason)
+    best
+}
+
+/// Milliseconds of a usual ping, or the number Windows has for the reason there are none.
+pub fn echo(address: Ipv4Addr) -> Result<u32, u32> {
+    best_of(|| ping(address, LONGEST)).map(|time| time.as_millis() as u32)
+}
+
+/// First the web server at the same place, and only without its answer a ping.
+fn measure(address: Ipv4Addr) -> Ping {
+    let web = web_server(address).map(|web| match best_of(|| knock(web, LONGEST)) {
+        Ok(time) if time < Duration::from_millis(1) => Err(TOO_FAST),
+        other => other,
+    });
+    if let Some(Ok(time)) = web {
+        return Ok(Time { ms: time.as_millis() as u32, way: Way::Web });
+    }
+    let web = web.and_then(Result::err);
+    echo(address).map(|ms| Time { ms, way: Way::Ping }).map_err(|ping| Silence { web, ping })
 }
 
 impl Pings {
@@ -120,7 +184,7 @@ impl Pings {
         let mut answers = lock(&self.answers);
         let known = answers.get(&place(address)).copied();
         if known.is_some_and(|known| known.asking || known.at.elapsed() < FRESH) {
-            return known?.ping?.ok();
+            return Some(known?.ping?.ok()?.ms);
         }
         let ping = known.and_then(|known| known.ping);
         answers.insert(place(address), Answer { at: Instant::now(), ping, asking: true });
@@ -133,7 +197,7 @@ impl Pings {
         if thread::Builder::new().name("ping".into()).spawn(work).is_err() {
             lock(&self.answers).remove(&place(address));
         }
-        ping?.ok()
+        Some(ping?.ok()?.ms)
     }
 
     /// Milliseconds to the server each client plays on, as far as they are known.
@@ -198,16 +262,53 @@ mod tests {
         let world = World::new(folder.path());
         world.answer_ping(FAR, 120);
         let pings = Pings::default();
-        assert_eq!(pings.of(FAR), (Ok(120), true));
-        assert_eq!(pings.of(Ipv4Addr::new(128, 116, 48, 90)), (Ok(120), false));
-        assert_eq!(pings.of(Ipv4Addr::new(128, 116, 49, 33)), (Err(NO_REPLY), true), "nobody answers there");
+        let time = Ok(Time { ms: 120, way: Way::Ping });
+        assert_eq!(pings.of(FAR), (time, true));
+        assert_eq!(pings.of(Ipv4Addr::new(128, 116, 48, 90)), (time, false));
+        let silence = Silence { web: Some(ErrorKind::TimedOut), ping: NO_REPLY };
+        assert_eq!(pings.of(Ipv4Addr::new(128, 116, 49, 33)), (Err(silence), true), "nobody answers there");
+    }
+
+    #[test]
+    fn the_web_server_at_the_same_place_is_asked_first() {
+        let folder = tempfile::tempdir().unwrap();
+        let world = World::new(folder.path());
+        world.answer_knock(Ipv4Addr::new(128, 116, 48, 3), 45);
+        world.answer_ping(FAR, 120);
+        assert_eq!(measure(FAR), Ok(Time { ms: 45, way: Way::Web }));
+        // Something on this computer accepts every connection, so that says nothing.
+        world.answer_knock(Ipv4Addr::new(128, 116, 49, 3), 0);
+        let near = Ipv4Addr::new(128, 116, 49, 33);
+        assert_eq!(measure(near), Err(Silence { web: Some(TOO_FAST), ping: NO_REPLY }));
+        world.answer_ping(near, 9);
+        assert_eq!(measure(near), Ok(Time { ms: 9, way: Way::Ping }));
+        // No web server of Roblox is known for other addresses.
+        let other = Ipv4Addr::new(3, 4, 5, 6);
+        world.answer_knock(Ipv4Addr::new(3, 4, 5, 3), 5);
+        assert_eq!(measure(other), Err(Silence { web: None, ping: NO_REPLY }));
+    }
+
+    #[test]
+    fn one_lost_message_is_no_silence() {
+        let ask = |answers: &[Result<u64, ()>]| {
+            let answers = std::cell::RefCell::new(answers.to_vec().into_iter());
+            let best = best_of(|| answers.borrow_mut().next().unwrap().map(Duration::from_millis));
+            (best.map(|time| time.as_millis()), answers.into_inner().len())
+        };
+        assert_eq!(ask(&[Ok(30), Ok(20), Ok(25)]), (Ok(20), 0));
+        assert_eq!(ask(&[Err(()), Ok(20), Ok(25)]), (Ok(20), 0));
+        assert_eq!(ask(&[Err(()), Err(()), Ok(25)]), (Err(()), 1), "a third one would only take time");
     }
 
     #[test]
     fn the_log_says_why_there_is_no_ping() {
-        assert_eq!(describe(Ok(38)), "answers in 38 ms");
-        assert_eq!(describe(Err(NO_REPLY)), "does not answer (no reply within 1000 ms)");
-        assert_eq!(describe(Err(1231)), "does not answer (Windows error 1231)");
+        assert_eq!(describe(Ok(Time { ms: 38, way: Way::Ping })), "answers in 38 ms (ping)");
+        assert_eq!(describe(Ok(Time { ms: 38, way: Way::Web })), "answers in 38 ms (web server at the same place)");
+        let silent = |web, ping| describe(Err(Silence { web, ping }));
+        assert_eq!(silent(None, NO_REPLY), "does not answer (ping: no reply within 1000 ms)");
+        let both = "does not answer (web server: timed out, ping: Windows error 1231)";
+        assert_eq!(silent(Some(ErrorKind::TimedOut), 1231), both);
+        assert!(silent(Some(TOO_FAST), NO_REPLY).contains("something on this computer"));
     }
 
     #[test]

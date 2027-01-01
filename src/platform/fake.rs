@@ -53,6 +53,8 @@ struct State {
     handles: Vec<(u32, String, String)>,
     /// Computers that answer, and after how many milliseconds.
     pings: Vec<(Ipv4Addr, u64)>,
+    /// The same for web servers.
+    knocks: Vec<(Ipv4Addr, u64)>,
     /// What programs use on the graphics card, in bytes, and how often somebody has measured it.
     graphics: Vec<(String, u64)>,
     measured: usize,
@@ -74,6 +76,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     shortcuts: Vec::new(),
     handles: Vec::new(),
     pings: Vec::new(),
+    knocks: Vec::new(),
     graphics: Vec::new(),
     measured: 0,
 });
@@ -229,6 +232,11 @@ impl World {
         state().pings.push((address, time));
     }
 
+    /// Lets a web server accept connections after some milliseconds.
+    pub fn answer_knock(&self, address: Ipv4Addr, time: u64) {
+        state().knocks.push((address, time));
+    }
+
     /// The programs that were ended, in order.
     pub fn ended(&self) -> Vec<u32> {
         state().ended.clone()
@@ -259,6 +267,12 @@ pub fn ping(address: Ipv4Addr, _longest: Duration) -> Result<Duration, u32> {
     let state = state();
     let known = state.pings.iter().find(|(known, _)| *known == address);
     known.map(|(_, time)| Duration::from_millis(*time)).ok_or(super::network::NO_REPLY)
+}
+
+pub fn knock(address: Ipv4Addr, _longest: Duration) -> Result<Duration, std::io::ErrorKind> {
+    let state = state();
+    let known = state.knocks.iter().find(|(known, _)| *known == address);
+    known.map(|(_, time)| Duration::from_millis(*time)).ok_or(std::io::ErrorKind::TimedOut)
 }
 
 pub fn write_log(time: i64, name: &str, text: &str) {

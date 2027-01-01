@@ -2,7 +2,7 @@
 
 use std::net::Ipv4Addr;
 
-use super::server_ping::{self, Pings};
+use super::server_ping::{self, Pings, Time};
 use crate::core::{Failure, Outcome, Settings, Stop};
 use crate::roblox::servers::{self, NoAddress, PAUSE};
 use crate::say;
@@ -29,12 +29,11 @@ fn place(address: Ipv4Addr) -> String {
 fn compare_with_website() {
     let text = match server_ping::website() {
         Some(address) => {
-            let ping = server_ping::measure(address);
-            let meaning = match ping {
-                Ok(_) => "Pings work from this computer, only the servers of the game are silent",
-                Err(_) => "Nobody knows whether pings are blocked on the way or Roblox never answers them",
+            let (answer, meaning) = match server_ping::echo(address) {
+                Ok(ms) => (format!("answers a ping in {ms} ms"), "Pings work from this computer"),
+                Err(error) => (format!("does not answer a ping ({error})"), "Nobody knows whether they are blocked"),
             };
-            format!("www.roblox.com ({}) {}. {meaning}", place(address), server_ping::describe(ping))
+            format!("www.roblox.com ({}) {answer}. {meaning}", place(address))
         }
         None => "the address of www.roblox.com was not found".into(),
     };
@@ -104,7 +103,7 @@ pub fn find(
             places += 1;
             say!("[INFO] Lowest ping: {} {}.", place(address), server_ping::describe(ping));
         }
-        let Ok(ping) = ping else {
+        let Ok(Time { ms: ping, .. }) = ping else {
             silent += u32::from(is_new);
             if silent == GIVE_UP && best.is_none() {
                 break;
@@ -124,8 +123,8 @@ pub fn find(
             compare_with_website();
         }
         let text = if silent > 0 {
-            "The servers do not answer a ping from this computer, so nobody knows which one is the nearest. Nothing was \
-             launched. A firewall or a VPN can be the reason."
+            "The servers do not answer this computer, so nobody knows which one is the nearest. Nothing was launched. \
+             A firewall or a VPN can be the reason."
         } else {
             "Roblox did not say where its servers are, so they could not be compared. Nothing was launched."
         };
@@ -195,6 +194,19 @@ mod tests {
         let pings = Pings::default();
         let other = super::find(&settings, &pings, "10", "c", 1, &["best".to_owned()], &Stop::new());
         assert_eq!(other.unwrap().as_deref(), Some("good"), "a server that was tried already is left out");
+    }
+
+    #[test]
+    fn servers_that_ignore_pings_are_compared_with_their_web_servers() {
+        let folder = tempfile::tempdir().unwrap();
+        let world = World::new(folder.path());
+        for (place, time) in [(1, 130), (2, 70), (3, 90)] {
+            world.answer_knock(Ipv4Addr::new(128, 116, place, 3), time);
+        }
+        play(&[("far", 1, Some(1)), ("near", 1, Some(2)), ("middle", 1, Some(3)), ("silent", 1, Some(4))]);
+        let settings = Settings::new(folder.path());
+        let found = find(&settings, &Pings::default(), "10", "c", 1, &[], &Stop::new());
+        assert_eq!(found.unwrap().as_deref(), Some("near"));
     }
 
     #[test]

@@ -56,18 +56,16 @@ Keep this short: remove what is finished and settled, the history is in git.
   - A browser with `--remote-debugging-port=0` tells every page that a program controls it (`navigator.webdriver`), the
     same browser started by hand does not. Measured with Chromium. Do not hide this, and never get around the check.
   - Until then the login page is opened and filled in again, the user presses the button.
-- Join Lowest Ping finds no server. First try with a real account, January 2027: Roblox told the addresses, so the
-  question to `gamejoin.roblox.com` and the cookie work. Five places in a row (128.116.x.x) did not reply to a ping in time.
-  - Not known: whether Roblox never answers there, or the provider, a firewall or a VPN drops it. Since then the log says
-    why each ping failed and compares with www.roblox.com. Without a measured ping nothing is launched.
-  - Another way to measure is a decision of the user. Ideas: the time of a TCP connection to the web server of Roblox at
-    the same place (the address with .3 at the end, port 443, seen in public lists, never tried), or only the region.
 
 ## Not tested
 
 - Real Roblox servers and real accounts: launching, Auto-Rejoin, cookie checks, Multi Roblox, Headless Manager.
-- Ping of the Clients page (`features/server_ping.rs`): the lines of the log are from real logs of 2026 on other systems. It
-  asks the same kind of address as Join Lowest Ping, so it may stay empty for the same reason.
+- Join Lowest Ping and the ping of the Clients page with the new way to measure (`features/server_ping.rs`). At the first
+  try with a real account, January 2027, Roblox told the addresses, but five places (128.116.x.x) did not reply to a ping.
+  The user left the choice to us and wanted the most stable way: the time of a connection to the web server of Roblox at
+  the same place (the address with 3 at the end, port 443), and a ping only without it. That address is from public lists
+  for some places, nobody has tried it yet. The console says for every place how it was measured or why not. When it does
+  not work either, ask for these lines ("Lowest ping") before changing anything.
 - Same Server with real accounts: how long the presence shows the old server, what a client does when its server is full
   (it may wait in place of going somewhere else, then it counts as "not in the game" after three minutes), and whether the
   answer "full" has the numbers 5, 6 or 22. The list of servers of Forsaken was seen: 9 places, 93 of 100 had two players.
