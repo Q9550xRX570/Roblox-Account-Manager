@@ -176,6 +176,14 @@ impl AccountStore {
                 payload
             }
         };
+        // The computer was turned off while the encryption was changed. This file does not say whether the password is
+        // right, but the other one does. A wrong one would be the new one from the next save on.
+        if state.encryptor.is_some()
+            && !payload.encrypted
+            && let Err(error @ StartupError::WrongPassword(_)) = read(&self.backup, state.encryptor.as_ref(), true)
+        {
+            return Err(error);
+        }
         state.accounts = payload.accounts;
         for record in state.accounts.values_mut().filter_map(Value::as_object_mut) {
             if !record.contains_key("note") {
@@ -801,6 +809,24 @@ mod tests {
         assert_eq!(store.names(), ["Ayşe"]);
         store.switch_encryption(Method::None, None).unwrap();
         assert_eq!(open(folder.path()).get("Ayşe").unwrap().cookie, "1");
+    }
+
+    #[test]
+    fn a_wrong_password_is_noticed_after_an_interrupted_switch() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = open(folder.path());
+        store.insert("A", record("1"), true).unwrap();
+        let file = folder.path().join("saved_accounts.json");
+        let before = fs::read(&file).unwrap();
+        store.switch_encryption(Method::Password, Some("p")).unwrap();
+        // Everything was written except for this file.
+        fs::write(&file, before).unwrap();
+        let wrong = AccountStore::open(folder.path(), Some("q")).err();
+        assert!(matches!(wrong, Some(StartupError::WrongPassword(_))), "{wrong:?}");
+        assert_eq!(AccountStore::open(folder.path(), Some("p")).unwrap().names(), ["A"]);
+        // Without the other file nobody can tell, and the accounts are still there.
+        fs::remove_file(folder.path().join("saved_accounts.json.bak")).unwrap();
+        assert_eq!(AccountStore::open(folder.path(), Some("p")).unwrap().names(), ["A"]);
     }
 
     #[test]

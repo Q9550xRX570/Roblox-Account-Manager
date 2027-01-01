@@ -251,11 +251,14 @@ impl Method {
 pub struct EncryptionConfig {
     path: PathBuf,
     values: Mutex<Map<String, Value>>,
+    /// The file is there, but could not be read. It can contain the only salt, so it is never overwritten.
+    unreadable: bool,
 }
 
 impl EncryptionConfig {
     pub fn load(data_dir: &Path) -> Self {
         let path = data_dir.join("encryption_config.json");
+        let mut unreadable = false;
         let mut values = match atomic::read(&path) {
             Ok(Some(bytes)) => match serde_json::from_slice(&bytes) {
                 Ok(Value::Object(values)) => values,
@@ -268,11 +271,12 @@ impl EncryptionConfig {
             Ok(None) => Map::new(),
             Err(error) => {
                 say!("[ERROR] The encryption settings could not be read: {error}");
+                unreadable = true;
                 Map::new()
             }
         };
         values.shift_remove("password_hash");
-        Self { path, values: Mutex::new(values) }
+        Self { path, values: Mutex::new(values), unreadable }
     }
 
     fn values(&self) -> std::sync::MutexGuard<'_, Map<String, Value>> {
@@ -285,9 +289,14 @@ impl EncryptionConfig {
 
     /// Saves other values. When that fails the ones before stay, here and in the file, which has the only salt.
     pub fn replace(&self, values: Map<String, Value>) -> io::Result<()> {
-        if *self.values() != values {
+        let mut current = self.values();
+        if *current != values {
+            if self.unreadable {
+                let text = "the encryption settings could not be read when the program started, start the program again";
+                return Err(io::Error::other(text));
+            }
             atomic::write_json(&self.path, &Value::Object(values.clone()), ".encryption.", true)?;
-            *self.values() = values;
+            *current = values;
         }
         Ok(())
     }
@@ -403,6 +412,17 @@ mod tests {
         let config = EncryptionConfig::load(folder.path());
         assert_eq!((config.method(), config.salt()), (Method::None, None));
         assert!(config.is_setup_complete());
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_are_not_overwritten() {
+        let folder = tempfile::tempdir().unwrap();
+        // A folder with this name is there and cannot be read on every system.
+        std::fs::create_dir(folder.path().join("encryption_config.json")).unwrap();
+        let config = EncryptionConfig::load(folder.path());
+        let error = config.set(Method::None, None).unwrap_err();
+        assert!(error.to_string().contains("start the program again"));
+        assert!(!config.is_setup_complete());
     }
 
     #[test]
