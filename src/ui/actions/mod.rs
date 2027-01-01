@@ -20,6 +20,7 @@ pub mod tray;
 use std::path::PathBuf;
 
 use crate::core::Failure;
+use crate::core::language::shown;
 use crate::platform::files::{self, FileRequest};
 use crate::say;
 use crate::ui::app::{App, Core};
@@ -27,8 +28,12 @@ use crate::ui::dialogs::{Friends, PrivateServers, SameServerProgress, Update};
 
 impl Core {
     /// Lets the user pick a file or folder in the window of the system.
-    pub fn choose_file(&mut self, request: FileRequest, done: impl FnOnce(&mut App, PathBuf) + Send + 'static) {
+    pub fn choose_file(&mut self, mut request: FileRequest, done: impl FnOnce(&mut App, PathBuf) + Send + 'static) {
         let owner = files::owner();
+        request.title = shown(&request.title).into_owned();
+        for (name, _) in &mut request.filters {
+            *name = shown(name).into_owned();
+        }
         self.tasks.run(
             "file window",
             move || files::choose(&request, owner),

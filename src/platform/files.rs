@@ -12,7 +12,7 @@ pub enum Kind {
     Folder,
 }
 
-type Filter = (&'static str, &'static [&'static str]);
+type Filter = (String, &'static [&'static str]);
 
 #[derive(Clone, Debug)]
 pub struct FileRequest {
@@ -43,7 +43,7 @@ impl FileRequest {
     }
 
     pub fn filter(mut self, name: &'static str, endings: &'static [&'static str]) -> Self {
-        self.filters.push((name, endings));
+        self.filters.push((name.to_owned(), endings));
         self
     }
 

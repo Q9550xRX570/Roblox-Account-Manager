@@ -83,17 +83,19 @@ impl AccountRow {
     }
 
     pub fn name(&self, name: &str) -> Rect {
-        if self.flagged {
-            self.put(name, Font { weight: Weight::Italic, size: 11.0 }, self.style.warning, 6.0)
-        } else {
-            self.put(name, SMALL, self.style.text, 6.0)
-        }
+        text::verbatim(|| {
+            if self.flagged {
+                self.put(name, Font { weight: Weight::Italic, size: 11.0 }, self.style.warning, 6.0)
+            } else {
+                self.put(name, SMALL, self.style.text, 6.0)
+            }
+        })
     }
 
     pub fn note(&self, note: &str) {
         if !note.is_empty() {
             self.line(6.0);
-            self.put(note, Font::semibold(11.0), self.style.note, 6.0);
+            text::verbatim(|| self.put(note, Font::semibold(11.0), self.style.note, 6.0));
         }
     }
 

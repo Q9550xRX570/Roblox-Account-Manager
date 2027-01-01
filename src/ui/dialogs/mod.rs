@@ -35,6 +35,7 @@ pub use schedule::ScheduleWindow;
 pub use update::Update;
 
 use super::app::Core;
+use crate::core::language::{self, Language};
 use super::fonts::Font;
 use super::pages::modern::FromRight;
 use super::style::style;
@@ -359,7 +360,10 @@ pub(crate) fn dialog_button(text: &str) -> Button<'_> {
 /// A button at the left end of the last row. `place` is the one of the classic interface.
 pub(crate) fn side_button(ui: &mut Ui, label: &str, place: Rect) -> bool {
     if !style().modern {
-        return dialog_button(label).show(ui, place).clicked();
+        let button = dialog_button(label);
+        // The places are made for the English words.
+        let width = if language::current() == Language::English { 0.0 } else { button.width(ui.painter()) };
+        return button.show(ui, place.with_max_x(place.max.x.max(place.min.x + width))).clicked();
     }
     let button = button(label).padding(15.0).look(Look::Clear);
     let foot = modern::foot(ui);

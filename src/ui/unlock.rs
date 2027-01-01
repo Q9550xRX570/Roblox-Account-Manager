@@ -13,6 +13,7 @@ use super::style::{Interface, Style, set_style, style};
 use super::text;
 use super::widgets::{Field, Look, area, button};
 use super::window::{Placement, WindowKey, WindowSpec};
+use crate::core::language::{self, Language};
 use crate::accounts::AccountStore;
 use crate::accounts::store::StartupError;
 use crate::core::Settings;
@@ -93,6 +94,7 @@ impl Unlock {
     pub fn new(data_dir: PathBuf, wake: impl Fn() + Send + Sync + 'static) -> Self {
         let settings = Settings::new(&data_dir);
         let interface = Interface::load(&settings);
+        language::set(Language::load(&settings));
         // The classic window has its own colors, like the original.
         if interface == Interface::Modern {
             let colors = Library::new(&data_dir, settings).first_colors();

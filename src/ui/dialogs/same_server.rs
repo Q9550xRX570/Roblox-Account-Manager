@@ -71,7 +71,8 @@ fn paint_account(core: &Core, ui: &Ui, row: Rect, name: &str, stage: Stage) {
     paint_avatar(core, ui.painter(), area(rect.min.x + 9.0, rect.center().y - 13.0, 26.0, 26.0), &user_id);
     let pill = state(ui.painter(), rect.with_max_x(rect.max.x - 10.0), stage.name(), color(stage));
     let room = Rect::from_min_max(pos2(rect.min.x + 45.0, rect.min.y), pos2(pill.min.x - 10.0, rect.max.y));
-    text::elided(ui.painter(), room, Align2::LEFT_CENTER, name, Font::semibold(12.0), s.text, Elide::Right);
+    let font = Font::semibold(12.0);
+    text::verbatim(|| text::elided(ui.painter(), room, Align2::LEFT_CENTER, name, font, s.text, Elide::Right));
 }
 
 impl Dialog for SameServerProgress {

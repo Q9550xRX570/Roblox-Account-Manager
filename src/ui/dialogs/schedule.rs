@@ -90,15 +90,10 @@ impl ScheduleWindow {
             let room = Rect::from_min_max(pos2(place.min.x + 14.0, place.min.y), pos2(place.max.x - 12.0, place.max.y));
             let (name, words) = if entry.on { (s.text, s.text) } else { (s.muted, s.muted) };
             let left = room.with_max_x(room.min.x + (room.width() * 0.4).floor());
-            text::elided(
-                ui.painter(),
-                left,
-                Align2::LEFT_CENTER,
-                &entry.preset,
-                Font::semibold(12.0),
-                name,
-                Elide::Right,
-            );
+            let font = Font::semibold(12.0);
+            text::verbatim(|| {
+                text::elided(ui.painter(), left, Align2::LEFT_CENTER, &entry.preset, font, name, Elide::Right)
+            });
             let label = if entry.on { entry.describe() } else { format!("{} (off)", entry.describe()) };
             let rest = room.with_min_x(left.max.x + 12.0);
             text::elided(ui.painter(), rest, Align2::RIGHT_CENTER, &label, SMALL, words, Elide::Right);

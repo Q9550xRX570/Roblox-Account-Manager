@@ -83,6 +83,7 @@ mod tests {
     use super::super::*;
     use super::{BUTTON, SIDE, SMALL, about_height};
     use crate::core::Failure;
+    use crate::core::language::{self, Language};
     use crate::features::auto_rejoin::Config;
     use crate::features::headless::auto_hide;
     use crate::features::same_server::{Doing, Progress, Stage as Way};
@@ -91,6 +92,8 @@ mod tests {
     use crate::ui::app::App;
     use crate::ui::headless::{Stage, testing};
     use crate::ui::host::Shell;
+    use crate::ui::pages::Page;
+    use crate::ui::pages::settings::Section;
     use crate::ui::style::Interface;
     use crate::ui::window::WindowNews;
 
@@ -182,6 +185,84 @@ mod tests {
         let window = open(&mut stage, all()[0]);
         let specs = stage.app.windows(&stage.windows[&window].ctx);
         assert!(specs.iter().any(|spec| spec.key == window && spec.framed));
+    }
+
+    /// Names and things that are called the same in every language.
+    const SAME: &[&str] = &[
+        " FPS",
+        " ms",
+        "A",
+        "B",
+        "C",
+        "ACTIVE",
+        "Bloxstrap",
+        "Chromium",
+        "Code",
+        "Details",
+        "English",
+        "FPS",
+        "Fishstrap",
+        "Froststrap",
+        "Google Chrome",
+        "HANDLE64",
+        "Handle64",
+        "Handle64:",
+        "Main",
+        "Sysinternals Handle64",
+        "Title",
+        "Ctrl+Shift+A",
+        "Microsoft Edge",
+        "Modern",
+        "Mozilla Firefox",
+        "Roblox",
+        "Roblox Account Manager",
+        "Türkçe",
+    ];
+
+    #[test]
+    fn everything_is_there_in_turkish() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = stage(folder.path());
+        stage.app.core.settings.save("language", "tr").unwrap();
+        stage.app.set_language(Language::Turkish);
+        language::collect_missing();
+        for interface in Interface::ALL {
+            stage.app.set_interface(interface);
+            for page in [
+                Page::Accounts,
+                Page::AutoRejoin,
+                Page::AntiAfk,
+                Page::MultiRoblox,
+                Page::Headless,
+                Page::Clients,
+                Page::Console,
+            ] {
+                stage.app.open_page(page);
+                stage.settle();
+            }
+            stage.app.open_page(Page::Settings);
+            for section in Section::ALL {
+                stage.app.pages.settings.open(section);
+                stage.settle();
+                stage.scroll((600.0, 300.0), -500.0);
+            }
+            for dialog in all() {
+                let window = open(&mut stage, dialog);
+                stage.app.news(window, WindowNews::CloseRequested);
+                stage.settle();
+            }
+        }
+        let mut missing = language::missing();
+        // Examples, paths, and numbers with a unit.
+        let is_own = |text: &str| {
+            SAME.contains(&text)
+                || ["/", "_|", "Something did not work."].iter().any(|start| text.starts_with(start))
+                || text.starts_with(|first: char| first.is_ascii_digit())
+                || text.contains('#')
+        };
+        missing.retain(|text| !is_own(text));
+        language::set(Language::English);
+        assert!(missing.is_empty(), "{missing:#?}");
     }
 
     #[test]

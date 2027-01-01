@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use crate::core::language::{self, Language};
 use crate::core::Failure;
 use crate::platform::tray::{Tray, TrayError, TrayEvent};
 use crate::say;
@@ -63,7 +64,12 @@ impl App {
     /// What the menu of the icon asks for when it opens.
     pub(super) fn preset_names(&self) -> impl Fn() -> Vec<String> + Send + 'static {
         let presets = self.core.presets.clone();
-        move || presets.list().into_iter().map(|preset| preset.name).collect()
+        let settings = self.core.settings.clone();
+        move || {
+            // The icon has its own thread, its menu asks for the language there.
+            language::set(Language::load(&settings));
+            presets.list().into_iter().map(|preset| preset.name).collect()
+        }
     }
 
     /// The user started the program again while it is running.

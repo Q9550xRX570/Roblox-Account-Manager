@@ -134,7 +134,22 @@ A new way of encryption is written in this order: `saved_accounts.json.bak`, `en
 `saved_accounts.json`. The settings have the only salt, and like this one of the two account files always fits them.
 `atomic::testing::refuse` lets any of these writes fail in tests.
 
+## Languages
+
+The program works with English texts, also in the log, in failures and in saved files. They are translated where they are
+painted: everything that goes through `ui/text.rs`, tooltips, menus, names of windows, notifications and the menu of the
+tray icon asks `core/language.rs`. All texts are in `core/turkish.txt`, one line each: `English => Turkish`.
+
+- `{0}`, `{1}` are values, in any order. `{0!}` is a value that is a text of the program itself and is translated too.
+- A message of several paragraphs or lines is translated piece by piece when there is no entry for the whole.
+- Names and notes of the user are painted inside of `verbatim`, entries of menus have `.name()`.
+- What is missing stays English. The test `everything_is_there_in_turkish` opens all pages and dialogs and names it.
+- `PICTURES_LANGUAGE=tr tools/pictures.sh target/tr` takes the pictures in Turkish, `output.txt` has missing texts.
+- Details of an error, the log and messages from before the settings are read (`main.rs`) stay English.
+
 ## How to add something
+
+**A text.** Write it in English where it is needed and add its line to `core/turkish.txt`.
 
 **A setting.** Add a line to the section in `src/ui/pages/settings`: `form.setting(key, default, name, hint)` or
 `form.number(Number { .. })`. It is saved by itself and looks right in both interfaces. Read it with

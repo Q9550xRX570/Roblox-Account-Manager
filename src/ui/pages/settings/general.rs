@@ -1,5 +1,6 @@
 //! How the program itself behaves.
 
+use crate::core::language::{self, Language};
 use crate::features::notices;
 use crate::features::roblox_plus::{SHOWS_PLUS, SHOWS_PREMIUM};
 use crate::features::shortcuts::Place;
@@ -46,6 +47,13 @@ impl General {
         ] {
             if form.option(interface.name(), interface == current, hint) {
                 form.core.act(move |app| app.set_interface(interface));
+            }
+        }
+
+        form.section("LANGUAGE");
+        for language in Language::ALL {
+            if form.option(language.name(), language == language::current(), "") {
+                form.core.act(move |app| app.set_language(language));
             }
         }
 

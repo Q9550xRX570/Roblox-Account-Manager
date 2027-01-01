@@ -3,6 +3,7 @@
 use egui::{Align2, Key, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 use super::{ButtonRow, Dialog, Message, dialog_button, modern};
+use crate::core::language::shown;
 use crate::core::{Outcome, StopGuard};
 use crate::features::private_servers::{self, Server};
 use crate::ui::app::{App, Core};
@@ -211,10 +212,12 @@ impl PrivateServers {
                 ui.painter().rect_filled(row, 0.0, s.select);
             }
             let state = if server.active { "Active" } else { "Inactive" };
-            for ((x, width), value) in columns.into_iter().zip([&server.game, &server.name, state]) {
+            let state = shown(state);
+            for ((x, width), value) in columns.into_iter().zip([&*server.game, &server.name, &state]) {
                 let cell = area(x + 5.0, row.min.y, width - 10.0, row.height());
                 let elide = Elide::Right;
-                text::elided(ui.painter(), cell, Align2::LEFT_CENTER, value, FIELD_FONT, s.text, elide);
+                let align = Align2::LEFT_CENTER;
+                text::verbatim(|| text::elided(ui.painter(), cell, align, value, FIELD_FONT, s.text, elide));
             }
             if server.link.is_empty() {
                 tip(ui, &response, NO_LINK);
@@ -247,7 +250,8 @@ impl PrivateServers {
             let shown = state(ui.painter(), room, label, color);
             for (words, font, color, y) in [(&server.name, NAME, s.text, -17.0), (&server.game, SMALL, s.muted, 1.0)] {
                 let line = area(room.min.x, place.center().y + y, shown.min.x - 12.0 - room.min.x, 16.0);
-                text::elided(ui.painter(), line, Align2::LEFT_CENTER, words, font, color, Elide::Right);
+                let align = Align2::LEFT_CENTER;
+                text::verbatim(|| text::elided(ui.painter(), line, align, words, font, color, Elide::Right));
             }
             if server.link.is_empty() {
                 tip(ui, &response, NO_LINK);

@@ -86,7 +86,7 @@ unsafe fn show(request: &FileRequest, owner: isize) -> Result<PathBuf> {
             .iter()
             .map(|(name, endings)| {
                 let patterns: Vec<String> = endings.iter().map(|ending| format!("*.{ending}")).collect();
-                (HSTRING::from(*name), HSTRING::from(patterns.join(";")))
+                (HSTRING::from(name), HSTRING::from(patterns.join(";")))
             })
             .collect();
         let filters: Vec<COMDLG_FILTERSPEC> = names

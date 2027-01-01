@@ -9,6 +9,7 @@ use super::{area, tip};
 use crate::ui::fonts::{Font, Weight};
 use crate::ui::icons::{self, Icon};
 use crate::ui::style::{Style, style};
+use crate::core::language::{shown, verbatim};
 use crate::ui::text::{self, Elide};
 
 /// The kinds of buttons, see [`Look::paint`] for their colors.
@@ -275,12 +276,12 @@ impl<'a> Button<'a> {
             }
             return;
         }
-        let lines: Vec<String> = self
-            .text
-            .split('\n')
-            .map(|line| text::shorten(painter, line, self.font, inner.width() - icon, self.elide))
-            .collect();
-        let width = lines.iter().map(|line| text::width(painter, line, self.font)).fold(0.0, f32::max);
+        let words = shown(self.text);
+        let room = inner.width() - icon;
+        let lines: Vec<String> = verbatim(|| {
+            words.split('\n').map(|line| text::shorten(painter, line, self.font, room, self.elide)).collect()
+        });
+        let width = verbatim(|| lines.iter().map(|line| text::width(painter, line, self.font)).fold(0.0, f32::max));
         let left = match self.align {
             Align::Center => inner.min.x + ((inner.width() - width - icon) / 2.0).max(0.0),
             _ => inner.min.x,
@@ -295,7 +296,7 @@ impl<'a> Button<'a> {
         for (index, line) in lines.iter().enumerate() {
             let middle = inner.height() + (2.0 * index as f32 - others) * height;
             let rect = area(left + icon, inner.min.y, width, middle);
-            text::label(&painter, rect, Align2::LEFT_CENTER, line, self.font, paint.text);
+            text::finished(&painter, rect, Align2::LEFT_CENTER, line, self.font, paint.text);
         }
     }
 }

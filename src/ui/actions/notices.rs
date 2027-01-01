@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use crate::core::language::shown;
 use crate::features::notices::{Notice, SETTING};
 use crate::platform::tray::{Tray, TrayEvent};
 use crate::say;
@@ -29,7 +30,7 @@ impl App {
     /// Windows only shows notifications of programs with an icon next to the clock.
     pub fn notify(&mut self, title: &str, text: &str) {
         if let Some(tray) = &self.tray {
-            return tray.notify(title, text);
+            return tray.notify(&shown(title), &shown(text));
         }
         if self.notice_icon.is_none() {
             let tasks = self.core.tasks.clone();

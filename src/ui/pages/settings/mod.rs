@@ -30,7 +30,7 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Self; 5] = [Self::General, Self::Roblox, Self::Themes, Self::Misc, Self::Developer];
+    pub const ALL: [Self; 5] = [Self::General, Self::Roblox, Self::Themes, Self::Misc, Self::Developer];
 
     fn name(self) -> &'static str {
         match self {

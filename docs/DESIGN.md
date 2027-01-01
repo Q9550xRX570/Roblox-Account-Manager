@@ -70,7 +70,7 @@ Parts, all in `src/ui/pages/modern.rs`: `about` (line below the name, returns th
 
 ## Words
 
-- English, short, without technical terms. Buttons say what they do: "Download Handle64".
+- English in the code and Turkish in `core/turkish.txt`, short, without technical terms. Buttons say what they do: "Download Handle64".
 - An explanation says what it is good for, a tooltip has the details.
 
 ## Before a change is finished

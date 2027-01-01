@@ -38,6 +38,7 @@ Keep this short: remove what is finished and settled, the history is in git.
 - Bitwarden (`features/bitwarden.rs`), with its command line program `bw`: Add Account > Bitwarden signs in with entries,
   updates or copies passwords, the menu of an account saves its password there. The master password is never saved, the
   key is forgotten after 15 minutes without use.
+- Turkish and English, Settings > General > Language. English is the usual one. The log stays English.
 - Own temporary name, icon and data folder. No connection to the original author in the program.
 
 ## Not finished
@@ -67,6 +68,8 @@ Keep this short: remove what is finished and settled, the history is in git.
   answer "full" has the numbers 5, 6 or 22. The list of servers of Forsaken was seen: 9 places, 93 of 100 had two players.
 - VRAM on the Clients page (`platform/windows/counters.rs`): reading counters is tested in GitHub Actions, but there is no
   graphics card. Compare with "Dedicated GPU memory" in the details of the Task Manager.
+- Turkish on real Windows: the menu of the tray icon, notifications and the windows for files. Rare error messages were
+  translated but not all of them were seen.
 - The badge of Roblox Premium: no public profile with it was found, `isPremium` was only seen as `false`. Its picture is
   drawn by hand, the original is on an address that is blocked here.
 - Maximizing the Modern window (`WindowRequest::ToggleMaximized`) on real Windows: the taskbar has to stay visible.

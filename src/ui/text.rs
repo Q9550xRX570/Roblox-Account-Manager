@@ -1,4 +1,7 @@
 //! Single line labels, placed like the original does.
+//!
+//! What goes in is English and is painted in the language of the interface. Lines that are finished already, like the ones
+//! of [`wrap`], are painted with [`paint_lines`]. Names and notes of the user are painted inside of [`verbatim`].
 
 use std::sync::Arc;
 
@@ -7,6 +10,8 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Align2, Color32, Context, Galley, Painter, Pos2, Rect, Shape, Ui, Vec2, pos2, vec2};
 
 use super::fonts::Font;
+use crate::core::language::shown;
+pub use crate::core::language::verbatim;
 
 /// Where text that does not fit is shortened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,34 +21,38 @@ pub enum Elide {
     Right,
 }
 
-pub fn galley(painter: &Painter, text: &str, font: Font, color: Color32) -> Arc<Galley> {
+/// Lays out a finished line.
+fn line(painter: &Painter, text: &str, font: Font, color: Color32) -> Arc<Galley> {
     painter.layout_no_wrap(text.to_owned(), font.id(), color)
 }
 
+fn line_width(painter: &Painter, text: &str, font: Font) -> f32 {
+    line(painter, text, font, Color32::WHITE).size().x
+}
+
+pub fn galley(painter: &Painter, text: &str, font: Font, color: Color32) -> Arc<Galley> {
+    line(painter, &shown(text), font, color)
+}
+
 pub fn width(painter: &Painter, text: &str, font: Font) -> f32 {
-    galley(painter, text, font, Color32::WHITE).size().x
+    line_width(painter, &shown(text), font)
 }
 
 /// Paints finished one-line text with its baseline at `y`.
 pub fn paint_at(painter: &Painter, x: f32, baseline: f32, galley: Arc<Galley>, color: Color32) {
-    let offset = galley
-        .rows
-        .first()
-        .and_then(|row| row.glyphs.first().map(|glyph| row.pos.y + glyph.pos.y))
-        .unwrap_or(0.0);
+    let offset =
+        galley.rows.first().and_then(|row| row.glyphs.first().map(|glyph| row.pos.y + glyph.pos.y)).unwrap_or(0.0);
     painter.add(Shape::Text(TextShape::new(pos2(x, baseline - offset), galley, color)));
 }
 
 /// Paints one line inside `rect`. Returns the area the text covers.
-pub fn label(
-    painter: &Painter,
-    rect: Rect,
-    align: Align2,
-    text: &str,
-    font: Font,
-    color: Color32,
-) -> Rect {
-    let galley = galley(painter, text, font, color);
+pub fn label(painter: &Painter, rect: Rect, align: Align2, text: &str, font: Font, color: Color32) -> Rect {
+    finished(painter, rect, align, &shown(text), font, color)
+}
+
+/// Like [`label`] for a line that is in the right language already.
+pub fn finished(painter: &Painter, rect: Rect, align: Align2, text: &str, font: Font, color: Color32) -> Rect {
+    let galley = line(painter, text, font, color);
     let pos = place(rect, align, galley.size().x, font);
     let area = Rect::from_min_size(pos, Vec2::new(galley.size().x, font.line_height()));
     if painter.clip_rect().intersects(area) {
@@ -55,7 +64,7 @@ pub fn label(
 /// Paints a small headline with some room between its letters, from the left.
 pub fn spaced(painter: &Painter, rect: Rect, text: &str, font: Font, color: Color32) {
     let format = TextFormat { font_id: font.id(), color, extra_letter_spacing: 0.5, ..Default::default() };
-    let galley = painter.layout_job(LayoutJob::single_section(text.to_owned(), format));
+    let galley = painter.layout_job(LayoutJob::single_section(shown(text).into_owned(), format));
     let pos = place(rect, Align2::LEFT_CENTER, galley.size().x, font);
     paint_at(painter, pos.x, pos.y + font.ascent(), galley, color);
 }
@@ -70,7 +79,7 @@ pub fn elided(
     color: Color32,
     elide: Elide,
 ) -> Rect {
-    label(painter, rect, align, &shorten(painter, text, font, rect.width(), elide), font, color)
+    finished(painter, rect, align, &shorten(painter, text, font, rect.width(), elide), font, color)
 }
 
 fn place(rect: Rect, align: Align2, width: f32, font: Font) -> Pos2 {
@@ -87,8 +96,10 @@ fn place(rect: Rect, align: Align2, width: f32, font: Font) -> Pos2 {
     pos2(x, y)
 }
 
+/// Returns a finished line.
 pub fn shorten(painter: &Painter, text: &str, font: Font, room: f32, elide: Elide) -> String {
-    if elide == Elide::None || width(painter, text, font) <= room + 0.5 {
+    let text = &*shown(text);
+    if elide == Elide::None || line_width(painter, text, font) <= room + 0.5 {
         return text.to_owned();
     }
     let chars: Vec<char> = text.chars().collect();
@@ -105,7 +116,7 @@ pub fn shorten(painter: &Painter, text: &str, font: Font, room: f32, elide: Elid
     let (mut low, mut high) = (0, chars.len());
     while low < high {
         let middle = (low + high).div_ceil(2);
-        if width(painter, &build(middle), font) <= room {
+        if line_width(painter, &build(middle), font) <= room {
             low = middle;
         } else {
             high = middle - 1;
@@ -116,18 +127,22 @@ pub fn shorten(painter: &Painter, text: &str, font: Font, room: f32, elide: Elid
 
 /// Width of a text without a window, for the size of a dialog.
 pub fn text_width(ctx: &Context, text: &str, font: Font) -> f32 {
+    finished_width(ctx, &shown(text), font)
+}
+
+fn finished_width(ctx: &Context, text: &str, font: Font) -> f32 {
     let galley = ctx.fonts_mut(|fonts| fonts.layout_no_wrap(text.to_owned(), font.id(), Color32::WHITE));
     galley.size().x.ceil()
 }
 
-/// Splits a text into lines that are at most `width` wide.
+/// Splits a text into finished lines that are at most `width` wide.
 pub fn wrap(ctx: &Context, text: &str, font: Font, width: f32) -> Vec<String> {
     let mut lines = Vec::new();
-    for paragraph in text.split('\n') {
+    for paragraph in shown(text).split('\n') {
         let mut line = String::new();
         for word in paragraph.split_inclusive(' ') {
             let longer = format!("{line}{word}");
-            if text_width(ctx, longer.trim_end(), font) <= width {
+            if finished_width(ctx, longer.trim_end(), font) <= width {
                 line = longer;
                 continue;
             }
@@ -137,7 +152,7 @@ pub fn wrap(ctx: &Context, text: &str, font: Font, width: f32) -> Vec<String> {
             // A single word can be wider than the whole line, for example a path.
             for letter in word.chars() {
                 line.push(letter);
-                if text_width(ctx, line.trim_end(), font) > width && line.chars().count() > 1 {
+                if finished_width(ctx, line.trim_end(), font) > width && line.chars().count() > 1 {
                     line.pop();
                     lines.push(std::mem::replace(&mut line, letter.to_string()));
                 }
@@ -148,10 +163,10 @@ pub fn wrap(ctx: &Context, text: &str, font: Font, width: f32) -> Vec<String> {
     lines
 }
 
-/// Paints lines of text from the top left corner of an area.
+/// Paints finished lines of text from the top left corner of an area.
 pub fn paint_lines(ui: &Ui, x: f32, y: f32, lines: &[String], font: Font, color: Color32) {
     for (index, line) in lines.iter().enumerate() {
         let row = Rect::from_min_size(pos2(x, y + index as f32 * font.line_height()), vec2(0.0, font.line_height()));
-        label(ui.painter(), row, Align2::LEFT_TOP, line, font, color);
+        finished(ui.painter(), row, Align2::LEFT_TOP, line, font, color);
     }
 }

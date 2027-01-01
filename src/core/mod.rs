@@ -5,6 +5,7 @@ pub mod atomic;
 pub mod file;
 pub mod format;
 pub mod json;
+pub mod language;
 pub mod paths;
 pub mod result;
 pub mod settings;

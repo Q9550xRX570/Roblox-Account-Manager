@@ -14,6 +14,7 @@ use std::thread;
 use egui::{Event, Modifiers, PointerButton, Vec2, pos2, vec2};
 use ram::accounts::store::AccountStore;
 use ram::core::Failure;
+use ram::core::language::{self, Language};
 use ram::features::auto_rejoin::Config;
 use ram::features::bitwarden::Login;
 use ram::features::client_list::Client;
@@ -112,7 +113,13 @@ fn main() {
     let scale = arguments.next().and_then(|scale| scale.parse().ok()).unwrap_or(1.0);
     let parts: Vec<String> = arguments.collect();
     let store = AccountStore::open(&data_dir, None).expect("the data folder can be opened");
-    let app = App::new(&data_dir, store.into(), || {});
+    let mut app = App::new(&data_dir, store.into(), || {});
+    // For texts that are longer than the English ones.
+    if let Ok(saved) = std::env::var("PICTURES_LANGUAGE") {
+        app.core.save_setting(Language::SETTING, saved);
+        app.set_language(Language::load(&app.core.settings));
+    }
+    language::collect_missing();
     let mut stage = Pictures { stage: Stage::new(app, scale), scale, folder };
     stage.settle();
     for (name, draw) in [
@@ -134,6 +141,10 @@ fn main() {
         if parts.is_empty() && !is_extra || parts.iter().any(|part| part == name) {
             draw(&mut stage);
         }
+    }
+    // In another language than English it tells what was not translated. Names are among them.
+    if language::current() != Language::English {
+        println!("{}", language::missing().join("\n"));
     }
 }
 

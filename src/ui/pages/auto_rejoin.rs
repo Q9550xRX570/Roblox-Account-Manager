@@ -76,7 +76,8 @@ impl AutoRejoinPage {
         let count = configs.iter().filter(|(name, _)| running(name)).count();
         let summary = format!("{}, {count} running", several(configs.len(), "account"));
         let font = Font::semibold(12.0);
-        text::label(ui.painter(), row.rest(), Align2::LEFT_CENTER, &summary, font, style().text);
+        let elide = text::Elide::Right;
+        text::elided(ui.painter(), row.rest(), Align2::LEFT_CENTER, &summary, font, style().text, elide);
         self.list(core, ui, modern::with_scroll_bar(body.with_min_y(body.min.y + 46.0)));
     }
 

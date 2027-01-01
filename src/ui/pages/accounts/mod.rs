@@ -303,9 +303,9 @@ impl AccountsPage {
         for preset in &presets {
             let label = format!("{} ({})", preset.name, preset.accounts.len());
             let (name, linked, other) = (preset.name.clone(), preset.name.clone(), preset.name.clone());
-            shortcut.add(label.clone(), Box::new(move |app: &mut App| app.create_preset_shortcut(linked)));
-            launch.add(label.clone(), Box::new(move |app: &mut App| app.launch_preset(&name)));
-            delete.add(label, Box::new(move |app: &mut App| app.ask_to_delete_preset(other)));
+            shortcut.add(label.clone(), Box::new(move |app: &mut App| app.create_preset_shortcut(linked))).name();
+            launch.add(label.clone(), Box::new(move |app: &mut App| app.launch_preset(&name))).name();
+            delete.add(label, Box::new(move |app: &mut App| app.ask_to_delete_preset(other))).name();
         }
         if !presets.is_empty() {
             menu.sub("Launch Preset", launch);
@@ -325,8 +325,8 @@ impl AccountsPage {
         let users = core.recent_users.list();
         for name in &users {
             let (picked, removed) = (name.clone(), name.clone());
-            menu.add(name.clone(), Box::new(move |app: &mut App| app.pages.accounts.user = picked));
-            remove.add(name.clone(), Box::new(move |app: &mut App| app.delete_recent_user(&removed)));
+            menu.add(name.clone(), Box::new(move |app: &mut App| app.pages.accounts.user = picked)).name();
+            remove.add(name.clone(), Box::new(move |app: &mut App| app.delete_recent_user(&removed))).name();
         }
         if users.is_empty() {
             menu.add("No recent users", Box::new(|_: &mut App| {})).enabled(false);
@@ -344,7 +344,9 @@ impl AccountsPage {
         let padding = if modern { 12.0 } else { 8.0 };
         let names = std::iter::once(None).chain(self.group_names.iter().map(|name| Some(name.as_str())));
         for name in names {
-            tabs.push((name, button(name.unwrap_or("All")).font(font).padding(padding).width(ui.painter())));
+            let tab = button(name.unwrap_or("All")).font(font).padding(padding);
+            let width = if name.is_some() { text::verbatim(|| tab.width(ui.painter())) } else { tab.width(ui.painter()) };
+            tabs.push((name, width));
         }
         let length = tabs.iter().map(|(_, width)| width + 4.0).sum::<f32>() + height + 2.0;
         let mut picked = None;
@@ -356,7 +358,8 @@ impl AccountsPage {
                     .id(("group", name))
                     .look(Look::GroupTab(self.group.as_deref() == *name))
                     .font(font);
-                let response = tab.show(ui, area(x, corner.y, *width, height));
+                let place = area(x, corner.y, *width, height);
+                let response = if name.is_some() { text::verbatim(|| tab.show(ui, place)) } else { tab.show(ui, place) };
                 if response.clicked() {
                     picked = Some(name.map(str::to_owned));
                 }
@@ -781,7 +784,7 @@ impl AccountsPage {
         let mut groups: Menu<Action> = Menu::default();
         for group in &self.group_names {
             let (names, target) = (targets.clone(), group.clone());
-            groups.add(group.clone(), Box::new(move |app: &mut App| app.assign_group(&names, Some(&target))));
+            groups.add(group.clone(), Box::new(move |app: &mut App| app.assign_group(&names, Some(&target)))).name();
         }
         groups.line();
         let names = targets.clone();
@@ -965,7 +968,7 @@ impl AccountsPage {
             let label = if game.private_server.is_empty() { name.clone() } else { format!("[P] {name}") };
             let line = Rect::from_min_max(pos2(row.min.x + 9.0, row.min.y), pos2(row.max.x - 3.0, row.max.y));
             let elide = text::Elide::Right;
-            text::elided(ui.painter(), line, Align2::LEFT_CENTER, &label, SMALL, s.text, elide);
+            text::verbatim(|| text::elided(ui.painter(), line, Align2::LEFT_CENTER, &label, SMALL, s.text, elide));
             if response.double_clicked() {
                 self.place_id.clone_from(&game.place_id);
                 self.private_server.clone_from(&game.private_server);

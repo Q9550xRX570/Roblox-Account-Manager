@@ -6,6 +6,7 @@ use egui::epaint::RectShape;
 use egui::{Align2, Color32, Painter, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::accounts::store::Account;
+use crate::core::language::{self, Language, shown};
 use crate::ui::account_row::paint_avatar;
 use crate::ui::app::Core;
 use crate::ui::fonts::Font;
@@ -163,9 +164,11 @@ impl AccountCard {
     /// The state of the account, with an explanation.
     pub fn state(&self, ui: &Ui, label: &str, color: Color32, salt: impl egui::AsIdSalt, hint: &str) {
         let room = self.room();
+        let label = shown(label);
         let (first, rest) = label.split_at(label.chars().next().map_or(0, char::len_utf8));
-        let label = first.to_uppercase() + rest;
-        let place = state(&self.painter, room.with_max_x(room.max.x - 6.0), &label, color);
+        let is_turkish = language::current() == Language::Turkish;
+        let label = if first == "i" && is_turkish { "İ".to_owned() } else { first.to_uppercase() } + rest;
+        let place = text::verbatim(|| state(&self.painter, room.with_max_x(room.max.x - 6.0), &label, color));
         self.end.set(place.min.x - 10.0);
         tip(ui, &ui.interact(place, ui.scope_id().with(("state", salt)), Sense::hover()), hint);
     }
@@ -174,9 +177,11 @@ impl AccountCard {
     pub fn names(&self, name: &str, line: &str, color: Color32) {
         let room = self.room();
         let top = room.center().y - if line.is_empty() { 8.0 } else { 17.0 };
-        for (label, font, color, y) in [(name, NAME, style().text, top), (line, SMALL, color, top + 18.0)] {
+        let name = (text::verbatim(|| shown(name)), NAME, style().text, top);
+        for (label, font, color, y) in [name, (shown(line), SMALL, color, top + 18.0)] {
             let place = area(room.min.x, y, room.width().max(0.0), 16.0);
-            text::elided(&self.painter, place, Align2::LEFT_CENTER, label, font, color, Elide::Right);
+            let label = text::verbatim(|| text::shorten(&self.painter, &label, font, place.width(), Elide::Right));
+            text::finished(&self.painter, place, Align2::LEFT_CENTER, &label, font, color);
         }
     }
 }
@@ -191,10 +196,13 @@ pub fn account_line(core: &Core, ui: &Ui, row: Rect, account: &Account, selected
     paint_avatar(core, &painter, area(rect.min.x + 9.0, rect.center().y - 13.0, 26.0, 26.0), &account.user_id);
     let room = Rect::from_min_max(pos2(rect.min.x + 45.0, rect.min.y), pos2(rect.max.x - 14.0, rect.max.y));
     let name = Font::semibold(12.0);
-    let shown = text::elided(&painter, room, Align2::LEFT_CENTER, &account.username, name, s.text, Elide::Right);
+    let painted = text::verbatim(|| {
+        text::elided(&painter, room, Align2::LEFT_CENTER, &account.username, name, s.text, Elide::Right)
+    });
     let (label, color) = problem.map_or((account.note.as_str(), s.note), |problem| (problem, s.warning));
-    let rest = room.with_min_x((shown.max.x + 12.0).min(room.max.x));
-    text::elided(&painter, rest, Align2::RIGHT_CENTER, label, SMALL, color, Elide::Right);
+    let rest = room.with_min_x((painted.max.x + 12.0).min(room.max.x));
+    let paint = || text::elided(&painter, rest, Align2::RIGHT_CENTER, label, SMALL, color, Elide::Right);
+    if problem.is_some() { paint() } else { text::verbatim(paint) };
 }
 
 #[cfg(test)]
@@ -224,13 +232,13 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut stage = stage(folder.path(), Page::Settings);
         let confirms = |stage: &Stage| stage.app.core.settings.flag("confirm_before_launch", false);
-        stage.click((568.0, 251.0));
+        stage.click((943.0, 251.0));
         assert!(confirms(&stage));
         // The name belongs to it.
-        stage.click((290.0, 251.0));
+        stage.click((690.0, 251.0));
         assert!(!confirms(&stage));
         // Between two cards.
-        stage.click((290.0, 202.0));
+        stage.click((690.0, 202.0));
         assert!(!confirms(&stage));
 
         // The third tab.

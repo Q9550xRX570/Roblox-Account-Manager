@@ -1,5 +1,6 @@
 //! What the general settings change outside of the settings file.
 
+use crate::core::language::{self, Language};
 use crate::core::APP_VERSION;
 use crate::features::shortcuts::Place;
 use crate::features::updater;
@@ -8,6 +9,15 @@ use crate::ui::app::App;
 use crate::ui::dialogs::Update;
 
 impl App {
+    /// Everything is painted in this language from now on.
+    pub fn set_language(&mut self, language: Language) {
+        self.core.save_setting(Language::SETTING, language.key());
+        language::set(language);
+        // The name of the game is a whole text already.
+        self.look_up_game();
+        self.core.tasks.refresh();
+    }
+
     /// Looks for a newer version when the program starts, unless the user does not want it.
     pub fn check_for_updates_at_start(&mut self) {
         if !self.core.settings.flag("check_updates_on_startup", true) {

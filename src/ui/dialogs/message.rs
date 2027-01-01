@@ -3,6 +3,7 @@
 use egui::{Align2, Color32, Key, Painter, Pos2, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
 
 use super::{ButtonRow, Dialog, modern, paint_lines, text_width, wrap};
+use crate::core::language::shown;
 use crate::core::Failure;
 use crate::features::diagnostics;
 use crate::ui::app::{Action, App, Core};
@@ -58,8 +59,8 @@ pub struct Message {
 impl Message {
     fn new(symbol: Symbol, title: &str, text: impl Into<String>) -> Self {
         Self {
-            title: title.to_owned(),
-            text: text.into(),
+            title: shown(title).into_owned(),
+            text: shown(&text.into()).into_owned(),
             more: String::new(),
             details: String::new(),
             symbol,
@@ -203,7 +204,7 @@ impl Message {
         if style().modern {
             return self.modern_layout(ctx);
         }
-        let natural = |text: &str| text.lines().map(|line| text_width(ctx, line, FONT)).fold(0.0, f32::max);
+        let natural = |text: &str| shown(text).lines().map(|line| text_width(ctx, line, FONT)).fold(0.0, f32::max);
         let buttons: f32 =
             self.buttons.iter().map(|(label, _)| text_width(ctx, label, Font::regular(11.0)) + 18.0 + 6.0).sum();
         let content = natural(&self.text).max(natural(&self.more));
@@ -226,7 +227,7 @@ impl Message {
     fn modern_layout(&self, ctx: &egui::Context) -> Layout {
         const NARROW: f32 = 290.0;
         const WIDE: f32 = 420.0;
-        let natural = |text: &str| text.lines().map(|line| text_width(ctx, line, font())).fold(0.0, f32::max);
+        let natural = |text: &str| shown(text).lines().map(|line| text_width(ctx, line, font())).fold(0.0, f32::max);
         let buttons: f32 = self
             .buttons
             .iter()
@@ -572,7 +573,7 @@ impl Dialog for Choice {
             let label = modern::about_height(ctx, &self.label, width);
             return modern::size(width, label + self.options.len() as f32 * OPTION - 8.0);
         }
-        let widest = self.label.lines().map(|line| text_width(ctx, line, FONT)).fold(NARROW, f32::max);
+        let widest = shown(&self.label).lines().map(|line| text_width(ctx, line, FONT)).fold(NARROW, f32::max);
         // Room for the drop-down list, which stays inside of the window.
         let list = self.options.len() as f32 * 23.0;
         vec2(widest + 2.0 * MARGIN, 98.0 + self.label_height() + (list - 60.0).max(0.0))

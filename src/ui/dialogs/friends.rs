@@ -180,7 +180,10 @@ fn paint_friend(ui: &Ui, rect: Rect, friend: &Friend) {
     };
     let (name, words) = if friend.doing == Doing::Playing { (s.text, s.text) } else { (s.muted, s.muted) };
     let left = room.with_max_x(room.min.x + (room.width() * 0.55).floor());
-    let shown = text::elided(ui.painter(), left, Align2::LEFT_CENTER, &label, Font::semibold(12.0), name, Elide::Right);
+    let font = Font::semibold(12.0);
+    let shown = text::verbatim(|| {
+        text::elided(ui.painter(), left, Align2::LEFT_CENTER, &label, font, name, Elide::Right)
+    });
     let rest = room.with_min_x(shown.max.x + 12.0);
     text::elided(ui.painter(), rest, Align2::RIGHT_CENTER, &friend.describe(), SMALL, words, Elide::Right);
 }

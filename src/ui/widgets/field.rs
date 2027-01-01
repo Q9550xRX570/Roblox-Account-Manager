@@ -472,9 +472,9 @@ impl<'a> TextArea<'a> {
         let width = view.width() - 8.0;
         let origin = scroll.origin() + vec2(4.0, 4.0);
         if self.text.is_empty() && !self.placeholder.is_empty() {
-            for (index, line) in self.placeholder.lines().enumerate() {
+            for (index, line) in crate::core::language::shown(self.placeholder).lines().enumerate() {
                 let row = area(origin.x, origin.y + index as f32 * self.font.line_height(), width, 0.0);
-                text::label(ui.painter(), row, Align2::LEFT_TOP, line, self.font, s.text.gamma_multiply(0.5));
+                text::finished(ui.painter(), row, Align2::LEFT_TOP, line, self.font, s.text.gamma_multiply(0.5));
             }
         }
         let mut shown;
@@ -524,7 +524,7 @@ pub struct NumberField<'a> {
     range: RangeInclusive<f64>,
     step: f64,
     decimals: usize,
-    suffix: &'a str,
+    suffix: std::borrow::Cow<'a, str>,
     font: Font,
     enabled: bool,
     tip: &'a str,
@@ -541,7 +541,7 @@ impl<'a> NumberField<'a> {
             range,
             step: 1.0,
             decimals: 0,
-            suffix: "",
+            suffix: "".into(),
             font: FIELD_FONT,
             enabled: true,
             tip: "",
@@ -580,7 +580,7 @@ impl<'a> NumberField<'a> {
     }
 
     pub fn suffix(mut self, suffix: &'a str) -> Self {
-        self.suffix = suffix;
+        self.suffix = crate::core::language::shown(suffix);
         self
     }
 

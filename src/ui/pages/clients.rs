@@ -6,6 +6,7 @@ use egui::{Align2, Rect, Ui, pos2};
 
 use super::heading;
 use super::modern::{self, ACCOUNT, AccountCard, FromRight};
+use crate::core::language::shown;
 use crate::features::auto_rejoin::State;
 use crate::features::client_list::Client;
 use crate::platform::process::Identity;
@@ -36,6 +37,7 @@ impl Default for ClientsPage {
 /// The game, how long it is open and what it uses.
 fn describe(core: &Core, client: &Client) -> String {
     let time = client.open_for(SystemTime::now());
+    let time = shown(&time);
     let game = core.game_of(&client.username, client.identity).map(|game| format!("{game}, ")).unwrap_or_default();
     let ping = client.ping.map(|ping| format!(", ping {ping} ms")).unwrap_or_default();
     let graphics = client.graphics_mb.map(|memory| format!(", VRAM {memory:.0} MB")).unwrap_or_default();
@@ -94,7 +96,8 @@ impl ClientsPage {
             let place = row.place(close_all.width(ui.painter()));
             clicked = close_all.show(ui, place).clicked();
             let font = Font::semibold(12.0);
-            text::label(ui.painter(), row.rest(), Align2::LEFT_CENTER, &summary, font, s.text);
+            let elide = text::Elide::Right;
+            text::elided(ui.painter(), row.rest(), Align2::LEFT_CENTER, &summary, font, s.text, elide);
             self.list(core, ui, modern::with_scroll_bar(body.with_min_y(body.min.y + 46.0)));
         } else {
             let (left, right) = (rect.min.x + 10.0, rect.max.x - 10.0);
@@ -132,7 +135,10 @@ impl ClientsPage {
         let list = ListBox { height, count: clients.len(), selection: &mut self.selection };
         let clicks = list.show(ui, "clients", inner, |ui, index, rect, selected| {
             let client = &clients[index];
-            let (s, name, line) = (style(), client.name(), describe(core, client));
+            let (s, line) = (style(), describe(core, client));
+            let name = client.name();
+            // Nobody has given this name.
+            let name = if client.username.is_empty() { shown(&name) } else { name.as_str().into() };
             let salt = (client.identity.pid, client.identity.created);
             let status = core.auto_rejoin.status(&client.username);
             let rejoins = status.state != State::Inactive;

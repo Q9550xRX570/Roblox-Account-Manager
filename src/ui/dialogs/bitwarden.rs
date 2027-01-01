@@ -46,7 +46,9 @@ impl BitwardenLogins {
             let room = Rect::from_min_max(pos2(place.min.x + 14.0, place.min.y), pos2(place.max.x - 12.0, place.max.y));
             let name = Font::semibold(12.0);
             let left = room.with_max_x(room.min.x + (room.width() * 0.5).floor());
-            text::elided(ui.painter(), left, Align2::LEFT_CENTER, &login.username, name, s.text, Elide::Right);
+            text::verbatim(|| {
+                text::elided(ui.painter(), left, Align2::LEFT_CENTER, &login.username, name, s.text, Elide::Right)
+            });
             let is_known = known.iter().any(|name| name.eq_ignore_ascii_case(&login.username));
             let (label, color) = if is_known { ("Saved here", s.success) } else { (login.title.as_str(), s.muted) };
             let rest = room.with_min_x(left.max.x + 12.0);

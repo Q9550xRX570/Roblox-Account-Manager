@@ -217,9 +217,9 @@ fn recent_menu(games: &[Game]) -> Menu<Action> {
         let label = if game.private_server.is_empty() { name.clone() } else { format!("[P] {name}") };
         let picked = game.clone();
         let pick = move |app: &mut App| app.pages.accounts.set_game(&picked.place_id, &picked.private_server);
-        menu.add(label.clone(), Box::new(pick));
+        menu.add(label.clone(), Box::new(pick)).name();
         let removed = game.clone();
-        remove.add(label, Box::new(move |app: &mut App| app.delete_recent_game(&removed)));
+        remove.add(label, Box::new(move |app: &mut App| app.delete_recent_game(&removed))).name();
     }
     if games.is_empty() {
         menu.add("No recent games", Box::new(|_: &mut App| {})).enabled(false);
@@ -273,7 +273,9 @@ pub(super) fn paint_card(
     // Without a second line the name is in the middle.
     let top = rect.center().y - if label.is_empty() { 8.0 } else { 17.0 };
     let line = Rect::from_min_max(pos2(left, top), pos2(right - badge_width, top + 16.0));
-    let shown = text::elided(&painter, line, Align2::LEFT_CENTER, &row.name, NAME, s.text, Elide::Right);
+    let shown = text::verbatim(|| {
+        text::elided(&painter, line, Align2::LEFT_CENTER, &row.name, NAME, s.text, Elide::Right)
+    });
     if let Some((icon, _)) = badge {
         icon.paint(&painter, pos2(shown.max.x + 6.0, top + 1.0), 14.0, Color32::WHITE);
     }

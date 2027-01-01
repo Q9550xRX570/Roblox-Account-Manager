@@ -23,6 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
+use crate::core::language::shown;
 use crate::platform::tray::{TrayError, TrayEvent};
 
 const NEWS: u32 = WM_APP + 1;
@@ -93,12 +94,16 @@ fn show_notifications() {
     });
 }
 
+fn word(text: &str) -> HSTRING {
+    HSTRING::from(&*shown(text))
+}
+
 fn show_menu(window: HWND) {
     let presets = STATE.with_borrow(|state| state.as_ref().map(|state| (state.presets)()).unwrap_or_default());
     // SAFETY: the menu is destroyed here together with the one inside of it, the texts live until they are copied.
     let picked = unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
-        let _ = AppendMenuW(menu, MF_STRING, SHOW, w!("Show UI"));
+        let _ = AppendMenuW(menu, MF_STRING, SHOW, &word("Show UI"));
         if !presets.is_empty()
             && let Ok(inner) = CreatePopupMenu()
         {
@@ -107,10 +112,10 @@ fn show_menu(window: HWND) {
                 let name = HSTRING::from(name.replace('&', "&&"));
                 let _ = AppendMenuW(inner, MF_STRING, PRESETS + index, &name);
             }
-            let _ = AppendMenuW(menu, MF_POPUP, inner.0 as usize, w!("Launch Preset"));
+            let _ = AppendMenuW(menu, MF_POPUP, inner.0 as usize, &word("Launch Preset"));
         }
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(menu, MF_STRING, EXIT, w!("Exit"));
+        let _ = AppendMenuW(menu, MF_STRING, EXIT, &word("Exit"));
         let [x, y] = super::screen::cursor();
         // Otherwise the menu stays open when the user clicks somewhere else.
         let _ = SetForegroundWindow(window);

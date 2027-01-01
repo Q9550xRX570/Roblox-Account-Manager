@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use egui::{Align2, Rect, Ui};
 
+use crate::core::language;
 use crate::features::headless;
 use crate::ui::account_row::{AccountRow, ROW, SMALL};
 use crate::ui::app::{Action, App, Core};
@@ -276,7 +277,7 @@ impl HeadlessPage {
         for (name, pids, hide) in [("Hide", shown, true), ("Show", hidden, false)] {
             let enabled = on && !pids.is_empty();
             let action: Action = Box::new(move |app| app.core.headless.set_hidden(&pids, hide));
-            menu.add(format!("{name}{reason}"), action).enabled(enabled);
+            menu.add(format!("{}{}", language::shown(name), language::shown(reason)), action).enabled(enabled);
         }
         menu.line();
         let mut names: Vec<String> = Vec::new();

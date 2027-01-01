@@ -4,6 +4,7 @@ use std::path::Path;
 
 use egui::{Align2, Rect, Ui, pos2, vec2};
 
+use crate::core::language::shown;
 use crate::platform::files::FileRequest;
 use crate::theme::media::ENDINGS;
 use crate::theme::{Background, Import, Rgb, Role, Theme};
@@ -275,7 +276,7 @@ impl Themes {
             if pointer_over(form.ui, cell) {
                 let id = form.ui.scope_id().with(("sample", index));
                 let response = form.ui.interact(cell, id, egui::Sense::hover());
-                crate::ui::widgets::tip(form.ui, &response, &format!("{}: {}", role.label(), colors[role]));
+                crate::ui::widgets::tip(form.ui, &response, &format!("{}: {}", shown(role.label()), colors[role]));
             }
         }
     }
@@ -310,11 +311,16 @@ impl Themes {
         if form.button_at(remove, "Remove", |button| button.enabled(is_ready)).clicked() {
             new = Background { enabled: false, path: String::new(), ..new };
         }
-        for (name, value) in [("Blur", &mut new.blur), ("Dim", &mut new.dim)] {
+        let names = ["Blur", "Dim"];
+        // The room for the English words, others can need more.
+        let widths = names.map(|name| text::text_width(form.ui.ctx(), name, form::font()));
+        let widest = widths.into_iter().fold(0.0, f32::max);
+        let room = if widest > 32.0 { widest + 10.0 } else { 34.0 };
+        for (name, value) in names.into_iter().zip([&mut new.blur, &mut new.dim]) {
             let row = form.row(17.0);
             let s = style();
             text::label(form.ui.painter(), row, Align2::LEFT_CENTER, name, form::font(), s.text);
-            let line = area(row.min.x + 34.0, row.min.y, row.width() - 72.0, 16.0);
+            let line = area(row.min.x + room, row.min.y, row.width() - room - 38.0, 16.0);
             let mut amount = i32::from(*value);
             if slider(form.ui, name, line, &mut amount, 0..=100, 1) {
                 *value = amount as u8;
@@ -339,7 +345,7 @@ impl Themes {
                 let right = (row.min.x + column as f32 * (width + GAP) + width).round();
                 let place = area(left, row.min.y, right - reset - GAP - left, 32.0);
                 let color = self.draft.colors[role];
-                let caption = format!("{}  {color}", role.label());
+                let caption = format!("{}  {color}", shown(role.label()));
                 if form
                     .button_at(place, &caption, |button| {
                         button.id(("color", role)).left().padding(26.0).enabled(is_ready)

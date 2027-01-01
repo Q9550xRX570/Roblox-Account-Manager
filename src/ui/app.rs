@@ -23,6 +23,7 @@ use super::style::style;
 use super::widgets::{Menu, MenuResult, OpenMenu};
 use super::window::{WindowKey, WindowNews, WindowRequest, WindowSpec};
 use crate::accounts::store::AccountStore;
+use crate::core::language::{self, Language, shown};
 use crate::core::{Failure, Settings, paths};
 use crate::features::activity::ActivityMonitor;
 use crate::features::anti_afk::AntiAfk;
@@ -292,6 +293,7 @@ impl App {
     pub fn new(data_dir: &Path, store: Arc<AccountStore>, wake: impl Fn() + Send + Sync + 'static) -> Self {
         let (sender, receiver) = channel();
         let settings = Settings::new(data_dir);
+        language::set(Language::load(&settings));
         let tasks = Tasks { sender, wake: Arc::new(wake) };
         let accounts = Arc::downgrade(&store);
         net::watch_cookies(move |old, new| {
@@ -485,6 +487,10 @@ impl Shell for App {
             _ => false,
         };
         background.pause(!windows.iter().any(is_seen));
+        // Everything inside of the windows is translated where it is painted.
+        for window in &mut windows {
+            window.title = shown(&window.title).into_owned();
+        }
         windows
     }
 

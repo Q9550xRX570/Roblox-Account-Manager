@@ -8,6 +8,7 @@ use egui::{Align2, Key, Painter, Pos2, Rect, Response, Sense, Stroke, StrokeKind
 use image::RgbaImage;
 
 use super::{ButtonRow, Dialog, dialog_button, modern, paint_lines, tab_bar, wrap};
+use crate::core::language::shown;
 use crate::accounts::encryption::random_bytes;
 use crate::core::{Outcome, StopGuard};
 use crate::features::game_search::{self, Page};
@@ -489,13 +490,13 @@ impl GamesSelector {
         };
         let room = cell.max.x - 8.0 - x;
         let most = 2;
-        let mut lines = wrap(ui.ctx(), &game.name, title, room);
+        let mut lines = text::verbatim(|| wrap(ui.ctx(), &game.name, title, room));
         lines.truncate(most);
         paint_lines(ui, x, y, &lines, title, s.text);
         if self.list_view {
             let private = if game.private_server.is_empty() { "" } else { "   Private server" };
             let details = format!("Place ID: {}{private}", game.place_id);
-            paint_lines(ui, x, cell.min.y + 58.0, &[details], Font::regular(10.0), s.muted);
+            paint_lines(ui, x, cell.min.y + 58.0, &[shown(&details).into_owned()], Font::regular(10.0), s.muted);
         }
     }
 
@@ -505,21 +506,22 @@ impl GamesSelector {
             let private = if game.private_server.is_empty() { "" } else { "   Private server" };
             let details = format!("Place ID: {}{private}", game.place_id);
             let x = image.max.x + 12.0;
-            for (words, font, color, y) in [(&game.name, NAME, s.text, -17.0), (&details, LABEL, s.muted, 2.0)] {
+            let details = shown(&details);
+            for (words, font, color, y) in [(&*game.name, NAME, s.text, -17.0), (&details, LABEL, s.muted, 2.0)] {
                 let place = area(x, cell.center().y + y, cell.max.x - 12.0 - x, 16.0);
-                text::elided(painter, place, Align2::LEFT_CENTER, words, font, color, Elide::Right);
+                text::verbatim(|| text::elided(painter, place, Align2::LEFT_CENTER, words, font, color, Elide::Right));
             }
             return;
         }
         let font = Font::semibold(11.0);
-        let mut lines = wrap(ui.ctx(), &game.name, font, image.width());
+        let mut lines = text::verbatim(|| wrap(ui.ctx(), &game.name, font, image.width()));
         lines.truncate(2);
         // One line is in the middle of the room for two.
         let height = lines.len() as f32 * font.line_height();
         let top = (image.max.y + (cell.max.y - image.max.y - height) / 2.0).round();
         for (index, words) in lines.iter().enumerate() {
             let place = area(image.min.x, top + index as f32 * font.line_height(), image.width(), font.line_height());
-            text::elided(painter, place, Align2::CENTER_CENTER, words, font, s.text, Elide::Right);
+            text::verbatim(|| text::elided(painter, place, Align2::CENTER_CENTER, words, font, s.text, Elide::Right));
         }
     }
 

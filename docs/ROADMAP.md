@@ -38,8 +38,6 @@ search). Friends, presence, connections and private servers need a cookie and we
 3. **Releases.** Signed updates, going back to the version before when the new one does not start, a list of changes. A
    signature for the exe costs money, without it Windows warns.
 4. **Same tools for everybody.** `rust-toolchain.toml`, updates of dependencies once a month, never just before a release.
-5. **Languages.** All texts are in the code, about 870 with 4,100 words. Collect them before there are more, then Turkish is
-   possible.
 
 ## Ideas for features, not decided
 

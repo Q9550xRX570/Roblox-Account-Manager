@@ -9,6 +9,7 @@ use super::button::chevron;
 use super::{area, framed};
 use crate::ui::fonts::Font;
 use crate::ui::style::style;
+use crate::core::language::{shown, verbatim};
 use crate::ui::text::{self, Elide};
 
 const FONT: Font = Font::regular(11.0);
@@ -31,6 +32,8 @@ pub struct MenuEntry<A> {
     kind: Kind<A>,
     tip: String,
     shortcut: &'static str,
+    /// A name the user has given, it is never translated.
+    is_name: bool,
 }
 
 impl<A> MenuEntry<A> {
@@ -47,6 +50,16 @@ impl<A> MenuEntry<A> {
     pub fn tip(&mut self, tip: &str) -> &mut Self {
         self.tip = tip.to_owned();
         self
+    }
+
+    /// The text is a name the user has given.
+    pub fn name(&mut self) -> &mut Self {
+        self.is_name = true;
+        self
+    }
+
+    fn words(&self) -> std::borrow::Cow<'_, str> {
+        if self.is_name { self.text.as_str().into() } else { shown(&self.text) }
     }
 
     /// Shows the keys that do the same.
@@ -69,7 +82,7 @@ impl<A> Default for Menu<A> {
 
 impl<A> Menu<A> {
     fn push(&mut self, text: String, kind: Kind<A>) -> &mut MenuEntry<A> {
-        self.entries.push(MenuEntry { text, enabled: true, checked: None, kind, tip: String::new(), shortcut: "" });
+        self.entries.push(MenuEntry { text, enabled: true, checked: None, kind, tip: String::new(), shortcut: "", is_name: false });
         self.entries.last_mut().expect("just added")
     }
 
@@ -90,14 +103,14 @@ impl<A> Menu<A> {
     }
 
     fn size(&self, ui: &Ui) -> Vec2 {
-        let widest = |get: fn(&MenuEntry<A>) -> &str| {
-            let widths = self.entries.iter().map(|entry| text::width(ui.painter(), get(entry), FONT).ceil());
-            widths.fold(0.0, f32::max)
+        let widest = |get: fn(&MenuEntry<A>) -> std::borrow::Cow<'_, str>| {
+            let words: Vec<_> = self.entries.iter().map(get).collect();
+            verbatim(|| words.iter().map(|words| text::width(ui.painter(), words, FONT).ceil()).fold(0.0, f32::max))
         };
-        let shortcut = widest(|entry| entry.shortcut);
+        let shortcut = widest(|entry| entry.shortcut.into());
         let room = if shortcut > 0.0 { shortcut + 20.0 } else { 0.0 };
         let height: f32 = self.entries.iter().map(MenuEntry::height).sum();
-        vec2(widest(|entry| &entry.text) + room + 34.0 + self.indent(), height + 6.0)
+        vec2(widest(MenuEntry::words) + room + 34.0 + self.indent(), height + 6.0)
     }
 
     fn indent(&self) -> f32 {
@@ -329,7 +342,7 @@ fn paint<A>(ui: &Ui, menu: &Menu<A>, rect: Rect, marked: Option<usize>, tops: &m
         }
         let color = if entry.enabled { s.text } else { s.muted };
         let label = Rect::from_min_max(pos2(row.min.x + 12.0 + indent, row.min.y), row.max);
-        text::label(painter, label, Align2::LEFT_CENTER, &entry.text, FONT, color);
+        text::finished(painter, label, Align2::LEFT_CENTER, &entry.words(), FONT, color);
         if !entry.shortcut.is_empty() {
             let right = Rect::from_min_max(row.min, pos2(row.max.x - 20.0, row.max.y));
             text::label(painter, right, Align2::RIGHT_CENTER, entry.shortcut, FONT, color);
@@ -497,8 +510,8 @@ pub fn tip(ui: &Ui, response: &Response, text: &str) {
     let now = ui.input(|input| input.time);
     let state = ui.data(|data| data.get_temp::<Hover>(slot)).filter(|hover| hover.id == response.id);
     let mut hover = state.unwrap_or(Hover { id: response.id, since: now, at: pointer, hidden: false });
-    let shown = now - hover.since >= DELAY && !hover.hidden;
-    if !shown && !hover.hidden && hover.at.distance(pointer) > 2.0 {
+    let rests = now - hover.since >= DELAY && !hover.hidden;
+    if !rests && !hover.hidden && hover.at.distance(pointer) > 2.0 {
         // Still moving, wait for a rest.
         hover.since = now;
         hover.at = pointer;
@@ -526,8 +539,10 @@ fn show_tip(ui: &Ui, text: &str) {
 
 fn draw_tip(ui: &Ui, at: Pos2, text: &str) {
     const FONT: Font = Font::regular(12.0);
-    let lines: Vec<&str> = text.lines().collect();
-    let width = lines.iter().map(|line| text::width(ui.painter(), line, FONT)).fold(0.0, f32::max).ceil();
+    let words = shown(text);
+    let lines: Vec<&str> = words.lines().collect();
+    let widths = lines.iter().map(|line| text::width(ui.painter(), line, FONT));
+    let width = verbatim(|| widths.fold(0.0, f32::max)).ceil();
     let size = vec2(width + 14.0, lines.len() as f32 * FONT.line_height() + 10.0);
     let screen = ui.ctx().content_rect();
     let mut corner = at + vec2(2.0, 20.0);
@@ -543,7 +558,7 @@ fn draw_tip(ui: &Ui, at: Pos2, text: &str) {
     framed(&painter, rect, s.solid_panel, s.line);
     for (index, line) in lines.iter().enumerate() {
         let top = rect.min.y + 5.0 + index as f32 * FONT.line_height();
-        text::label(&painter, area(rect.min.x + 7.0, top, width, 0.0), Align2::LEFT_TOP, line, FONT, s.text);
+        text::finished(&painter, area(rect.min.x + 7.0, top, width, 0.0), Align2::LEFT_TOP, line, FONT, s.text);
     }
 }
 

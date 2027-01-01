@@ -4,6 +4,7 @@ use egui::{Align2, Key, Rect, Ui, Vec2, pos2, vec2};
 
 use super::account_picker::AccountPicker;
 use super::{ButtonRow, Dialog, dialog_button, modern};
+use crate::core::language::shown;
 use crate::features::headless;
 use crate::ui::account_row::SMALL;
 use crate::ui::app::Core;
@@ -89,7 +90,7 @@ impl Dialog for AutoHide {
         text::label(ui.painter(), line(14.0, 17.0), Align2::LEFT_CENTER, TITLE, Font::bold(13.0), s.text);
         let hint = "These accounts' Roblox windows are hidden every time they open.\n\
             Ctrl / Shift to select multiple accounts.";
-        for (index, words) in hint.lines().enumerate() {
+        for (index, words) in shown(hint).lines().enumerate() {
             let place = line(39.0 + index as f32 * 15.0, 15.0);
             text::label(ui.painter(), place, Align2::LEFT_CENTER, words, SMALL, s.muted);
         }

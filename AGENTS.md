@@ -22,7 +22,8 @@ in the README). The port is the finished first step, now the user builds their o
 
 ## Rules
 
-- The user writes in Turkish; answer in Turkish. The program, code, comments and commits are in English.
+- The user writes in Turkish; answer in Turkish. Code, comments, commits and the log are in
+  English. The interface is English and Turkish, a new text needs both (`src/core/turkish.txt`).
 - Two interfaces, chosen at the first start and in Settings > General: Classic (the look of the original, do not change
   it without being asked) and Modern. New features have to fit into both. Classic stays the one that is marked at the
   first start, the user decided that.
