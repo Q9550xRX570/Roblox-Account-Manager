@@ -61,10 +61,21 @@ search). Friends, presence, connections and private servers need a cookie and we
 3. **Releases.** Signed updates, going back to the version before when the new one does not start, a list of changes. A
    signature for the exe costs money, without it Windows warns.
 4. **Same tools for everybody.** `rust-toolchain.toml`, updates of dependencies once a month, never just before a release.
-5. **Languages.** All texts are in the code. Collect them before there are more, then Turkish is possible.
+5. **Languages.** All texts are in the code, about 870 with 4,100 words. Collect them before there are more, then Turkish is
+   possible.
 
 ## Ideas for features, not decided
 
+- **Seven accounts in one server of Forsaken** (Place ID 18687417158, 9 players, private servers are not allowed there).
+  Today all of them get the Job ID of the emptiest server with room, and nobody looks where they end up. Wanted: look at
+  the presence of every account with its own cookie, send those that are somewhere else again, and take another server
+  when there is no room. The list of servers can be asked three times a minute (`x-ratelimit-limit: 3;w=60`), so it is no
+  way to check. Measured without an account: 200 servers had at most two players, a minute later at least 75 % of them
+  still had this room, after two minutes 65 %, after three 58 %.
+- **Less stutter with more than five games** on 6 GB of graphics memory. Nobody has measured the cause. First show the
+  graphics memory of every client (`GPU Process Memory` in the counters of Windows), then decide. "Boost Roblox RAM Limit"
+  can be a cause itself: every 15 seconds it pushes the memory of big clients out.
+- **Quick Sign-in** of Roblox, where another device confirms the login, as a way without the check in the browser.
 - **More for launch presets**: a place of their own in Modern.
 - **Take over accounts** from the folder of the original program.
 
