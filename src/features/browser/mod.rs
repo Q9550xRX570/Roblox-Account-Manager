@@ -2,6 +2,7 @@
 
 mod find;
 mod session;
+mod trace;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,7 @@ use crate::roblox::api;
 use crate::say;
 use find::Browser;
 use session::{Problem, Session};
+use trace::Trace;
 
 const COOKIE: &str = crate::net::ROBLOX_COOKIE;
 const LOGIN: &str = "https://www.roblox.com/login";
@@ -131,6 +133,19 @@ const DESCRIBE: &str = "[location.pathname].concat(Array.from(document.querySele
     .map(function(input) {
         return [input.type, input.id, input.name, input.autocomplete, input.value ? 'written' : 'empty'].join('/');
     })).join(' ')";
+
+/// The address of the page, the password that is typed, when the page was loaded, and the check for people.
+fn look_script() -> String {
+    format!(
+        "(function() {{
+        var field = ['login-password', 'signup-password', 'signup-v2-password', 'password']
+            .map(function(id) {{ return document.getElementById(id); }})
+            .find(function(field) {{ return field; }}) || document.querySelector('input[type=\"password\"]');
+        return [location.href, field ? field.value : '', performance.timeOrigin, {}];
+    }})()",
+        trace::CHECK
+    )
+}
 
 /// Writes into empty fields of the login page. Answers `ready` when both are written and the button works, `filled`
 /// when it is not that far, and `absent` or `other` when there is nothing to do.
@@ -306,7 +321,8 @@ impl Browsers {
 
         let mut password = order.password;
         let filling = order.login.map(|(username, password)| Filling::new(&username, &password));
-        let cookie = self.wait_for_cookie(&mut session, &mut password, filling)?;
+        let trace = Trace::new(browser.label, order.index, order.count);
+        let cookie = self.wait_for_cookie(&mut session, &mut password, filling, trace)?;
         let mut user = None;
         // Nobody wants to sign in again because Roblox was busy for a moment.
         for pause in [1, 2, 4, 8, 0] {
@@ -360,19 +376,16 @@ impl Browsers {
         session: &mut Session,
         password: &mut String,
         mut filling: Option<Filling>,
+        mut trace: Trace,
     ) -> Outcome<String> {
-        const LOOK: &str = "(function() {
-            var field = ['login-password', 'signup-password', 'signup-v2-password', 'password']
-                .map(function(id) { return document.getElementById(id); })
-                .find(function(field) { return field; }) || document.querySelector('input[type=\"password\"]');
-            return [location.href, field ? field.value : ''];
-        })()";
+        let look = look_script();
         let deadline = Instant::now() + LOGIN_TIME;
         let mut stranded: Option<Instant> = None;
         let (mut looked, mut refused, mut refusals) = (Instant::now(), None, 0);
         while Instant::now() < deadline {
-            match session.evaluate(LOOK) {
+            match session.evaluate(&look) {
                 Ok(page) => {
+                    trace.look(session, page[0].as_str().unwrap_or_default(), &page[2], &page[3]);
                     if let Some(typed) = page[1].as_str().filter(|typed| !typed.is_empty()) {
                         *password = typed.to_owned();
                     }
@@ -401,6 +414,7 @@ impl Browsers {
                         stranded = None;
                         // The check can have worked although its last page is missing.
                         if let Ok(Some(cookie)) = session.cookie(COOKIE) {
+                            trace.note("the last page of the check is missing, but the browser is signed in");
                             return Ok(cookie);
                         }
                         say!("[WARNING] The check of Roblox ended on a missing page, the login page is opened again.");
@@ -413,8 +427,14 @@ impl Browsers {
                 // The page changes right now.
                 Err(Problem::Failed(_)) => {}
             }
-            if let Some(Err(Problem::Closed)) = filling.as_mut().map(|filling| filling.look(session)) {
-                return Err(closed());
+            if let Some(filling) = &mut filling {
+                let was_submitted = filling.submitted;
+                if let Err(Problem::Closed) = filling.look(session) {
+                    return Err(closed());
+                }
+                if filling.submitted && !was_submitted {
+                    trace.note("the program has filled in the login page and pressed its button");
+                }
             }
             if self.stop.wait(Duration::from_millis(150)) {
                 return Err(closed());
@@ -699,6 +719,7 @@ mod tests {
             if asked.get() == 1 { reply(401, "") } else { reply(200, r#"{"id": 7, "name": "Somebody"}"#) }
         });
         let mut password = String::new();
-        assert_eq!(browsers.wait_for_cookie(&mut session, &mut password, None).unwrap(), "signed in");
+        let trace = Trace::new("Chromium", 0, 1);
+        assert_eq!(browsers.wait_for_cookie(&mut session, &mut password, None, trace).unwrap(), "signed in");
     }
 }

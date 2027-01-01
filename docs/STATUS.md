@@ -39,6 +39,16 @@ Keep this short: remove what is finished and settled, the history is in git.
 
 - No release is published. The updater looks at the releases of this repository, asset
   `RobloxAccountManager-v<version>.exe`, and needs a checksum.
+- The check "are you a person" of Roblox ends on a 404 page at many logins (`/tr/captcha_close?status=...`), seen by the
+  user with Add Account and with Bitwarden.
+  - Known: it is `/px/captcha_close`, the last page this check (HUMAN, before PerimeterX) has for browsers inside of apps.
+    Roblox takes `px` for a language. In the mode for apps the login page never hears the result, passed or not. People
+    had the same problem with usual browsers at the sign-up of Microsoft, which has the same check.
+  - Not known: what turns this mode on. The console shows it, in lines that begin with "Sign-in with"
+    (`features/browser/trace.rs`). The user sends them after a failed login.
+  - A browser with `--remote-debugging-port=0` tells every page that a program controls it (`navigator.webdriver`), the
+    same browser started by hand does not. Measured with Chromium. Do not hide this, and never get around the check.
+  - Until then the login page is opened and filled in again, the user presses the button.
 
 ## Not tested
 
@@ -58,8 +68,6 @@ Keep this short: remove what is finished and settled, the history is in git.
   Apple, has other names, there the fields are found by their place. The page itself was only seen in a picture.
   It is filled in until it stays, and sent once. The console says so when it does not work.
 - After a login by hand the account is added on whatever page Roblox shows next. Before only some pages counted.
-- The check "are you a person" of Roblox at a second login ended on a 404 page (`/tr/captcha_close`), seen by the user. The
-  login page is opened and filled in again then, the user presses the button. Not tried with Roblox. Never get around the check.
 - Video backgrounds (`src/platform/windows/video.rs`) and showing the window again from the tray, by a person on real
   Windows. Wine can not play the test video, the test in that file runs in GitHub Actions.
 - Backgrounds with a picture or video together with Modern.
