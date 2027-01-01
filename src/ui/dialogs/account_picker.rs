@@ -55,6 +55,11 @@ impl AccountPicker {
         self.selection.clear();
     }
 
+    /// Marks accounts that were chosen before.
+    pub fn choose(&mut self, names: &[String]) {
+        self.selection.set((0..self.accounts.len()).filter(|row| names.contains(&self.accounts[*row].username)));
+    }
+
     /// Names of the chosen accounts.
     pub fn chosen(&self) -> Vec<String> {
         self.selection.rows().map(|row| self.accounts[row].username.clone()).collect()

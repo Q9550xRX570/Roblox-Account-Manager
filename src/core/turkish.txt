@@ -518,6 +518,14 @@ Press Count: => Basma Sayısı:
 Interval (min): => Aralık (dk):
 Tooltip Size (%): => İpucu Boyutu (%):
 
+ACCOUNTS => HESAPLAR
+Only for Chosen Accounts => Yalnızca Seçilen Hesaplar
+The key is only pressed in the games of the accounts you choose, so the one you play with is not disturbed. => Tuşa yalnızca seçtiğin hesapların oyunlarında basılır, oynadığın hesap bölünmez.
+Choose Accounts => Hesap Seç
+Choose Accounts ({0} chosen) => Hesap Seç ({0} seçili)
+Accounts for Anti-AFK => Anti-AFK Hesapları
+A key is only pressed in the games of these accounts, the others are left alone. Ctrl / Shift to select multiple accounts. => Tuşa yalnızca bu hesapların oyunlarında basılır, diğerlerine dokunulmaz. Birkaç hesap seçmek için Ctrl / Shift.
+
 # Headless Manager
 Auto Hide is saved, but windows are only hidden while the Headless Manager is on.\n\nTurn on the Headless Manager now? => Hep Gizle kaydedildi ama pencereler yalnızca Gizli Pencereler açıkken gizlenir.\n\nGizli Pencereler şimdi açılsın mı?
 Headless Manager Is Off => Gizli Pencereler Kapalı

@@ -190,6 +190,7 @@ fn pages(stage: &mut Pictures) {
     stage.page_picture("page5", Page::Console);
 
     stage.page_picture("page2", Page::AntiAfk);
+    stage.dialog_picture("afk_accounts", App::ask_for_anti_afk_accounts);
     stage.app.pages.anti_afk.countdown = Some("Anti-AFK Maintenance in 30s".into());
     stage.settle();
     stage.save(WindowKey::MouseNote, "mouse_note");
@@ -532,7 +533,10 @@ fn modern(stage: &mut Pictures) {
     stage.page_picture("n_themes_changed", Page::Settings);
     stage.app.revert_theme();
     stage.app.pages.anti_afk.config.enabled = true;
+    stage.app.pages.anti_afk.config.only_chosen = true;
+    stage.app.pages.anti_afk.config.accounts = names.iter().take(3).cloned().collect();
     stage.page_picture("n_afk_on", Page::AntiAfk);
+    stage.dialog_picture("n_afk_accounts", App::ask_for_anti_afk_accounts);
     // The smallest window, and pages in their own one.
     stage.app.news(WindowKey::Main, WindowNews::Resized(vec2(900.0, 560.0)));
     for page in [Page::AutoRejoin, Page::AntiAfk, Page::MultiRoblox, Page::Headless, Page::Settings, Page::Console] {

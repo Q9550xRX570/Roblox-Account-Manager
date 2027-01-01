@@ -134,6 +134,7 @@ mod tests {
             |app| app.core.open(ColorPicker::new("Accent", Rgb(1, 2, 3), |_, _| {})),
             |app| app.core.open(Update::new(Release { version: "9.0.0".into(), notes: "- New".into() })),
             App::ask_for_auto_hide,
+            App::ask_for_anti_afk_accounts,
             App::ask_for_rejoin_accounts,
             |app| app.core.open(RejoinSetup::edit("A", &Config::default())),
             |app| {

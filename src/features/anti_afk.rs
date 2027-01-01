@@ -1,15 +1,19 @@
 //! Presses a key in every Roblox window from time to time, so nobody is kicked for idling.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use super::clients;
+use super::clients::{self, Owners};
 use super::headless::HeadlessManager;
+use crate::accounts::store::AccountStore;
 use crate::core::Settings;
 use crate::platform::keys::Press;
+use crate::platform::process::Identity;
 use crate::platform::screen::{self, Handle, WindowPlacement};
 use crate::say;
+use serde_json::Value;
 
 /// The last seconds before the keys are pressed are counted down.
 const COUNTDOWN: u64 = 30;
@@ -28,6 +32,9 @@ pub struct Config {
     pub countdown: bool,
     /// Percent.
     pub note_size: u32,
+    /// Leaves all clients alone that do not surely belong to one of `accounts`.
+    pub only_chosen: bool,
+    pub accounts: Vec<String>,
 }
 
 impl Config {
@@ -40,6 +47,12 @@ impl Config {
             minutes: settings.integer("anti_afk_interval", 10, 1..=120) as u64,
             countdown: settings.flag("anti_afk_tooltip_enabled", true),
             note_size: settings.integer("anti_afk_tooltip_size", 100, 50..=200) as u32,
+            only_chosen: settings.flag("anti_afk_only_chosen", false),
+            accounts: {
+                let names = settings.get("anti_afk_accounts");
+                let names = names.as_ref().and_then(Value::as_array).into_iter().flatten();
+                names.filter_map(Value::as_str).map(str::to_owned).collect()
+            },
         }
     }
 
@@ -50,7 +63,9 @@ impl Config {
             ("anti_afk_interval", self.minutes.into()),
             ("anti_afk_tooltip_enabled", self.countdown.into()),
             ("anti_afk_tooltip_size", self.note_size.into()),
-            ("anti_afk_enabled", serde_json::Value::from(self.enabled)),
+            ("anti_afk_only_chosen", self.only_chosen.into()),
+            ("anti_afk_accounts", self.accounts.clone().into()),
+            ("anti_afk_enabled", Value::from(self.enabled)),
         ];
         for (key, value) in values {
             if let Err(error) = settings.save(key, value) {
@@ -119,6 +134,8 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub struct AntiAfk {
+    store: Arc<AccountStore>,
+    owners: Arc<Owners>,
     headless: Arc<HeadlessManager>,
     /// Shows the countdown.
     note: Arc<dyn Fn(Option<String>) + Send + Sync>,
@@ -127,6 +144,8 @@ pub struct AntiAfk {
 
 struct Run {
     config: Config,
+    store: Arc<AccountStore>,
+    owners: Arc<Owners>,
     headless: Arc<HeadlessManager>,
     note: Arc<dyn Fn(Option<String>) + Send + Sync>,
     signal: Arc<Signal>,
@@ -143,18 +162,20 @@ struct Seen {
 
 impl AntiAfk {
     pub fn new(
+        store: Arc<AccountStore>,
+        owners: Arc<Owners>,
         headless: Arc<HeadlessManager>,
         note: impl Fn(Option<String>) + Send + Sync + 'static,
     ) -> Self {
-        Self { headless, note: Arc::new(note), worker: Mutex::default() }
+        Self { store, owners, headless, note: Arc::new(note), worker: Mutex::default() }
     }
 
     /// Starts to wait for the next time, also when it is already running.
     pub fn start(&self, config: Config) {
         self.stop();
         let signal = Arc::new(Signal::default());
-        let run =
-            Run { config, headless: self.headless.clone(), note: self.note.clone(), signal: signal.clone() };
+        let (store, owners, headless) = (self.store.clone(), self.owners.clone(), self.headless.clone());
+        let run = Run { config, store, owners, headless, note: self.note.clone(), signal: signal.clone() };
         match thread::Builder::new().name("anti-afk".into()).spawn(move || run.work()) {
             Ok(thread) => {
                 *lock(&self.worker) = Some((signal, thread));
@@ -191,6 +212,22 @@ impl AntiAfk {
 }
 
 impl Run {
+    /// The clients that get the key.
+    fn clients(&self) -> Vec<u32> {
+        let running = clients::running();
+        if !self.config.only_chosen {
+            return running.iter().map(|client| client.identity.pid).collect();
+        }
+        let accounts = self.config.accounts.iter().filter_map(|name| self.store.get(name));
+        let wanted: HashSet<String> = accounts.map(|account| account.user_id).filter(|id| !id.is_empty()).collect();
+        let owners = self.owners.known(&running);
+        // The client the user plays in must not get a key because of a guess.
+        let is_wanted = |client: &Identity| {
+            owners.get(client).is_some_and(|owner| wanted.contains(&owner.user_id) && owner.is_sure(*client))
+        };
+        running.iter().map(|client| client.identity).filter(is_wanted).map(|client| client.pid).collect()
+    }
+
     fn work(&self) {
         let pause = (self.config.minutes * 60).max(60);
         let (mut next, mut failed, mut tries) = (pause, Vec::new(), 0);
@@ -225,7 +262,7 @@ impl Run {
             }
         }
         // Nobody has to be warned when no window will come to the front.
-        let is_shown = self.config.countdown && !clients::running().is_empty();
+        let is_shown = self.config.countdown && !self.clients().is_empty();
         for left in (1..=countdown).rev() {
             if is_shown {
                 (self.note)(Some(format!("Anti-AFK Maintenance in {left}s")));
@@ -242,10 +279,10 @@ impl Run {
     /// Presses the key in the clients of `only`, or in all of them without a list.
     /// Returns the ones where it did not work.
     fn press_in_clients(&self, only: &[u32]) -> Vec<u32> {
-        let mut pids: Vec<u32> = clients::running().iter().map(|client| client.identity.pid).collect();
+        let mut pids = self.clients();
         pids.retain(|pid| only.is_empty() || only.contains(pid));
         if pids.is_empty() {
-            say!("[Anti-AFK] No Roblox processes found");
+            say!("[Anti-AFK] No Roblox clients to press a key in");
             return pids;
         }
         let windows = screen::windows_of(&pids);
@@ -361,16 +398,15 @@ fn focus(window: Handle) -> bool {
 mod tests {
     use super::*;
     use crate::accounts::store::testing::store;
-    use crate::features::clients::Owners;
     use crate::platform::fake::World;
 
     fn run(folder: &std::path::Path, key: &str) -> Run {
         let store = store(folder);
         let owners = Arc::new(Owners::new(store.clone()));
-        let headless = Arc::new(HeadlessManager::new(store, owners, Settings::new(folder), || {}));
+        let headless = Arc::new(HeadlessManager::new(store.clone(), owners.clone(), Settings::new(folder), || {}));
         let mut config = Config::load(&Settings::new(folder));
         (config.key, config.press_count) = (key.into(), 2);
-        Run { config, headless, note: Arc::new(|_| {}), signal: Arc::default() }
+        Run { config, store, owners, headless, note: Arc::new(|_| {}), signal: Arc::default() }
     }
 
     #[test]
@@ -400,6 +436,34 @@ mod tests {
         world.shy(first, false);
         assert!(run.press_in_clients(&[1]).is_empty());
         assert_eq!(world.inputs()[12..], pressed(first));
+    }
+
+    #[test]
+    fn only_chosen_accounts_get_the_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let world = World::new(folder.path());
+        let mut run = run(folder.path(), "space");
+        (run.config.only_chosen, run.config.accounts) = (true, vec!["A".into(), "gone".into()]);
+        for (pid, user) in [(1, 11), (2, 22), (3, 99)] {
+            world.start(pid, 1000.0 * f64::from(pid), "");
+            world.log(1000 * i64::from(pid) + 1, &format!("log{pid}"), &format!("userid:{user},"));
+        }
+        let windows = [1, 2, 3].map(|pid| world.window(pid, "Roblox"));
+        // While it is only a guess who plays where, nobody gets the key.
+        assert!(run.press_in_clients(&[]).is_empty() && world.inputs().is_empty());
+        (1..=3).for_each(|pid| world.keep_open(pid, &format!("log{pid}")));
+        assert!(run.press_in_clients(&[]).is_empty());
+        assert_eq!(world.inputs().len(), 4);
+        assert!(world.inputs().iter().all(|(window, ..)| *window == Some(windows[0])));
+        // Nobody is chosen: nothing happens, and nothing is tried again.
+        run.config.accounts.clear();
+        assert!(run.press_in_clients(&[]).is_empty());
+        assert_eq!(world.inputs().len(), 4);
+
+        let settings = Settings::new(folder.path());
+        let config = Config { only_chosen: true, accounts: vec!["A".into()], ..Config::load(&settings) };
+        config.save(&settings);
+        assert_eq!(Config::load(&settings), config);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 mod account_picker;
 mod accounts;
+mod anti_afk;
 mod auto_hide;
 mod auto_rejoin;
 mod bitwarden;
@@ -22,6 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use egui::{Align2, Key, Rect, Sense, Ui, Vec2, pos2, vec2};
 
 pub use accounts::{ImportCookies, ImportPasswords, Javascript, Note};
+pub use anti_afk::AntiAfkAccounts;
 pub use auto_hide::AutoHide;
 pub use auto_rejoin::RejoinSetup;
 pub use bitwarden::BitwardenLogins;

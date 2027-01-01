@@ -17,6 +17,9 @@ use crate::ui::widgets::{CheckBox, NumberField, area, button};
 const RECORDING: &str = "anti-afk";
 const ABOUT: &str = "Automatically sends key presses to all Roblox windows at set intervals to prevent AFK kicks.";
 
+const ONLY: &str = "Only for Chosen Accounts";
+const ONLY_HINT: &str = "The key is only pressed in the games of the accounts you choose, so the one you play with is not disturbed.";
+
 pub struct AntiAfkPage {
     pub config: Config,
     /// What the worker wants to show next to the mouse.
@@ -98,6 +101,15 @@ impl AntiAfkPage {
             let hint = "Roblox disconnects after 20 minutes without input.";
             self.config.minutes = number(form, "Interval", hint, field, self.config.minutes as f64) as u64;
 
+            form.section("ACCOUNTS");
+            if let Some(on) = form.check_box(ONLY, self.config.only_chosen, true, ONLY_HINT) {
+                self.set_only_chosen(form.core, on);
+            }
+            let caption = self.choose_caption();
+            if form.wide_button(&caption, |button| button.id("choose accounts")).clicked() {
+                form.core.act(App::ask_for_anti_afk_accounts);
+            }
+
             form.section("TOOLTIP");
             let hint = "Announces the key presses next to the mouse.";
             if let Some(on) = form.check_box("Show countdown tooltip", self.config.countdown, true, hint) {
@@ -171,6 +183,34 @@ impl AntiAfkPage {
         let place = label(340.0, 38.0, "Tooltip Size (%):")(60.0, 38.0);
         NumberField::new("size", 50.0..=200.0).step(10.0).boxed(0.0).show(ui, place, &mut size);
         self.config.note_size = size as u32;
+
+        let mut only = self.config.only_chosen;
+        CheckBox::new(ONLY).color(s.muted).hint(ONLY_HINT).show(ui, line(388.0, 15.0), &mut only);
+        if only != self.config.only_chosen {
+            self.set_only_chosen(core, only);
+        }
+        let caption = self.choose_caption();
+        let choose = button(&caption).id("choose accounts").padding(12.0);
+        let size = choose.width(&painter);
+        if choose.show(ui, area(left, line(412.0, 0.0).min.y, size, 36.0)).clicked() {
+            core.act(App::ask_for_anti_afk_accounts);
+        }
+    }
+
+    /// Without any chosen account they are asked for first, the setting follows with them.
+    fn set_only_chosen(&mut self, core: &mut Core, on: bool) {
+        if on && self.config.accounts.is_empty() {
+            core.act(App::ask_for_anti_afk_accounts);
+        } else {
+            self.config.only_chosen = on;
+        }
+    }
+
+    fn choose_caption(&self) -> String {
+        match self.config.accounts.len() {
+            0 => "Choose Accounts".into(),
+            count => format!("Choose Accounts ({count} chosen)"),
+        }
     }
 
     /// Returns whether the next key or mouse button is taken.

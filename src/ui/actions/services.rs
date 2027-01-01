@@ -6,7 +6,7 @@ use crate::roblox::launch;
 use crate::say;
 use crate::ui::actions::tray;
 use crate::ui::app::App;
-use crate::ui::dialogs::AutoHide;
+use crate::ui::dialogs::{AntiAfkAccounts, AutoHide};
 
 const INSTALLER_FIX: &str = "roblox_installer_fix";
 
@@ -82,6 +82,11 @@ impl App {
         let config = self.pages.anti_afk.config.clone();
         config.save(&self.core.settings);
         if config.enabled { self.core.anti_afk.start(config) } else { self.core.anti_afk.stop() }
+    }
+
+    pub fn ask_for_anti_afk_accounts(&mut self) {
+        let dialog = AntiAfkAccounts::new(&self.core, &self.pages.anti_afk.config.accounts);
+        self.core.open(dialog);
     }
 
     pub fn set_headless_manager(&mut self, on: bool) {

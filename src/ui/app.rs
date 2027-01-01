@@ -328,7 +328,7 @@ impl App {
             windows.refresh();
         });
         let headless = Arc::new(headless);
-        let anti_afk = AntiAfk::new(headless.clone(), move |text| {
+        let anti_afk = AntiAfk::new(store.clone(), owners.clone(), headless.clone(), move |text| {
             note.post(move |app| app.pages.anti_afk.countdown = text);
         });
         let mut auto_rejoin = AutoRejoin::open(

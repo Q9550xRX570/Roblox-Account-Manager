@@ -29,6 +29,7 @@ Keep this short: remove what is finished and settled, the history is in git.
   their menu. Written before each launch, when the values change after the last client had ten seconds to read them.
 - Automatic backup (Settings > Misc): once a day when the accounts have changed, to a chosen folder, the newest five that it
   made itself are kept. Its password is protected by the Windows account (DPAPI) in `auto_backup.json`.
+- Anti-AFK can be limited to chosen accounts. It still brings their windows to the front for a moment.
 - Schedule (menu of the button that joins): presets start and end at times on chosen days while the program is open. Up to
   ten minutes late after the computer was asleep. Only clients are closed that the schedule started since the program is open.
 - Presets start from the menu of the icon next to the clock and from shortcuts on the desktop (`--preset <name>`). When the

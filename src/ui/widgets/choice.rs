@@ -50,6 +50,11 @@ impl<'a> CheckBox<'a> {
         self
     }
 
+    pub fn hint(mut self, hint: &'a str) -> Self {
+        self.tip = hint;
+        self
+    }
+
     /// Returns whether the user changed it.
     pub fn show(self, ui: &Ui, rect: Rect, checked: &mut bool) -> bool {
         let response = interact(ui, rect, self.caption, self.font, self.enabled);
