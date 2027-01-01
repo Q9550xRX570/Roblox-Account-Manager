@@ -266,11 +266,16 @@ impl HeadlessManager {
     /// Looks for new clients and hides those that should be.
     fn scan(&self) {
         let running = clients::recent();
-        let owners = self.owners.of(&running);
+        let owners = self.owners.known(&running);
         let accounts = self.store.accounts();
         let mut found = Vec::new();
+        let mut sure = HashSet::new();
         for client in &running {
-            let Some(user_id) = owners.get(&client.identity.pid) else { continue };
+            let Some(owner) = owners.get(&client.identity) else { continue };
+            let user_id = &owner.user_id;
+            if owner.is_sure(client.identity) {
+                sure.insert(client.identity.pid);
+            }
             let saved = accounts.iter().find(|account| account.user_id == *user_id);
             let (username, note) = match saved {
                 Some(account) => (account.username.clone(), account.note.trim().to_owned()),
@@ -298,7 +303,8 @@ impl HeadlessManager {
                 client.own.clone_from(&known.own);
             }
             let automatic = state.auto_hide.contains(&client.username.to_lowercase());
-            if automatic && !client.hidden && !client.kept {
+            // The client of somebody else must not disappear because of a guess.
+            if automatic && !client.hidden && !client.kept && sure.contains(&client.identity.pid) {
                 client.hidden = true;
                 say!("[INFO] Headless Manager auto-hid {} (PID {}).", client.username, client.identity.pid);
                 client.hide();
@@ -361,6 +367,26 @@ mod tests {
         manager.stop();
         assert!(world.is_visible(own));
         assert!(!manager.is_on());
+    }
+
+    #[test]
+    fn a_guess_does_not_hide_a_window() {
+        let folder = tempfile::tempdir().unwrap();
+        let world = World::new(folder.path());
+        let store = store(folder.path());
+        let owners = Arc::new(Owners::new(store.clone()));
+        let manager = Arc::new(HeadlessManager::new(store, owners, Settings::new(folder.path()), || {}));
+        let auto_hide = HashSet::from(["a".to_owned()]);
+        *lock(&manager.state) = Some(State { clients: Vec::new(), auto_hide, stop: StopGuard::default() });
+        let now = chrono::Utc::now().timestamp();
+        world.start(1, now as f64 - 2.0, "");
+        world.log(now - 1, "a", "userid:11,");
+        let window = world.window(1, "Roblox");
+        manager.scan();
+        assert!(world.is_visible(window) && manager.clients().len() == 1);
+        world.keep_open(1, "a");
+        manager.scan();
+        assert!(!world.is_visible(window));
     }
 
     #[test]

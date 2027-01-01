@@ -14,8 +14,8 @@ use crate::accounts::store::AccountStore;
 use crate::core::paths;
 use crate::platform::process::{self, CLIENT, Identity, Running};
 
-/// How old an answer of [`recent`] can be.
-const FRESH: Duration = Duration::from_millis(400);
+/// How old an answer of [`recent`] can be. Every test has its own clients.
+const FRESH: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 400 });
 /// A client writes its log file soon after the start.
 const LOG_DELAY: i64 = 60;
 
@@ -180,6 +180,20 @@ pub struct Owner {
     log: Option<PathBuf>,
 }
 
+impl Owner {
+    /// Whether the client can be closed or hidden because of this. The time of a log is only enough when no other log
+    /// can follow any more, the one of this client can be late.
+    pub fn is_sure(&self, client: Identity) -> bool {
+        self.evidence >= Evidence::OpenLog || self.evidence == Evidence::Time && !can_get_log(client)
+    }
+}
+
+/// Whether a client is so young that its log may still be missing.
+fn can_get_log(client: Identity) -> bool {
+    let now = chrono::Utc::now().timestamp_millis() as f64 / 1e3;
+    (0.0..=LOG_DELAY as f64).contains(&(now - client.started()))
+}
+
 /// Remembers which user plays in which client.
 pub struct Owners {
     store: Arc<AccountStore>,
@@ -242,12 +256,19 @@ impl Owners {
         known.clone()
     }
 
-    /// The running clients of a user, oldest first.
+    /// The running clients that surely belong to a user, oldest first.
     pub fn clients_of(&self, user_id: &str) -> Vec<Identity> {
         let clients = running();
-        let owners = self.of(&clients);
+        let owners = self.known(&clients);
         let own = clients.iter().map(|client| client.identity);
-        own.filter(|identity| owners.get(&identity.pid).is_some_and(|owner| owner == user_id)).collect()
+        own.filter(|client| owners.get(client).is_some_and(|owner| owner.user_id == user_id && owner.is_sure(*client)))
+            .collect()
+    }
+
+    /// Whether a new client looks like the one of a user, which will be sure in a moment.
+    pub fn is_guessing(&self, user_id: &str) -> bool {
+        let owners = self.known(&running());
+        owners.iter().any(|(client, owner)| owner.user_id == user_id && !owner.is_sure(*client) && can_get_log(*client))
     }
 }
 
@@ -331,6 +352,24 @@ mod tests {
         let third = world.start(3, 1010.0, "");
         world.log(1012, "c", "userid:33,");
         assert_eq!(evidence(&owners, third), Evidence::Time);
+        assert_eq!(owners.clients_of("33"), [third]);
+    }
+
+    #[test]
+    fn a_guess_does_not_make_a_client_own() {
+        let folder = tempfile::tempdir().unwrap();
+        let world = fake::World::new(folder.path());
+        let owners = Owners::new(store(folder.path()));
+        let now = chrono::Utc::now().timestamp();
+        // The log of a client that has ended already, the one of the new client is not there yet.
+        let client = world.start(1, now as f64 - 2.0, "");
+        world.log(now - 1, "a", "userid:11,");
+        assert_eq!(owners.of(&running())[&1], "11");
+        assert!(owners.clients_of("11").is_empty() && owners.is_guessing("11") && !owners.is_guessing("22"));
+        world.log(now, "b", "userid:22,");
+        world.keep_open(1, "b");
+        assert_eq!(owners.clients_of("22"), [client]);
+        assert!(!owners.is_guessing("11") && !owners.is_guessing("22"));
     }
 
     #[test]

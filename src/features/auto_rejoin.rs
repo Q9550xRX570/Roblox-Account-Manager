@@ -490,7 +490,7 @@ impl<'a> Run<'a> {
             };
             unknown = 0;
             // Roblox can need longer to start than a launch waits, and the user can be faster than the next one.
-            if !self.is_running() && self.adopt() {
+            if !self.is_running() && self.adopt()? {
                 misses = 0;
                 continue;
             }
@@ -528,7 +528,7 @@ impl<'a> Run<'a> {
             while !self.can_launch() {
                 self.pause()?;
             }
-            if self.adopt() || self.launch(&next)? {
+            if self.adopt()? || self.launch(&next)? {
                 target = next;
                 self.log("Rejoin successful");
                 let time = chrono::Local::now().format("%H:%M").to_string();
@@ -595,7 +595,7 @@ impl<'a> Run<'a> {
                 self.pause()?;
                 continue;
             };
-            if self.adopt() {
+            if self.adopt()? {
                 return Ok(target);
             }
             self.status(format!("Launching... ({})", config.label()));
@@ -735,12 +735,16 @@ impl<'a> Run<'a> {
     }
 
     /// Follows a client that runs already.
-    fn adopt(&mut self) -> bool {
+    fn adopt(&mut self) -> Result<bool, End> {
+        // One that was started outside of this program tells a moment later who plays.
+        while self.service.owners.is_guessing(&self.user_id) {
+            self.wait(1.0)?;
+        }
         let found = self.service.owners.clients_of(&self.user_id);
-        let Some(client) = found.last() else { return false };
+        let Some(client) = found.last() else { return Ok(false) };
         self.log(format!("Adopted existing PID {} for user {}", client.pid, self.user_id));
         self.clients = found;
-        true
+        Ok(true)
     }
 
     fn is_running(&self) -> bool {
@@ -840,9 +844,12 @@ impl<'a> Run<'a> {
         while start.elapsed() < seconds(30.0) {
             self.wait(0.5)?;
             let clients = clients::running();
-            let owners = self.service.owners.of(&clients);
+            let owners = self.service.owners.known(&clients);
+            // At the end a guess is better than nothing, the client was started here after all.
+            let is_last = start.elapsed() >= seconds(25.0);
             let is_own = |client: &Identity| {
-                owners.get(&client.pid) == Some(&self.user_id)
+                let owner = owners.get(client).filter(|owner| owner.user_id == self.user_id);
+                owner.is_some_and(|owner| is_last || owner.is_sure(*client))
                     || tracker.is_some() && clients::tracker(client.pid) == tracker
             };
             let own: Vec<Identity> = clients
@@ -1208,6 +1215,28 @@ mod tests {
     }
 
     #[test]
+    fn a_client_of_somebody_else_is_not_closed_because_of_a_guess() {
+        let setup = setup();
+        let worker = worker(place());
+        let mut run = run(&setup, &worker);
+        // Somebody starts another account by hand. Its log is still missing, and an older one names this account.
+        setup.world.start(1, now() - 2.0, "");
+        setup.world.log(now() as i64 - 1, "a", "userid:33,");
+        assert!(matches!(run.close_clients(), Ok(true)));
+        assert!(setup.world.ended().is_empty());
+        let service = setup.service.clone();
+        let logs = thread::spawn(move || {
+            assert!(service.owners.is_guessing("33"));
+            thread::sleep(Duration::from_millis(50));
+            fake::write_log(now() as i64, "b", "userid:44,");
+            fake::keep_open(1, "b");
+        });
+        assert!(matches!(run.adopt(), Ok(false)));
+        logs.join().unwrap();
+        assert!(run.clients.is_empty());
+    }
+
+    #[test]
     fn clients_are_closed_before_the_next_launch() {
         let setup = setup();
         let worker = worker(place());
@@ -1215,6 +1244,7 @@ mod tests {
         let first = setup.world.start(1, 5000.0, "");
         setup.world.start(2, 5100.0, "");
         setup.world.log(5101, "b", "userid:33,");
+        setup.world.keep_open(2, "b");
         run.clients = vec![first];
         assert!(matches!(run.close_clients(), Ok(true)));
         assert_eq!(setup.world.ended(), [1, 2]);

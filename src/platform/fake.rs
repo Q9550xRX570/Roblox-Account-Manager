@@ -76,7 +76,6 @@ fn state() -> MutexGuard<'static, State> {
 }
 
 pub struct World {
-    logs: PathBuf,
     _turn: MutexGuard<'static, ()>,
 }
 
@@ -85,8 +84,8 @@ impl World {
         let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let logs = folder.join("logs");
         fs::create_dir_all(&logs).unwrap();
-        *state() = State { logs: Some(logs.clone()), ..State::default() };
-        Self { logs, _turn: turn }
+        *state() = State { logs: Some(logs), ..State::default() };
+        Self { _turn: turn }
     }
 
     /// Starts a client, `time` is in seconds since 1970.
@@ -143,10 +142,7 @@ impl World {
 
     /// Lets a program keep its log open.
     pub fn keep_open(&self, pid: u32, log: &str) {
-        let mut state = state();
-        let files = fs::read_dir(&self.logs).unwrap().flatten().map(|entry| entry.path());
-        let path = files.into_iter().find(|path| path.to_string_lossy().contains(&format!("_{log}_last"))).unwrap();
-        state.file_users.push((path, pid));
+        keep_open(pid, log);
     }
 
     fn change(&self, pid: u32, change: impl FnOnce(&mut Program)) {
@@ -171,8 +167,7 @@ impl World {
     }
 
     pub fn log(&self, time: i64, name: &str, text: &str) {
-        let stamp = DateTime::from_timestamp(time, 0).unwrap().format("%Y%m%dT%H%M%SZ");
-        fs::write(self.logs.join(format!("0.1_{stamp}_Player_{name}_last.log")), text).unwrap();
+        write_log(time, name, text);
     }
 
     /// From now on Roblox works: opening a link starts a client. The first one gets `pid`.
@@ -229,6 +224,18 @@ pub fn start(pid: u32, time: f64, line: &str) -> Identity {
     let program = Program { running, line: line.to_owned(), description: None, stuck: false };
     state().programs.push(program);
     running.identity
+}
+
+pub fn write_log(time: i64, name: &str, text: &str) {
+    let stamp = DateTime::from_timestamp(time, 0).unwrap().format("%Y%m%dT%H%M%SZ");
+    fs::write(logs().unwrap().join(format!("0.1_{stamp}_Player_{name}_last.log")), text).unwrap();
+}
+
+/// Lets a program keep its log open.
+pub fn keep_open(pid: u32, log: &str) {
+    let files = fs::read_dir(logs().unwrap()).unwrap().flatten().map(|entry| entry.path());
+    let path = files.into_iter().find(|path| path.to_string_lossy().contains(&format!("_{log}_last"))).unwrap();
+    state().file_users.push((path, pid));
 }
 
 pub fn logs() -> Option<PathBuf> {
