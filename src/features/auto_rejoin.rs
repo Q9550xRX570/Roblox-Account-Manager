@@ -31,6 +31,10 @@ const TEST_PAGES: [&str; 2] =
 /// After so many checks without an answer the user is told.
 const SILENT_CHECKS: u32 = 3;
 
+/// So many seconds a client has for the way into its game. Roblox shows the game only at the end of it, and next to
+/// other clients that can take long.
+const LOADING: f64 = 90.0;
+
 /// How an account is watched.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -362,6 +366,7 @@ pub fn connectivity_pages(settings: &Settings) -> Vec<String> {
 struct End;
 
 enum Check {
+    /// Or still on the way.
     InGame,
     /// `server` is where the account is instead.
     Gone { server: String },
@@ -484,6 +489,11 @@ impl<'a> Run<'a> {
                 Check::Gone { server } => server,
             };
             unknown = 0;
+            // Roblox can need longer to start than a launch waits, and the user can be faster than the next one.
+            if !self.is_running() && self.adopt() {
+                misses = 0;
+                continue;
+            }
             // While a game moves the account to another server, one check can fail.
             misses += 1;
             if misses < 2 {
@@ -733,13 +743,24 @@ impl<'a> Run<'a> {
         true
     }
 
+    fn is_running(&self) -> bool {
+        self.clients.last().is_some_and(|client| clients::is_running(*client))
+    }
+
+    fn is_loading(&self) -> bool {
+        let now = chrono::Utc::now().timestamp_micros() as f64 / 1e6;
+        let limit = seconds(LOADING).as_secs_f64();
+        // The clock of the computer can be set back.
+        self.clients.last().is_some_and(|client| (0.0..limit).contains(&(now - client.started())))
+    }
+
     fn check(&self, target: &Destination) -> Result<Check, End> {
         let gone = |server: Option<String>| Check::Gone { server: server.unwrap_or_default() };
-        if !self.clients.last().is_some_and(|client| clients::is_running(*client)) {
+        if !self.is_running() {
             return Ok(gone(None));
         }
         let config = self.config();
-        if !config.check_presence {
+        if !config.check_presence || self.is_loading() {
             return Ok(Check::InGame);
         }
         let presence = match self.presence(self.user_id.parse().unwrap_or_default())? {
@@ -978,12 +999,16 @@ mod tests {
             }
         };
         assert_eq!(check(in_game(10, "s"), &run), "gone ");
-        run.clients = vec![setup.world.start(1, now(), "")];
+        run.clients = vec![setup.world.start(1, 5000.0, "")];
         assert_eq!(check(in_game(10, "s"), &run), "in game");
         assert_eq!(check(in_game(99, "s"), &run), "in game");
         let elsewhere = json!({"userPresenceType": 2, "placeId": 99, "rootPlaceId": 99, "gameId": "s"});
         assert_eq!(check(elsewhere, &run), "gone s");
         assert_eq!(check(json!({"userPresenceType": 1}), &run), "gone ");
+        run.clients = vec![setup.world.start(2, now(), "")];
+        assert_eq!(check(json!({"userPresenceType": 1}), &run), "in game", "it is still loading");
+        run.clients = vec![setup.world.start(3, now() + 3600.0, "")];
+        assert_eq!(check(json!({"userPresenceType": 1}), &run), "gone ", "the clock was wrong");
         set(|_| reply(500, ""));
         assert!(matches!(run.check(&target), Ok(Check::Unknown(Unanswered::NoAnswer))));
     }
@@ -993,7 +1018,7 @@ mod tests {
         let setup = setup();
         let worker = worker(place());
         let mut run = run(&setup, &worker);
-        run.clients = vec![setup.world.start(1, now(), "")];
+        run.clients = vec![setup.world.start(1, 5000.0, "")];
         set(|request| {
             if request.url.contains("logout") {
                 return reply_with(403, "x-csrf-token", "t");
@@ -1028,7 +1053,7 @@ mod tests {
             let target = run.destination("old".into()).ok().unwrap().unwrap();
             assert_eq!((target.place_id.as_str(), target.job_id.as_str()), (place, server));
         }
-        run.clients = vec![setup.world.start(1, now(), "")];
+        run.clients = vec![setup.world.start(1, 5000.0, "")];
         let target = |server: &str| Destination { place_id: "10".into(), job_id: server.into(), ..Destination::default() };
         presences(&[in_game(10, "first")]);
         assert!(matches!(run.check(&target("first")), Ok(Check::InGame)));
@@ -1094,6 +1119,92 @@ mod tests {
         let links = setup.world.links();
         assert_eq!(links.len(), 2);
         assert!(links.iter().all(|link| link.contains("&placeId=10&")));
+    }
+
+    /// Lets launches work. An account is in its game when its client has run for so many seconds.
+    fn load_for(time: f64) {
+        set(move |request| match request.url.as_str() {
+            url if url.contains("logout") => reply_with(403, "x-csrf-token", "t"),
+            url if url.contains("authenticated") => reply(200, "{}"),
+            url if url.contains("authentication-ticket") => {
+                let has_token = request.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("x-csrf-token"));
+                let (status, name) = if has_token { (200, "rbx-authentication-ticket") } else { (403, "x-csrf-token") };
+                reply_with(status, name, "T")
+            }
+            _ => {
+                let clients = fake::processes(&[]);
+                let age = clients.last().map_or(0.0, |client| now() - client.identity.started());
+                let is_there = age >= seconds(time).as_secs_f64();
+                let answer = if is_there { in_game(10, "s") } else { json!({"userPresenceType": 1}) };
+                reply(200, &json!({"userPresences": [answer]}).to_string())
+            }
+        });
+    }
+
+    #[test]
+    fn a_game_that_loads_slowly_is_not_closed() {
+        let setup = setup();
+        setup.world.install_roblox(100);
+        load_for(60.0);
+        let worker = Arc::new(worker(place()));
+        let other = worker.clone();
+        let stopper = thread::spawn(move || {
+            thread::sleep(seconds(200.0));
+            other.stop.stop();
+        });
+        assert!(run(&setup, &worker).follow().is_err());
+        stopper.join().unwrap();
+        assert!(setup.world.ended().is_empty());
+        assert_eq!(setup.world.links().len(), 1);
+    }
+
+    #[test]
+    fn a_game_that_never_loads_is_started_again() {
+        let setup = setup();
+        setup.world.install_roblox(100);
+        load_for(f64::from(u32::MAX));
+        let worker = Arc::new(worker(place()));
+        let other = worker.clone();
+        let started = Instant::now();
+        let stopper = thread::spawn(move || {
+            while fake::processes(&[]).iter().all(|client| client.identity.pid != 101) {
+                assert!(started.elapsed() < Duration::from_secs(10));
+                thread::sleep(Duration::from_millis(5));
+            }
+            other.stop.stop();
+            started.elapsed()
+        });
+        assert!(run(&setup, &worker).follow().is_err());
+        assert!(stopper.join().unwrap() > seconds(LOADING));
+        assert_eq!(setup.world.ended(), [100]);
+    }
+
+    #[test]
+    fn a_client_that_comes_later_is_adopted() {
+        let setup = setup();
+        setup.world.start(7, 5000.0, "");
+        setup.world.log(5001, "a", "userid:33,");
+        setup.world.log(6001, "b", "userid:33,");
+        presences(&[in_game(10, "s")]);
+        let worker = Arc::new(worker(place()));
+        let other = worker.clone();
+        let user = thread::spawn(move || {
+            let start = Instant::now();
+            while !lock(&other.status).starts_with("ACTIVE") {
+                assert!(start.elapsed() < Duration::from_secs(10));
+                thread::sleep(Duration::from_millis(2));
+            }
+            fake::kill_process(7).unwrap();
+            let second = fake::start(8, 6000.0, "");
+            thread::sleep(seconds(60.0));
+            other.stop.stop();
+            second
+        });
+        let mut run = run(&setup, &worker);
+        assert!(run.follow().is_err());
+        assert_eq!(run.clients, [user.join().unwrap()]);
+        assert_eq!(setup.world.ended(), [7], "the new client stays");
+        assert!(setup.world.links().is_empty());
     }
 
     #[test]
