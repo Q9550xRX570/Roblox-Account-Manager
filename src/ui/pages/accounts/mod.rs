@@ -38,6 +38,8 @@ const TICK_TIP: &str = "Show a box at every account, a click adds it to the sele
 const TICK_ROOM: f32 = 22.0;
 /// The Discord server of this program. The logo is only shown when there is one.
 const DISCORD: Option<&str> = None;
+/// Favorites in the menu of the heart. More would not fit into small windows.
+const MOST_FAVORITES: usize = 15;
 
 /// What a row of the list shows.
 #[derive(Clone, Debug)]
@@ -112,7 +114,7 @@ pub struct AccountsPage {
     game_name: String,
 
     recent: Vec<Game>,
-    recent_key: Option<(u64, i64)>,
+    recent_key: Option<(u64, u64, i64)>,
     recent_selected: Option<usize>,
 
     /// Accounts that play right now.
@@ -820,7 +822,7 @@ impl AccountsPage {
             }
             muted(ui, at(134.0, 15.0), "Joins the game this user is in");
         } else {
-            muted(ui, at(35.0, 15.0), &self.game_name);
+            muted(ui, at(35.0, 15.0), &self.current_game(core));
             muted(ui, at(58.0, 26.0), "Place ID");
             self.game_fields(core, ui, rect);
         }
@@ -890,6 +892,10 @@ impl AccountsPage {
         if search.clicked() {
             core.act(App::open_games_selector);
         }
+        let heart = small(62.0).min + vec2(-20.0, 6.0);
+        if self.heart(core, ui, heart) {
+            core.open_menu(heart + vec2(-6.0, 22.0), self.favorites_menu(core));
+        }
 
         let field = Field::new("place", &mut self.place_id).placeholder("e.g. 10449761463").indent(14.0);
         field.show(ui, at(92.0, 34.0));
@@ -925,13 +931,56 @@ impl AccountsPage {
         if self.game_of.as_ref() != Some(inputs) {
             return;
         }
-        self.game_name = match name {
-            Some(name) if name.chars().count() > 28 => {
-                format!("Current: {}..", name.chars().take(26).collect::<String>())
-            }
-            Some(name) => format!("Current: {name}"),
-            None => String::new(),
-        };
+        self.game_name = name.map(current).unwrap_or_default();
+    }
+
+    /// The name of the game in the boxes. The one of the user counts more than the one on Roblox.
+    fn current_game(&self, core: &Core) -> String {
+        match core.favorites.find(&self.place_id, &self.private_server) {
+            Some(game) if !game.custom_name.is_empty() => current(&game.custom_name),
+            _ => self.game_name.clone(),
+        }
+    }
+
+    /// The icon that opens the favorites. It has a color when the game in the boxes is one. Returns whether it was
+    /// clicked.
+    fn heart(&self, core: &Core, ui: &Ui, corner: Pos2) -> bool {
+        let place = Rect::from_min_size(corner, vec2(14.0, 14.0));
+        let response = ui.interact(place.expand(4.0), ui.scope_id().with("favorites"), Sense::click());
+        let s = style();
+        let is_favorite = core.favorites.find(&self.place_id, &self.private_server).is_some();
+        let color = if is_favorite { s.accent_text } else { s.muted };
+        Icon::Heart.paint(ui.painter(), place.min, 14.0, if response.hovered() { s.text } else { color });
+        tip(ui, &response, "Favorites");
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        response.clicked()
+    }
+
+    /// Fills in a favorite, or makes one of the game in the boxes.
+    fn favorites_menu(&self, core: &Core) -> Menu<Action> {
+        let mut menu: Menu<Action> = Menu::default();
+        let favorites = core.favorites.list();
+        for game in favorites.iter().take(MOST_FAVORITES) {
+            let picked = game.clone();
+            let pick = move |app: &mut App| app.pages.accounts.set_game(&picked.place_id, &picked.private_server);
+            menu.add(game.label(), Box::new(pick)).name();
+        }
+        if favorites.is_empty() {
+            menu.add("No favorite games", Box::new(|_: &mut App| {})).enabled(false);
+        }
+        menu.line();
+        if let Some(game) = core.favorites.find(&self.place_id, &self.private_server) {
+            let renamed = game.clone();
+            menu.add("Rename This Game", Box::new(move |app: &mut App| app.ask_to_rename_favorite(renamed)));
+            menu.add("Remove This Game", Box::new(move |app: &mut App| app.remove_favorite(&game)));
+        } else {
+            let is_empty = self.place_id.trim().is_empty() && self.private_server.trim().is_empty();
+            menu.add("Save This Game", Box::new(App::ask_to_save_game)).enabled(!is_empty);
+        }
+        menu.add("All Favorites", Box::new(App::open_favorites));
+        menu
     }
 
     pub fn set_game(&mut self, place_id: &str, private_server: &str) {
@@ -941,10 +990,15 @@ impl AccountsPage {
 
     fn update_recent(&mut self, core: &Core) {
         let limit = core.settings.integer("max_recent_games", 10, 5..=50);
-        let key = (core.recent.version(), limit);
+        let key = (core.recent.version(), core.favorites.version(), limit);
         if self.recent_key != Some(key) {
             self.recent_key = Some(key);
             self.recent = core.recent.list(limit as usize);
+            for game in &mut self.recent {
+                if let Some(favorite) = core.favorites.find(&game.place_id, &game.private_server) {
+                    game.custom_name = favorite.custom_name;
+                }
+            }
             self.recent_selected = None;
         }
     }
@@ -964,8 +1018,7 @@ impl AccountsPage {
             if self.recent_selected == Some(index) {
                 ui.painter().rect_filled(row, 0.0, s.select);
             }
-            let name = if game.name.is_empty() { &game.place_id } else { &game.name };
-            let label = if game.private_server.is_empty() { name.clone() } else { format!("[P] {name}") };
+            let label = game.label();
             let line = Rect::from_min_max(pos2(row.min.x + 9.0, row.min.y), pos2(row.max.x - 3.0, row.max.y));
             let elide = text::Elide::Right;
             text::verbatim(|| text::elided(ui.painter(), line, Align2::LEFT_CENTER, &label, SMALL, s.text, elide));
@@ -986,6 +1039,15 @@ impl AccountsPage {
             }
         });
         self.recent = games;
+    }
+}
+
+/// Says which game is in the boxes.
+fn current(name: &str) -> String {
+    if name.chars().count() > 28 {
+        format!("Current: {}..", name.chars().take(26).collect::<String>())
+    } else {
+        format!("Current: {name}")
     }
 }
 

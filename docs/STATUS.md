@@ -13,6 +13,9 @@ Keep this short: remove what is finished and settled, the history is in git.
 - The button that joins works with a Place ID, a user, a Job ID or a small server. Its menu decides which one, the choice is
   saved (`join_button`). Picking does not join yet. For a user the box of the game becomes one for the name, its arrow has
   the last ten users, and the icon beside it opens the friends of the account, who plays is first.
+- Favorites can have a name of the user. The heart at the Place ID, in both interfaces, has a menu: the newest 15 favorites,
+  saving, renaming or removing the game in the boxes, and all favorites. Right-click in the Games Selector does it as well.
+  The own name is also shown at the accounts and in the recent games. `name` stays the one on Roblox, which changes often.
 - Several accounts are selected like files, always: a frame drawn with the mouse, Ctrl, Shift and Ctrl+A. The button
   Multi-Select shows a box at every account until it is pressed again. With more than one a bar at the bottom of the list
   sends them together: to one public server with room for all, a game, a user or a private server.

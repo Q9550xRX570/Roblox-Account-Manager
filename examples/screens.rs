@@ -19,6 +19,7 @@ use ram::features::auto_rejoin::Config;
 use ram::features::bitwarden::Login;
 use ram::features::client_list::Client;
 use ram::features::friends::{Doing, Friend};
+use ram::features::games::Game;
 use ram::features::presets::Preset;
 use ram::features::same_server::{Doing as Work, Progress, Stage as Way};
 use ram::features::schedule::Entry;
@@ -258,6 +259,7 @@ fn accounts(stage: &mut Pictures) {
         stage.save(WindowKey::Main, name);
         stage.click((500.0, 20.0));
     }
+    favorites(stage, "m_favorites", (721.0, 107.0));
     presets(stage, "m_presets", (738.0, 249.0), (640.0, 401.0));
     together(stage, "together", (500.0, 460.0), (300.0, 200.0));
     join_modes(stage, "join");
@@ -311,6 +313,42 @@ fn join_modes(stage: &mut Pictures, name: &str) {
             stage.save(WindowKey::Main, &format!("{name}_{}", mode.key()));
         }
     }
+}
+
+/// The menu of the heart without and with favorites, and their windows.
+fn favorites(stage: &mut Pictures, name: &str, heart: (f32, f32)) {
+    let menu = |stage: &mut Pictures, name: &str| {
+        stage.press(WindowKey::Main, heart, PointerButton::Primary);
+        stage.save(WindowKey::Main, name);
+        stage.click((500.0, 20.0));
+    };
+    menu(stage, &format!("{name}_empty"));
+    stage.dialog_picture(&format!("{name}_save"), App::ask_to_save_game);
+    let game = |place_id: &str, name: &str, custom_name: &str, private_server: &str| Game {
+        place_id: place_id.into(),
+        name: name.into(),
+        custom_name: custom_name.into(),
+        private_server: private_server.into(),
+        ..Game::default()
+    };
+    let saved = [
+        game("4924922222", "Brookhaven RP", "", ""),
+        game("920587237", "Adopt Me!", "Pet farm with friends", "code"),
+        game("2753915549", "Blox Fruits", "Main grind", ""),
+    ];
+    for game in saved.clone() {
+        stage.app.core.favorites.add(game).unwrap();
+    }
+    stage.settle();
+    stage.save(WindowKey::Main, &format!("{name}_saved"));
+    menu(stage, name);
+    stage.dialog_picture(&format!("{name}_all"), App::open_favorites);
+    let renamed = saved[2].clone();
+    stage.dialog_picture(&format!("{name}_rename"), |app| app.ask_to_rename_favorite(renamed));
+    for game in saved {
+        stage.app.remove_favorite(&game);
+    }
+    stage.settle();
 }
 
 /// The menu of the button that joins, with two presets.
@@ -494,6 +532,7 @@ fn modern(stage: &mut Pictures) {
         stage.click((480.0, 20.0));
     }
     join_modes(stage, "n_join");
+    favorites(stage, "n_m_favorites", (554.0, 578.0));
     presets(stage, "n_m_presets", (964.0, 578.0), (900.0, 403.0));
     // A frame over several cards.
     together(stage, "n_several", (600.0, 495.0), (420.0, 240.0));

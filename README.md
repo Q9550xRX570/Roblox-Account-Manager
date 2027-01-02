@@ -10,7 +10,7 @@ It is one program file without a runtime to install.
 - Signing in with Chrome, Edge, Firefox or Chromium, by cookie or from a list of names and passwords
 - Accounts with groups, notes, drag and drop, search, avatars and cookie checks
 - Launch one or many accounts into a game, a private server or a small server, or join a user
-- Games list, favorites and private servers
+- Games list, favorites with names of your own, and private servers
 - Auto-Rejoin, Anti-AFK with recorded keys, Multi Roblox and the Headless Manager
 - Window grid with a shortcut, window titles with account names, RAM limit
 - Editor for the settings of Roblox

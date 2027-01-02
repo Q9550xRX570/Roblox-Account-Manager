@@ -122,7 +122,8 @@ passwords and links out of both. Problems that can pass are tried again and neve
 
 ## Saved files
 
-All in the data folder. The formats are the ones of the original, do not change them.
+All in the data folder. The formats are the ones of the original, do not change them. Only `favorites.json` has one more
+field, `custom_name`, which may be missing.
 
 | File | Written by |
 | --- | --- |

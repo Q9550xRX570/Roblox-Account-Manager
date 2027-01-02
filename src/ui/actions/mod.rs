@@ -6,6 +6,7 @@ mod bitwarden;
 mod browsers;
 mod clients;
 mod data;
+mod favorites;
 mod general;
 mod launching;
 mod multi_roblox;

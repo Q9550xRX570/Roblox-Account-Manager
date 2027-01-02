@@ -17,6 +17,8 @@ pub struct Game {
     pub private_server: String,
     /// Only known for favorites.
     pub universe_id: String,
+    /// What the user calls a favorite, or nothing. `name` stays the one on Roblox.
+    pub custom_name: String,
 }
 
 /// Older files contain numbers as well.
@@ -35,12 +37,23 @@ impl Game {
             name: field(object, "name"),
             private_server: field(object, "private_server"),
             universe_id: field(object, "universe_id"),
+            custom_name: field(object, "custom_name").trim().to_owned(),
         };
         (!game.place_id.is_empty()).then_some(game)
     }
 
     fn is(&self, place_id: &str, private_server: &str) -> bool {
         self.place_id == place_id && self.private_server == private_server
+    }
+
+    /// How the game is shown: the name of the user, the one on Roblox, or the Place ID when nothing else is known.
+    pub fn title(&self) -> &str {
+        [&self.custom_name, &self.name].into_iter().find(|name| !name.is_empty()).unwrap_or(&self.place_id)
+    }
+
+    /// The same for lists that have no other sign for a private server.
+    pub fn label(&self) -> String {
+        if self.private_server.is_empty() { self.title().to_owned() } else { format!("[P] {}", self.title()) }
     }
 }
 
@@ -92,7 +105,7 @@ impl RecentGames {
                     place_id: place_id.to_owned(),
                     name: name.to_owned(),
                     private_server: private_server.to_owned(),
-                    universe_id: String::new(),
+                    ..Game::default()
                 },
             );
             games.truncate(limit);
@@ -118,14 +131,29 @@ impl Favorites {
                         "name": game.name,
                         "private_server": game.private_server,
                         "universe_id": game.universe_id,
+                        "custom_name": game.custom_name,
                     })
                 })
                 .collect()
         }))
     }
 
+    /// Another number means that the list has changed.
+    pub fn version(&self) -> u64 {
+        self.0.version()
+    }
+
     pub fn list(&self) -> Vec<Game> {
         self.0.get()
+    }
+
+    /// The favorite that fits to the inputs of the user. A link alone is enough, it names its game.
+    pub fn find(&self, place_id: &str, private_server: &str) -> Option<Game> {
+        let (place_id, private_server) = (place_id.trim(), private_server.trim());
+        let only_link = place_id.is_empty() && !private_server.is_empty();
+        let fits =
+            |game: &&Game| game.is(place_id, private_server) || only_link && game.private_server == private_server;
+        self.0.with(|games| games.iter().find(fits).cloned())
     }
 
     /// Adds a game at the top. A known one is moved there and keeps what is not given.
@@ -144,7 +172,8 @@ impl Favorites {
             let or = |new: String, old: String| if new.is_empty() { old } else { new };
             let name = or(or(game.name, old.name), game.place_id.clone());
             let universe_id = or(game.universe_id, old.universe_id);
-            games.insert(0, Game { name, universe_id, ..game });
+            let custom_name = or(game.custom_name.trim().to_owned(), old.custom_name);
+            games.insert(0, Game { name, universe_id, custom_name, ..game });
         })?;
         Ok(true)
     }
@@ -165,6 +194,16 @@ impl Favorites {
         })
     }
 
+    /// Gives a favorite a name of the user. Without one, or with the same as on Roblox, it has the one on Roblox again.
+    pub fn rename(&self, place_id: &str, private_server: &str, name: &str) -> io::Result<()> {
+        let name = name.trim();
+        self.0.change(|games| {
+            for game in games.iter_mut().filter(|game| game.is(place_id, private_server)) {
+                game.custom_name = if name == game.name { String::new() } else { name.to_owned() };
+            }
+        })
+    }
+
     pub fn remove(&self, place_id: &str, private_server: &str) -> io::Result<()> {
         self.0.change(|games| games.retain(|game| !game.is(place_id, private_server)))
     }
@@ -175,12 +214,7 @@ mod tests {
     use super::*;
 
     fn game(place_id: &str, name: &str, private_server: &str) -> Game {
-        Game {
-            place_id: place_id.into(),
-            name: name.into(),
-            private_server: private_server.into(),
-            universe_id: String::new(),
-        }
+        Game { place_id: place_id.into(), name: name.into(), private_server: private_server.into(), ..Game::default() }
     }
 
     #[test]
@@ -212,5 +246,42 @@ mod tests {
         assert_eq!(Favorites::open(folder.path()).list(), [details, game("6", "Six", "")]);
         favorites.remove("5", "").unwrap();
         assert_eq!(favorites.list(), [game("6", "Six", "")]);
+    }
+
+    #[test]
+    fn a_favorite_keeps_the_name_of_the_user() {
+        let folder = tempfile::tempdir().unwrap();
+        // Written before there were own names.
+        let old = r#"[{"place_id": "5", "name": "Five", "private_server": "", "universe_id": "9"}]"#;
+        std::fs::write(folder.path().join("favorites.json"), old).unwrap();
+        let favorites = Favorites::open(folder.path());
+        let title = |favorites: &Favorites| favorites.find("5", "").unwrap().title().to_owned();
+        assert_eq!(title(&favorites), "Five");
+        favorites.rename("5", "", "  My farm ").unwrap();
+        // The name on Roblox changes often, and adding the game again does not forget the own one.
+        favorites.update(&game("5", "Five [UPDATE]", "")).unwrap();
+        favorites.add(game("5", "", "")).unwrap();
+        let favorites = Favorites::open(folder.path());
+        assert_eq!(title(&favorites), "My farm");
+        assert_eq!(favorites.list()[0].name, "Five [UPDATE]");
+        for original in ["", "Five [UPDATE]"] {
+            favorites.rename("5", "", "Other").unwrap();
+            favorites.rename("5", "", original).unwrap();
+            assert_eq!(favorites.list()[0].custom_name, "");
+            assert_eq!(title(&favorites), "Five [UPDATE]");
+        }
+    }
+
+    #[test]
+    fn a_favorite_is_found_by_the_inputs() {
+        let folder = tempfile::tempdir().unwrap();
+        let favorites = Favorites::open(folder.path());
+        favorites.add(game("5", "Five", "link")).unwrap();
+        assert_eq!(favorites.find(" 5 ", " link "), Some(game("5", "Five", "link")));
+        assert_eq!(favorites.find("", "link"), Some(game("5", "Five", "link")));
+        for (place_id, private_server) in [("5", ""), ("6", "link"), ("", "")] {
+            assert_eq!(favorites.find(place_id, private_server), None);
+        }
+        assert_eq!(favorites.list()[0].label(), "[P] Five");
     }
 }

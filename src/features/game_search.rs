@@ -105,6 +105,7 @@ fn read_game(record: &Value) -> Option<Game> {
         place_id: id(record.get("rootPlaceId")),
         name: record.get("name")?.as_str()?.trim().to_owned(),
         private_server: String::new(),
+        custom_name: String::new(),
     };
     (!game.universe_id.is_empty() && !game.place_id.is_empty() && !game.name.is_empty()).then_some(game)
 }

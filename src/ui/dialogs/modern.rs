@@ -85,6 +85,7 @@ mod tests {
     use crate::core::Failure;
     use crate::core::language::{self, Language};
     use crate::features::auto_rejoin::Config;
+    use crate::features::games::Game;
     use crate::features::headless::auto_hide;
     use crate::features::same_server::{Doing, Progress, Stage as Way};
     use crate::features::updater::Release;
@@ -141,6 +142,8 @@ mod tests {
                 let dialog = GamesSelector::new(&mut app.core);
                 app.core.open(dialog);
             },
+            |app| app.core.open(AddFavorite::default()),
+            |app| app.ask_to_rename_favorite(Game { name: "A".into(), ..Game::default() }),
             |app| {
                 let dialog = PrivateServers::new(&app.core, Some("A"));
                 app.core.open(dialog);

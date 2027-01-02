@@ -29,7 +29,7 @@ pub use auto_rejoin::RejoinSetup;
 pub use bitwarden::BitwardenLogins;
 pub use color::ColorPicker;
 pub use friends::Friends;
-pub use games::GamesSelector;
+pub use games::{AddFavorite, GamesSelector, LONGEST_NAME};
 pub(crate) use message::paint_warning;
 pub use message::{Choice, Input, Message};
 pub use private_servers::PrivateServers;

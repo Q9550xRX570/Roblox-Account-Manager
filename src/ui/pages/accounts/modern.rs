@@ -91,7 +91,7 @@ impl AccountsPage {
                 self.user_field(core, ui, server);
                 return self.join_button(core, ui, join, mode, label);
             }
-            let game = place((inner.width() * 0.21).min(190.0));
+            let game = place((inner.width() * 0.21).min(190.0) + 20.0);
             self.selected_accounts(core, ui, inner.with_max_x(end - 6.0));
             self.game_field(core, ui, game);
             self.server_field(core, ui, server);
@@ -132,7 +132,7 @@ impl AccountsPage {
             .placeholder("Place ID")
             .pill(Icon::Game)
             .font(Font::regular(12.0))
-            .reserve(38.0);
+            .reserve(58.0);
         field.show(ui, rect);
         let search = area(rect.max.x - 46.0, rect.center().y - 11.0, 22.0, 22.0);
         let response = ui.interact(search, ui.scope_id().with("games"), Sense::click());
@@ -145,6 +145,9 @@ impl AccountsPage {
         }
         if response.clicked() {
             core.act(App::open_games_selector);
+        }
+        if self.heart(core, ui, search.min + vec2(-17.0, 4.0)) {
+            core.open_menu_for(rect, self.favorites_menu(core));
         }
         if combo_field(ui, "recent", rect.with_max_x(rect.max.x - 4.0)) {
             self.update_recent(core);
@@ -193,10 +196,11 @@ impl AccountsPage {
             rows => format!("{} accounts selected", rows.len()),
         };
         let joins_user = JoinMode::load(&core.settings) == JoinMode::User;
-        let game = match (self.game_name.is_empty(), self.place_id.trim()) {
+        let known = self.current_game(core);
+        let game = match (known.is_empty(), self.place_id.trim()) {
             _ if joins_user && self.user.trim().is_empty() => "Choose a user to join".to_owned(),
             _ if joins_user => format!("Joins {}", self.user.trim()),
-            (false, _) => self.game_name.clone(),
+            (false, _) => known,
             (true, "") => "Choose a game to join".to_owned(),
             (true, place) => format!("Place {place}"),
         };
@@ -213,8 +217,7 @@ fn recent_menu(games: &[Game]) -> Menu<Action> {
     let mut menu: Menu<Action> = Menu::default();
     let mut remove: Menu<Action> = Menu::default();
     for game in games {
-        let name = if game.name.is_empty() { &game.place_id } else { &game.name };
-        let label = if game.private_server.is_empty() { name.clone() } else { format!("[P] {name}") };
+        let label = game.label();
         let picked = game.clone();
         let pick = move |app: &mut App| app.pages.accounts.set_game(&picked.place_id, &picked.private_server);
         menu.add(label.clone(), Box::new(pick)).name();
@@ -413,6 +416,36 @@ mod tests {
         assert!(!stage.app.core.menu_is_open());
         assert_eq!(stage.app.pages.accounts.place_id, "123");
         assert_eq!(stage.app.pages.accounts.private_server, "code");
+    }
+
+    #[test]
+    fn the_heart_has_the_favorites() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut stage = stage(folder.path());
+        let game = |place_id: &str, name: &str, custom_name: &str| Game {
+            place_id: place_id.into(),
+            name: name.into(),
+            custom_name: custom_name.into(),
+            ..Game::default()
+        };
+        stage.app.core.recent.add("123", "Some Game", "", 10).unwrap();
+        stage.app.core.favorites.add(game("123", "Some Game", "My farm")).unwrap();
+        stage.click((554.0, 578.0));
+        assert!(stage.app.core.menu_is_open());
+        // Above the bar: one game, a line and two entries.
+        stage.click((460.0, 560.0 - 3.0 - 2.0 * 23.0 - 5.0 - 12.0));
+        assert!(!stage.app.core.menu_is_open());
+        let page = &mut stage.app.pages.accounts;
+        assert_eq!(page.place_id, "123");
+        // The own name is everywhere, also when the one of Roblox arrives.
+        page.set_game_name(&("123".into(), String::new()), Some("Some Game"));
+        assert_eq!(page.current_game(&stage.app.core), "Current: My farm");
+        page.update_recent(&stage.app.core);
+        assert_eq!(page.recent[0].title(), "My farm");
+        stage.app.core.favorites.rename("123", "", "").unwrap();
+        let page = &mut stage.app.pages.accounts;
+        page.update_recent(&stage.app.core);
+        assert_eq!(page.recent[0].title(), "Some Game");
     }
 
     #[test]

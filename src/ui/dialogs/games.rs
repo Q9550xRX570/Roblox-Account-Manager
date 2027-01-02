@@ -34,6 +34,8 @@ const LINE: f32 = 96.0;
 const CARD: f32 = 140.0;
 const GAP: f32 = 10.0;
 const SEARCH_TIMER: &str = "game search";
+/// Longer names of the user would make menus too wide.
+pub const LONGEST_NAME: usize = 40;
 
 /// What happened to the search or the favorites meanwhile.
 enum News {
@@ -146,6 +148,33 @@ impl GamesSelector {
         selector.start_search(core);
         selector.load_favorites(core);
         selector
+    }
+
+    /// Begins with the favorites.
+    pub fn with_favorites(mut self) -> Self {
+        self.favorites_tab = true;
+        self
+    }
+
+    /// Shows the favorites as they are saved now, when the window is open. Returns whether it is.
+    pub fn reload(core: &mut Core) -> bool {
+        let Some((id, mut selector)) = core.dialogs.take_out::<Self>() else { return false };
+        selector.load_favorites(core);
+        if let Some(selected) = &selector.selected_favorite
+            && !selector.favorites.iter().any(|game| same(game, selected))
+        {
+            selector.selected_favorite = None;
+        }
+        core.dialogs.put_in(id, selector);
+        true
+    }
+
+    /// Shows a favorite, when the window is open.
+    pub fn select_favorite(core: &mut Core, game: Game) {
+        if let Some(selector) = core.dialogs.find::<Self>() {
+            selector.favorites_tab = true;
+            selector.selected_favorite = Some(game);
+        }
     }
 
     fn start_search(&mut self, core: &mut Core) {
@@ -440,7 +469,9 @@ impl GamesSelector {
                 }
                 self.paint_game(ui, cell, game);
                 let private = if game.private_server.is_empty() { "" } else { "\nPrivate server" };
-                tip(ui, &response, &format!("{}\nPlace ID: {}{private}", game.name, game.place_id));
+                let original =
+                    if game.custom_name.is_empty() { String::new() } else { format!("\nOn Roblox: {}", game.name) };
+                tip(ui, &response, &format!("{}{original}\nPlace ID: {}{private}", game.title(), game.place_id));
                 applied |= response.double_clicked();
                 if response.secondary_clicked()
                     && let Some(at) = response.interact_pointer_pos()
@@ -490,7 +521,7 @@ impl GamesSelector {
         };
         let room = cell.max.x - 8.0 - x;
         let most = 2;
-        let mut lines = text::verbatim(|| wrap(ui.ctx(), &game.name, title, room));
+        let mut lines = text::verbatim(|| wrap(ui.ctx(), game.title(), title, room));
         lines.truncate(most);
         paint_lines(ui, x, y, &lines, title, s.text);
         if self.list_view {
@@ -507,14 +538,14 @@ impl GamesSelector {
             let details = format!("Place ID: {}{private}", game.place_id);
             let x = image.max.x + 12.0;
             let details = shown(&details);
-            for (words, font, color, y) in [(&*game.name, NAME, s.text, -17.0), (&details, LABEL, s.muted, 2.0)] {
+            for (words, font, color, y) in [(game.title(), NAME, s.text, -17.0), (&details, LABEL, s.muted, 2.0)] {
                 let place = area(x, cell.center().y + y, cell.max.x - 12.0 - x, 16.0);
                 text::verbatim(|| text::elided(painter, place, Align2::LEFT_CENTER, words, font, color, Elide::Right));
             }
             return;
         }
         let font = Font::semibold(11.0);
-        let mut lines = text::verbatim(|| wrap(ui.ctx(), &game.name, font, image.width()));
+        let mut lines = text::verbatim(|| wrap(ui.ctx(), game.title(), font, image.width()));
         lines.truncate(2);
         // One line is in the middle of the room for two.
         let height = lines.len() as f32 * font.line_height();
@@ -586,21 +617,6 @@ impl GamesSelector {
         core.act(move |app| app.pages.accounts.set_game(&game.place_id, &game.private_server));
         true
     }
-
-    /// Saves a favorite and shows it.
-    fn add_favorite(core: &mut Core, game: Game) {
-        match core.favorites.add(game) {
-            Ok(_) => {}
-            Err(error) => {
-                let title = "Favorite Games";
-                return core.show_error(title, format!("The favorite game could not be saved:\n{error}"));
-            }
-        }
-        if let Some((id, mut selector)) = core.dialogs.take_out::<Self>() {
-            selector.load_favorites(core);
-            core.dialogs.put_in(id, selector);
-        }
-    }
 }
 
 fn same(a: &Game, b: &Game) -> bool {
@@ -613,24 +629,13 @@ fn game_menu(game: &Game, favorite: bool) -> Menu<Action> {
     menu.add("Copy PlaceID", Box::new(move |app: &mut App| app.core.copy(place_id)));
     let game = game.clone();
     if favorite {
-        let remove: Action = Box::new(move |app| {
-            if let Err(error) = app.core.favorites.remove(&game.place_id, &game.private_server) {
-                let text = format!("The favorite game could not be removed:\n{error}");
-                app.core.show_error("Favorite Games", text);
-            }
-            if let Some((id, mut selector)) = app.core.dialogs.take_out::<GamesSelector>() {
-                selector.selected_favorite = None;
-                selector.load_favorites(&app.core);
-                app.core.dialogs.put_in(id, selector);
-            }
-        });
-        menu.add("Remove from Favorites", remove);
+        let renamed = game.clone();
+        menu.add("Rename", Box::new(move |app: &mut App| app.ask_to_rename_favorite(renamed)));
+        menu.add("Remove from Favorites", Box::new(move |app: &mut App| app.remove_favorite(&game)));
     } else {
-        let add: Action = Box::new(move |app| {
-            say!("[SUCCESS] Added favorite: {} (Place {})", game.name, game.place_id);
-            GamesSelector::add_favorite(&mut app.core, game);
-        });
-        menu.add("Add to Favorites", add);
+        let named = game.clone();
+        menu.add("Add to Favorites", Box::new(move |app: &mut App| app.save_favorite(game)));
+        menu.add("Add with Own Name", Box::new(move |app: &mut App| app.core.open(AddFavorite::new(named))));
     }
     menu
 }
@@ -673,12 +678,35 @@ impl Dialog for GamesSelector {
     }
 }
 
+/// Saves a game with a name of the user.
 #[derive(Default)]
-struct AddFavorite {
+pub struct AddFavorite {
     place_id: String,
     private_server: String,
+    name: String,
+    /// What is known about the game already.
+    known: Game,
     wrong: bool,
     opened: bool,
+}
+
+impl AddFavorite {
+    /// With the fields filled in.
+    pub fn new(known: Game) -> Self {
+        let (place_id, private_server) = (known.place_id.clone(), known.private_server.clone());
+        Self { place_id, private_server, known, ..Self::default() }
+    }
+
+    fn game(&self) -> Game {
+        let place_id = self.place_id.trim().to_owned();
+        let known = if place_id == self.known.place_id { self.known.clone() } else { Game::default() };
+        Game {
+            place_id,
+            private_server: self.private_server.trim().to_owned(),
+            custom_name: self.name.trim().to_owned(),
+            ..known
+        }
+    }
 }
 
 impl Dialog for AddFavorite {
@@ -688,7 +716,7 @@ impl Dialog for AddFavorite {
 
     fn size(&self, _ctx: &egui::Context) -> Vec2 {
         let more = if self.wrong { 23.0 } else { 0.0 };
-        if style().modern { modern::size(348.0, 122.0 + more) } else { vec2(380.0, 194.0 + more) }
+        if style().modern { modern::size(348.0, 187.0 + more) } else { vec2(380.0, 259.0 + more) }
     }
 
     fn show(&mut self, core: &mut Core, ui: &mut Ui) -> bool {
@@ -699,45 +727,46 @@ impl Dialog for AddFavorite {
         let label = |ui: &Ui, y: f32, label: &str, color| {
             text::label(ui.painter(), place(y, 15.0), Align2::LEFT_CENTER, label, LABEL, color);
         };
-        label(ui, 16.0, "Place ID", if s.modern { s.muted } else { s.text });
+        let named = if s.modern { s.muted } else { s.text };
+        // The name is the only thing missing when the game is known.
+        let (first, ask_name) = (!self.opened, !self.known.place_id.is_empty());
+        label(ui, 16.0, "Place ID", named);
         Field::new("place", &mut self.place_id)
             .placeholder("e.g. 920587237")
             .limit(20)
             .font(form::font())
-            .focus(!self.opened)
+            .focus(first && !ask_name)
             .show(ui, place(39.0, 34.0));
-        label(ui, 81.0, "Private Server Link (Optional)", if s.modern { s.muted } else { s.text });
+        label(ui, 81.0, "Private Server Link (Optional)", named);
         Field::new("server", &mut self.private_server)
             .placeholder("VIP Link or Link Code")
             .font(form::font())
             .show(ui, place(104.0, 34.0));
+        label(ui, 146.0, "Your Name for It (Optional)", named);
+        Field::new("name", &mut self.name)
+            .placeholder("e.g. Farm with friends")
+            .limit(LONGEST_NAME)
+            .font(form::font())
+            .focus(first && ask_name)
+            .show(ui, place(169.0, 34.0));
         self.opened = true;
         let mut row = ButtonRow::wide(&["Add Favorite", "Cancel"]);
         row.gap = 8.0;
-        let mut top = 146.0;
+        let mut top = 211.0;
         if self.wrong {
-            label(ui, 146.0, "Enter a numeric Place ID.", s.warning);
+            label(ui, 211.0, "Enter a numeric Place ID.", s.warning);
             top += 23.0;
         }
         match row.show(ui, 364.0, top) {
             Some(0) => {
-                let game = Game {
-                    place_id: self.place_id.trim().to_owned(),
-                    private_server: self.private_server.trim().to_owned(),
-                    ..Game::default()
-                };
+                let game = self.game();
                 if !is_place_id(&game.place_id) {
                     self.wrong = true;
                     return true;
                 }
                 core.act(move |app| {
-                    say!("[SUCCESS] Added favorite Place {}", game.place_id);
-                    let selected = game.clone();
-                    GamesSelector::add_favorite(&mut app.core, game);
-                    if let Some(selector) = app.core.dialogs.find::<GamesSelector>() {
-                        selector.favorites_tab = true;
-                        selector.selected_favorite = Some(selected);
-                    }
+                    app.save_favorite(game.clone());
+                    GamesSelector::select_favorite(&mut app.core, game);
                 });
                 false
             }
